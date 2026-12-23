@@ -770,6 +770,200 @@ def test_a_repair_may_add_to_what_burns_only_the_fire_it_puts_out(target, burnin
     assert not v2.verify_repair(reply(STOVE, [STOVE]), reply(STOVE, []), sent, v2.derive_room(None), findings=result["findings"])["ok"]
 
 
+# an injury somebody has as the scene starts
+
+HURT = {"text": "left leg broken", "kind": "physical", "until": None}
+TIRED = {"text": "out of breath", "kind": "temporary", "until": "action"}
+
+
+def hurt(*parts, events=(), inherited=None, release="all"):
+    """The host has ``parts`` as the scene starts; the text of the scene is P1 and P2."""
+    g = fp.settled(staged([shot("A"), shot("B", list(events))], people=[{**char(HOST, IN), "conditions": list(parts)}, char(VISITOR, OUT)]))
+    return v2.evaluate_scene({**scene_input(g, "S1", release=release, with_room=False, with_beats=False), "beats": WOUND_BEATS}, inherited), g
+
+
+WOUND_BEATS = [{"beat_id": "B1", "source_refs": ["P1", "P2"], "actor_refs": [HOST]}]
+BREAKS = ev("injure", HOST, detail="left leg broken", refs=["P2"])
+
+
+CUT = ev("injure", HOST, detail="cut lip", refs=["P2"])
+BY_ANOTHER = {**BREAKS, "actor": VISITOR, "target": HOST}
+
+
+def looks(state, who=HOST):
+    return [p["text"] for p in state["characters"][who]["conditions"]]
+
+
+def lit(g):
+    g["scene"]["entry"]["burning"] = []  # as every reply to the schema has it
+    return g
+
+
+def held_injuries(result):
+    return [f for f in result["findings"] if f["rule"] == "PHYSICAL_WITHOUT_EVIDENCE"]
+
+
+@pytest.mark.parametrize("told,events,there", [
+    (["P1"], [], True), (["P1", "P2"], [], True), (["P1"], [CUT], True), (["P2"], [{**BREAKS, "target": VISITOR}], True),
+    ([], [], False), (["P9"], [], False), (["P1", "P9"], [], False), ("P1", [], False), (None, [], False),
+    # it happens in shot B: not there from the start, whatever the entry says
+    (["P1"], [BREAKS], False), (["P2"], [CUT], False), (["P1"], [{**BREAKS, "actor": VISITOR, "target": HOST, "detail": "Left leg  broken."}], False),
+])
+def test_an_injury_there_from_the_start_is_shown_when_the_scene_s_own_text_tells_of_it(told, events, there):
+    result, g = hurt({**HURT, "told_in": told}, events=events)
+    assert looks(result["states"][0]) == (["left leg broken"] if there else [])
+    assert [(f["level"], f["evidence"]["source_refs"]) for f in result["findings"] if f["rule"] == "INJURY_TOLD"] == ([("record", told)] if there else [])
+    assert (not held_injuries(result)) is there and result["status"] == ("accepted" if there else "review")
+    if there:
+        assert result["states"][0]["characters"][HOST]["conditions"] == [{"text": "left leg broken", "kind": "physical", "source": {"source_refs": told}}]
+    assert "told_in" not in json.dumps([result["states"], result["effectiveExit"], result["reader"]["entry"]])
+
+
+def test_it_goes_on_into_the_next_scene_and_no_other_kind_is_proved_by_it():
+    out = hurt({**HURT, "told_in": ["P1"]})[0]["effectiveExit"]
+    assert looks(hurt(HURT, inherited=out, release="none")[0]["effectiveExit"]) == ["left leg broken"]
+    # and one the scene before did not leave is taken, and a person can see it
+    calm = hurt()[0]["effectiveExit"]
+    assert [f["rule"] for f in hurt({**HURT, "told_in": ["P1"]}, inherited=calm, release="none")[0]["findings"]] == ["INJURY_TOLD"]
+    old = {**HURT, "kind": "permanent", "told_in": ["P1"]}
+    result, _ = hurt(old)
+    assert looks(result["states"][0]) == [] and [f["rule"] for f in result["findings"]] == ["PERMANENT_WITHOUT_EVIDENCE"]
+
+
+def test_told_in_is_kept_only_where_it_says_something_and_is_shown_back_everywhere():
+    written = [{**HURT, "told_in": ["P1"]}, {**TIRED, "told_in": []}]
+    _, g = hurt(*written)
+    kept = g["scene"]["entry"]["characters"][0]["conditions"]
+    assert kept == [written[0], TIRED] and fp.as_asked(g)["scene"]["entry"]["characters"][0]["conditions"] == written
+
+
+@pytest.mark.parametrize("told,parts,events,ok", [
+    ([], [{**HURT, "told_in": ["P1"]}, TIRED], [], True),
+    ([], [{**HURT, "text": "broken left leg", "told_in": ["P1"]}, TIRED], [], True),
+    ([], [TIRED], [BREAKS], True), ([], [TIRED], [BY_ANOTHER], True),
+    ([], [HURT, TIRED], [BREAKS], True),
+    ([], [TIRED], [], False),  # only gone
+    ([], [], [BREAKS], False), ([], [HURT], [BREAKS], False),  # and with it what nobody asked about
+    ([], [TIRED], [{**BREAKS, "target": VISITOR}], False),
+    ([], [{**HURT, "kind": "temporary", "told_in": ["P1"]}, TIRED], [], False),
+    ([], [{**HURT, "text": "leg hurts"}, TIRED], [], False),
+    ([], [{**HURT, "told_in": ["P1"]}], [], False),  # nobody asked about the other condition
+    ([], [{**HURT, "told_in": ["P1"]}, {**HURT, "text": "cut lip", "told_in": ["P1"]}, TIRED], [], False),
+    ([], [{**HURT, "told_in": ["P1"]}, TIRED], [ev("sit", VISITOR)], False),
+])
+def test_a_repair_may_say_where_an_injury_is_told_or_stage_it_and_nothing_else(told, parts, events, ok):
+    def reply(parts, events=()):
+        return lit(hurt(*parts, events=events)[1])
+    first = reply([{**HURT, "told_in": told}, TIRED])
+    result = v2.evaluate_scene({**scene_input(first, "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}, None)
+    found = held_injuries(result)
+    assert len(found) == 1 and "told_in" in found[0]["message"]
+    sent = [{"code": f["rule"], "shot_id": f["shot"], "message": f["message"]} for f in found]
+    second = reply(parts, events)
+    assert v2.verify_repair(first, second, sent, v2.derive_room(None), WOUND_BEATS, findings=found)["ok"] is ok
+    assert v2.verify_repair(first, second, sent, v2.derive_room(None), WOUND_BEATS,
+                            findings=[{**f, "entity": VISITOR} for f in found])["ok"] is False
+
+
+def test_an_injury_told_twice_may_be_left_to_its_event():
+    first, second = (lit(hurt(*p, events=[BREAKS])[1]) for p in ([{**HURT, "told_in": ["P2"]}], []))
+    result = v2.evaluate_scene({**scene_input(first, "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}, None)
+    found = held_injuries(result)
+    assert "tell it once" in found[0]["message"]
+    assert v2.verify_repair(first, second, [{"code": found[0]["rule"]}], v2.derive_room(None), WOUND_BEATS, findings=found)["ok"]
+    # or the event, whoever did it, to the entry
+    first, second = (lit(hurt({**HURT, "told_in": ["P2"]}, events=e)[1]) for e in ([BY_ANOTHER], []))
+    result = v2.evaluate_scene({**scene_input(first, "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}, None)
+    assert v2.verify_repair(first, second, [{"code": found[0]["rule"]}], v2.derive_room(None), WOUND_BEATS, findings=held_injuries(result))["ok"]
+
+
+@pytest.mark.parametrize("was,now,ok", [
+    ([CUT], [CUT], False), ([CUT], [{**CUT, "detail": "split lip"}], False), ([CUT], [], False),
+    ([CUT], [CUT, BREAKS], True), ([BREAKS], [BREAKS], True), ([BY_ANOTHER], [BY_ANOTHER], True),
+])
+def test_an_injury_is_taken_out_only_for_an_event_that_tells_of_it(was, now, ok):
+    first, second = lit(hurt({**HURT, "told_in": []}, events=was)[1]), lit(hurt(events=now)[1])
+    result = v2.evaluate_scene({**scene_input(first, "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}, None)
+    assert v2.verify_repair(first, second, [{"code": "PHYSICAL_WITHOUT_EVIDENCE"}], v2.derive_room(None), WOUND_BEATS,
+                            findings=held_injuries(result))["ok"] is ok
+
+
+def verified(first, second):
+    result = v2.evaluate_scene({**scene_input(first, "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}, None)
+    return v2.verify_repair(first, second, [{"code": "PHYSICAL_WITHOUT_EVIDENCE"}], v2.derive_room(None), WOUND_BEATS, findings=held_injuries(result))["ok"]
+
+
+def test_two_events_that_tell_of_one_injury_do_not_pay_for_another():
+    lip = {**HURT, "text": "cut lip", "told_in": ["P2"]}
+    events = [CUT, {**CUT, "detail": "black eye"}]
+    first = lit(hurt({**HURT, "told_in": []}, lip, events=events)[1])
+    assert not verified(first, lit(hurt(events=events)[1])) and verified(first, lit(hurt({**HURT, "told_in": ["P1"]}, events=events)[1]))
+    both = lit(hurt({**HURT, "told_in": ["P2"]}, lip, events=[CUT])[1])  # nor one event for two
+    assert not verified(both, lit(hurt(events=[CUT])[1])) and verified(both, lit(hurt(events=[CUT, BREAKS])[1]))
+
+
+def test_what_somebody_else_does_is_not_touched_in_the_name_of_an_injury():
+    """Shot B is not named: only the event that tells of the injury at the start may come or go there with an actor nobody named."""
+    lip = {**CUT, "actor": VISITOR, "target": HOST}
+    told = lit(hurt({**HURT, "told_in": ["P1"]})[1])
+    assert not verified(lit(hurt({**HURT, "told_in": []}, events=[lip])[1]), told)  # another injury
+    first = lit(hurt({**HURT, "told_in": []})[1])
+    assert verified(first, told)
+    assert not verified(first, lit(hurt({**HURT, "told_in": ["P1"]}, events=[{**CUT, "actor": VISITOR, "target": VISITOR}])[1]))
+
+
+def test_the_same_injury_under_a_person_s_other_id_or_with_a_full_stop_is_told_by_its_event():
+    result, _ = hurt({**HURT, "text": "left leg broken.", "told_in": ["P1"]}, events=[{**BREAKS, "detail": "left leg broken."}])
+    assert held_injuries(result) and looks(result["states"][0]) == []
+    g = hurt({**HURT, "told_in": ["P1"]}, events=[{**BREAKS, "target": VISITOR}])[1]
+    scene = {**scene_input(g, "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}
+    assert held_injuries(v2.evaluate_scene(scene, None, people={HOST: "one", VISITOR: "one"}))
+    assert not held_injuries(v2.evaluate_scene(scene, None, people={HOST: "one", VISITOR: "two"}))
+
+
+def test_somebody_who_comes_in_hurt_brings_it_from_the_entry():
+    out = hurt()[0]["effectiveExit"]
+    out["characters"][HOST]["present"] = False
+    g = hurt({**HURT, "told_in": ["P1"]}, events=[ev("enter", HOST, to=IN, refs=["P2"])])[1]
+    g["scene"]["entry"]["characters"][0]["present"] = False
+    result = v2.evaluate_scene({**scene_input(g, "S1", release="none", with_room=False, with_beats=False), "beats": WOUND_BEATS}, out)
+    assert looks(result["effectiveExit"]) == ["left leg broken"] and result["effectiveExit"]["characters"][HOST]["present"]
+    assert result["status"] == "accepted" and "INJURY_TOLD" in [f["rule"] for f in result["findings"]]
+
+
+def test_a_person_s_other_finding_is_repaired_with_the_injury():
+    out = hurt()[0]["effectiveExit"]
+    def reply(zone, told):
+        g = lit(hurt({**HURT, "told_in": told})[1])
+        g["scene"]["entry"]["characters"][0]["zone"] = zone
+        return g
+    first = reply(BED, [])
+    result = v2.evaluate_scene({**scene_input(first, "S1", release="none", with_room=False, with_beats=False), "beats": WOUND_BEATS}, out)
+    found = [f for f in result["findings"] if f["level"] == "integrity"]
+    assert {f["rule"] for f in found} >= {"ENTRY_DEPARTURE", "PHYSICAL_WITHOUT_EVIDENCE"}
+    sent, paragraphs = [{"code": f["rule"]} for f in found], [{"id": "P1", "text": HOST}]
+
+    def ok(second, findings=found):
+        return v2.verify_repair(first, second, sent, v2.derive_room(None), WOUND_BEATS, findings=findings, paragraphs=paragraphs)["ok"]
+    assert ok(reply(IN, ["P1"])) and not ok(reply(IN, ["P1"]), held_injuries(result))
+
+
+def test_a_refused_refinement_is_not_let_in_by_the_other_way():
+    out = hurt({**HURT, "told_in": ["P1"]})[0]["effectiveExit"]
+    g = hurt({**HURT, "text": "leg in a splint", "refines": "left leg broken", "source_refs": ["P1"], "told_in": ["P1"]})[1]
+    scene = {**scene_input(g, "S1", release="none", with_room=False, with_beats=False), "beats": WOUND_BEATS}
+    assert held_injuries(v2.evaluate_scene(scene, out, refinements={})) and not held_injuries(v2.evaluate_scene(scene, out))
+
+
+def test_without_the_new_fields_an_unproven_injury_is_as_it_was():
+    result, g = hurt(HURT)
+    (found,) = held_injuries(result)
+    assert not [f for f in result["findings"] if f["rule"] == "INJURY_TOLD"]
+    assert found["message"] == f"{HOST} is staged 'left leg broken' (physical) with no evidence" and list(found["evidence"]) == ["item"]
+    second = hurt(events=[BREAKS])[1]
+    assert not v2.verify_repair(g, second, [{"code": found["rule"]}], v2.derive_room(None), WOUND_BEATS, findings=[found])["ok"]
+
+
 # a note against the state
 
 CHEST = "I_WARDROBE"  # any thing
@@ -957,3 +1151,22 @@ def test_an_unnamed_shot_may_not_change_for_a_note():
 
 def test_the_two_new_rules_are_not_in_the_lists_the_app_serves():
     assert not fp.GATES & (v2.INTEGRITY | v2.NOT_ACCEPTABLE) and fp.GATES <= v2._GATING and fp.GATES <= v2._NEVER_ACCEPTED
+
+
+@pytest.mark.parametrize("told,ok", [(["P1"], True), (["P9"], False), ([], False)])
+@pytest.mark.asyncio
+async def test_the_staging_step_shows_the_injury_once_its_paragraph_is_named(told, ok, monkeypatch):
+    make = globals()["staged"]
+
+    def once(refs):
+        def reply(shots, people=None):
+            return lit(make(shots, people=[{**people[0], "conditions": [{**HURT, "told_in": refs}]}, people[1]]))
+        return reply
+    turns = iter(([], told))
+    monkeypatch.setitem(globals(), "staged", lambda *a, **k: once(next(turns))(*a, **k))
+    record, sent = await repaired(([], []), ([], []))
+    assert [v["code"] for v in sent[1]["violations"]] == ["PHYSICAL_WITHOUT_EVIDENCE"]
+    assert sent[1]["previous_reply"]["scene"]["entry"]["characters"][0]["conditions"] == [{**HURT, "told_in": []}]
+    states, _ = v2.effective_states(record["graph"])
+    assert [looks(s) for s in states] == [["left leg broken"] if ok else []] * 2
+    assert [v["code"] for v in record["violations"]] == (["INJURY_TOLD"] if ok else ["PHYSICAL_WITHOUT_EVIDENCE"])

@@ -513,6 +513,8 @@ def _parse_conditions(c: dict[str, Any], legacy: bool) -> tuple[list[dict[str, A
         item = {"text": text, "kind": kind}
         if kind == "temporary":
             item["until"] = part.get("until") if part.get("until") in UNTIL else "time_skip"
+        if kind == "physical" and part.get(_first.TOLD_IN):
+            item[_first.TOLD_IN] = part[_first.TOLD_IN]
         parts.append(item)
     return parts, problems
 
@@ -666,6 +668,8 @@ class _Ctx:
         self.mentions: dict[str, Any] = {}
         self.people: dict[str, str] = {}
         self.refined: dict[str, tuple[Any, str, dict[str, Any]]] = {}
+        self.injured: dict[Any, list[dict[str, Any]]] = {}  # ``rc3_first_picture.injured_here``
+        self.first_picture = False  # the reply has the fields of ``rc3_first_picture``: a finding may name them
 
     def answer(self, item_id: str) -> dict[str, Any] | None:
         return self.answers.get(item_id)
@@ -1716,24 +1720,41 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
 
     PV12-F2b: with refinements on, a physical part that names, in ``refines``, an injury the verified chain gained by a
     sourced event and cites this scene's paragraphs (``_refined``) is evidenced; its ``source`` says so, and a record
-    finding ``CONDITION_REFINED`` shows it."""
+    finding ``CONDITION_REFINED`` shows it.
+
+    ``rc3_first_picture.TOLD_IN``: a physical part that cites paragraphs is evidenced as an ``injure`` event with them would be
+    (``_sourced``), and recorded (``INJURY_TOLD``); not where such an event of this scene tells of it for the same person
+    (``rc3_first_picture.tells``: the injury may not be there from the start), nor where the part claims a refinement that was refused."""
     inherited = [*((before or {}).get("conditions") or []), *linked]
     inherited_keys = {_part_key(p) for p in inherited}
     fact_keys = {_part_key(f) for f in facts.get(cid, [])}
     for part in c["conditions"]:
-        kind, key = part.get("kind"), _part_key(part)
+        kind, key, told = part.get("kind"), _part_key(part), part.pop(_first.TOLD_IN, None)
         if kind not in ("physical", "permanent") or key in inherited_keys or key in fact_keys or part.get("source"):
             continue
         refined = _refined(cid, part, inherited, ctx)
         if refined is not None:
             part["source"] = refined
             continue
+        why, by_event = "", any(_first.tells(e, {**part, _first.TOLD_IN: told}, _part_key) for e in ctx.injured.get(cid, []))
+        if told and kind == "physical" and not by_event and key not in (ctx.refinements or {}).get(cid, {}) \
+                and _sourced(ctx, {"source_refs": told}) is not False:
+            part["source"] = {"source_refs": told}
+            ctx.findings.append(_finding(_first.INJURY_TOLD, ctx.scene_id, None, None, entity=cid, attribute="condition",
+                                         message=f"{cid} has {part['text']!r} as the scene starts, as told in {', '.join(told)}",
+                                         evidence={"source_refs": list(told), "citedBeats": ctx.cited_beats(told)}))
+            continue
+        if ctx.first_picture and kind == "physical":
+            why = (": an injure event of this scene has the same words or paragraph. If that is this same injury, tell it once: keep the "
+                   "event when it happens in this scene, else keep it here and take the event out. If they are two injuries, leave both") \
+                if by_event else (f". Name in {_first.TOLD_IN} the paragraphs of this scene that tell of it; when it happens here, write an "
+                                  "injure event in its place")
         rule = "PHYSICAL_WITHOUT_EVIDENCE" if kind == "physical" else "PERMANENT_WITHOUT_EVIDENCE"
         item_id = _attr_item(ctx, cid, f"condition:{key}", [rule], None, part)
         ctx.items[item_id]["conditionKind"] = kind
         ctx.findings.append(_finding(rule, ctx.scene_id, None, None, entity=cid, attribute="condition",
-                                     message=f"{cid} is staged {part['text']!r} ({kind}) with no evidence",
-                                     evidence={"item": item_id}))
+                                     message=f"{cid} is staged {part['text']!r} ({kind}) with no evidence{why}",
+                                     evidence={"item": item_id, **({"condition": key} if why else {})}))
         answer = _accepted(ctx, item_id)
         if answer is None or (kind == "permanent" and not answer.get("ledgerEntryId")):
             part["_rejected"] = True
@@ -2388,6 +2409,10 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
             p["evidence"] = {**(p.get("evidence") or {}), "item": item_id}
         ctx.findings.append(p)
     shots = sg._scene(graph).get("shots") or []
+    hurt, who = _first.injured_here(shots, staged["characters"]), people or {}
+    ctx.first_picture = _first.FIRES in staged
+    ctx.injured = {cid: [e for other, events in hurt.items() if other == cid or who.get(cid) is not None and who.get(other) == who.get(cid)
+                         for e in events] for cid in staged["characters"]} if hurt else {}
     effective = compose_entry(inherited, staged, ctx, facts, shots[0] if shots else None,
                               bool(scene.get("decisionContinuous", True)), people)
     entry = copy.deepcopy(effective)  # the walk's input, for the stamp's reader context
@@ -5495,8 +5520,18 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
     second_props = {p.get("prop_id"): p for p in (b.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
     known = None if inherited is None else {str(x) for x in inherited}
     tolerated: list[dict[str, Any]] = []
+    unproven: dict[Any, set[str]] = {}  # the injuries at the start the findings ask a source for, by person
+    for f in findings or []:
+        if f.get("rule") == _first.INJURY and (f.get("evidence") or {}).get("condition"):
+            unproven.setdefault(f.get("entity"), set()).add(f["evidence"]["condition"])
+    hurt = [_first.injured_here(x.get("shots") or [], ids) if unproven else {} for x in (a, b)]
+    parts = [{c.get("entity_id"): c.get("conditions") or [] for c in (x.get("entry") or {}).get("characters") or [] if isinstance(c, dict)}
+             if unproven else {} for x in (a, b)]
     for entity, fields in sorted(_entry_changes(a, b).items(), key=lambda kv: str(kv[0])):
         allowed = scope["entry"].get(entity) or set()
+        if entity in unproven and "conditions" in fields and all(entity in x for x in parts) and _first.injury_may_change(
+                *(x[entity] for x in parts), unproven[entity], _part_key, *(x.get(entity) or [] for x in hurt)):
+            fields = fields - {"conditions"}  # it names its own paragraphs, or is now told in a shot
         text = _tolerated_text(entity, fields, allowed, first_props, second_props, known)
         tolerated += [{"entity": entity, "field": f} for f in sorted(text)]
         fields = fields - text
@@ -5550,6 +5585,11 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
             changed = eb  # a reorder: every event of the shot is involved
         if begun and sid == next(iter(shots_b)):  # a fire no event lit, now written as one: what the finding asks for
             changed = [e for e in changed if not (e.get("verb") == "burn" and (e.get("target") or _first.PLACE) in begun)]
+        # an injury at the start that nothing proved, now told by an event, or no longer told by one: who caused it need not be named
+        told = [e for who in unproven for e in hurt[1].get(who) or [] if _event_key(e) not in keys_a]
+        told += [e for who, keys in unproven.items() for e in hurt[0].get(who) or []
+                 if any(_first.tells(e, p, _part_key) for p in parts[0].get(who) or [] if _part_key(p) in keys)]
+        changed = [e for e in changed if e not in told]
         if sid not in named_shots and not all(entities(e) <= named for e in changed):
             reasons.append(f"{sid} changed but neither it nor its entities were named")
         for e in eb:

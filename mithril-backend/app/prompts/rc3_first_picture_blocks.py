@@ -18,10 +18,11 @@ from app.core.rc3_first_picture import (
     NOT_STAGED,
     REPLACES,
     TIMING,
+    TOLD_IN,
 )
 from app.prompts.base import PromptTemplate
 
-VERSION = "first-v4"
+VERSION = "first-v5"
 
 NEVER_A_PLACE = "is the boundary, never a place to stand."
 STILL_NOT_A_ZONE = "is the boundary, never a zone: someone who stands right in it keeps the zone of their own side and has doorway (see FIRST PICTURE)."
@@ -42,6 +43,7 @@ A shot's first picture is the moment its entry_state tells. Whoever and whatever
 - A thing's place changes only by an event. When the text has a thing somewhere else than it was, write the events that bring it there, by someone who is where it is: pick_up, put_down, or hand_over, with the timing the text gives them. Several people moving it together: one of them does it.
 - put_down: to is the zone or the container the text gives. When the text does not tell where the thing ends up, to is null; never supply a place. The same when it ends up somewhere that is none of the zones.
 - Fire. burning, in entry: the id of each thing (prop_id) and each part of the place (zone_id) that is on fire as the scene starts, and "place" when all of it burns; an empty list when nothing does. burn and extinguish may have a prop_id as their target too, whatever is said of them above: it is the very thing or part whose fire begins or goes out. Each burns, and goes out, by itself: write one event for each of them the text says or clearly shows, and none for what is only near it. The target of the whole place is null. condition and place_condition never tell of a fire: it is told from burning and the events, so they hold only what else there is to tell.
+- Injuries. told_in, on every condition in entry, is a list of paragraph ids. For an injury or impairment (kind physical) that someone already has as the scene starts, name the paragraphs of this scene's beats that tell of it, whatever is said above of where a physical one comes from. The list is empty for every other condition, and for an injury that initial_state already has or that the beats do not tell of. An injury this scene tells happening is an injure event in its shot, and not in entry. When release is "none" and someone who is there as the scene starts has one that initial_state does not give them, it is an injure event too, "before" in the first shot; someone who only comes in later has theirs in entry, with told_in. Never write the same injury in both.
 - contacts, on every shot: each bodily contact there is in the first picture, between two people or between a person and a thing or an opening: entity_id who touches, with whom or what (its id), how in two to five English words that read on into the name of the other. A thing simply held in the hand is holder, not a contact. It is so in this picture only: write it again in every shot whose first picture has it. An empty list when there is none, or when the text does not tell. That a contact is there does not mean the event that made it is told again; that such an event is over does not mean the contact is still there.
 - not_staged, on every shot: a bodily action, a position or a state of a thing the text tells and that no verb and no field here can hold without changing what it means, or that the text leaves open: entity_id (or null), what in a few English words, timing as above, why: "no_field" or "unclear", and replaces: which fact the scene records for that entity after your own events this makes untrue, in one word: "place", "posture", "holder", "condition" or "presence"; null when it makes none of them untrue, as leaning, bending or a movement of the hands does not. entity_id is the thing's own id whenever it has one. A note changes nothing in the scene: when a verb or a field can hold it, write that instead. Never put it into a similar verb or a nearby place instead. Faces, looks, small gestures, speech and moods do not belong here. An empty list when nothing is left over.
 - Someone who is not yet in the scene and whom entry_state shows already coming in: enter with timing "before", and to is the zone where the first picture has them. Where they go on to during the shot is a move of its own, "during".
@@ -74,7 +76,7 @@ def staging(base: PromptTemplate) -> PromptTemplate:
 
 
 def with_fields(schema: dict[str, Any]) -> dict[str, Any]:
-    """The v4 staging schema with ``doorway`` on each person and ``burning`` at the start, ``timing`` and ``action`` on each event and
+    """The v4 staging schema with ``doorway`` on each person, ``told_in`` on each of their conditions and ``burning`` at the start, ``timing`` and ``action`` on each event and
     ``kneel`` among its verbs, ``contacts`` and ``not_staged`` on each shot. A copy. Plain strings, no enum (Gemini's limit): code settles the values."""
     text, nullable = {"type": "string"}, {"anyOf": [{"type": "string"}, {"type": "null"}]}
 
@@ -90,6 +92,7 @@ def with_fields(schema: dict[str, Any]) -> dict[str, Any]:
     scene = schema["properties"]["scene"]["properties"]
     shot = scene["shots"]["items"]
     add(scene["entry"]["properties"]["characters"]["items"], {DOORWAY: nullable})
+    add(scene["entry"]["properties"]["characters"]["items"]["properties"]["conditions"]["items"], {TOLD_IN: {"type": "array", "items": text}})
     add(scene["entry"], {BURNING: {"type": "array", "items": text}})
     event = shot["properties"]["events"]["items"]
     add(event, {TIMING: text, ACTION: nullable})

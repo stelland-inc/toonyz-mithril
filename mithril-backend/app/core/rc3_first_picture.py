@@ -14,6 +14,8 @@ script may also say, whatever the action and the language, and code only checks 
   they belong to, so every rule about zones, doors and reach is as it was;
 - ``burning`` at the scene's start, and ``burn`` / ``extinguish`` on a thing as on a part of the place: each burns, and goes out,
   by itself. Nothing is taken to be on fire, or out, because what is near it is;
+- ``told_in`` on an injury somebody has as the scene starts: the paragraphs that tell of it, the evidence an ``injure`` event gives
+  with its ``source_refs`` and an entry could not. Judged as that event's are, and not taken where such an event tells it;
 - a note's ``replaces``: which recorded fact it makes untrue. A note never changes a state. One that speaks against it is held for
   review (``against_state``), and one about a thing no event of its shot touches is recorded as not checked.
 
@@ -38,6 +40,10 @@ ARRIVES = "arrives"
 _APART = frozenset({"time_skip", "scene_change", "dream_enter", "dream_exit"})
 KNEEL = "kneel"
 BURNING, REPLACES = "burning", "replaces"
+#: on a physical condition of the entry; ``INJURY`` is the engine's rule for one that nothing proves
+TOLD_IN, INJURY = "told_in", "PHYSICAL_WITHOUT_EVIDENCE"
+#: recorded for each injury taken on the word of its paragraphs: code cannot read them, a person can
+INJURY_TOLD = "INJURY_TOLD"
 #: the state's fires, ``{thing, zone or PLACE: {burning, detail, base}}``; only where the reply's entry has ``burning``
 FIRES, PLACE = "fires", "place"
 NOT_BURNING, AGAINST_STATE = "NOT_BURNING", "NOTE_AGAINST_STATE"
@@ -111,6 +117,23 @@ def _shot(shot: dict[str, Any], first: bool, openings: set[Any]) -> dict[str, An
     return {**out, **({CONTACTS: touching} if touching else {}), **({NOT_STAGED: left} if left else {})}
 
 
+def _conditions(person: dict[str, Any], told: Any) -> dict[str, Any]:
+    """``person`` with each condition's ``told_in`` as ``told`` has it; no key where that is None."""
+    if not isinstance(person.get("conditions"), list):
+        return person
+    out = []
+    for part in person["conditions"]:
+        if isinstance(part, dict):
+            refs = told(part.get(TOLD_IN))
+            part = {**{k: v for k, v in part.items() if k != TOLD_IN}, **({} if refs is None else {TOLD_IN: refs})}
+        out.append(part)
+    return {**person, "conditions": out}
+
+
+def _refs(value: Any) -> list[str]:
+    return [x for x in value if isinstance(x, str) and x] if isinstance(value, list) else []
+
+
 def settled(reply: Any) -> Any:
     """A staging reply with the added fields only where they say something the engine can take or somebody must see; every other
     key as it is. A reply that says none of it is, key for key, one written without them, but for a thing put down nowhere."""
@@ -119,7 +142,7 @@ def settled(reply: Any) -> Any:
         return reply
     openings = {i.get("opening_id") for i in (scene.get("geography") or {}).get("openings") or [] if isinstance(i, dict)}
     openings |= {i.get("opening_id") for i in scene["entry"].get("openings") or [] if isinstance(i, dict)}
-    people = [{k: v for k, v in c.items() if k != DOORWAY or v} if isinstance(c, dict) else c
+    people = [_conditions({k: v for k, v in c.items() if k != DOORWAY or v}, lambda x: _refs(x) or None) if isinstance(c, dict) else c
               for c in scene["entry"].get("characters") or []]
     shots = [_shot(s, i == 0, openings - {None}) if isinstance(s, dict) else s for i, s in enumerate(scene["shots"])]
     _arrivals(shots)
@@ -142,7 +165,7 @@ def as_asked(reply: Any) -> Any:
         kept = {k: v for k, v in e.items() if k not in (AT_CUT, DOORWAY, UNPLACED, ARRIVES)}
         return {**kept, TIMING: BEFORE if e.get(AT_CUT) is True else e.get(TIMING) or DURING, ACTION: e.get(ACTION)}
 
-    people = [{**c, DOORWAY: c.get(DOORWAY)} if isinstance(c, dict) else c for c in scene["entry"].get("characters") or []]
+    people = [{**_conditions(c, _refs), DOORWAY: c.get(DOORWAY)} if isinstance(c, dict) else c for c in scene["entry"].get("characters") or []]
     shots = [{**s, "events": [event(e) for e in s.get("events") or []], CONTACTS: s.get(CONTACTS) or [],
               NOT_STAGED: [{**x, REPLACES: x.get(REPLACES)} for x in s.get(NOT_STAGED) or []]} if isinstance(s, dict) else s for s in scene["shots"]]
     entry = {**scene["entry"], "characters": people, BURNING: scene["entry"].get(BURNING) or []}
@@ -227,6 +250,38 @@ def leave(before: dict[str, Any], after: dict[str, Any], event: dict[str, Any]) 
         if (event.get("actor") == who and event.get("verb") in _GOES) or was.get("zone") != c.get("zone") \
                 or not c.get("present") or shut == [False, True]:
             c.pop(DOORWAY)
+
+
+# --- an injury somebody has as the scene starts ----------------------------------------------------------------------------
+
+
+def injured_here(shots: list[Any], people: Any) -> dict[Any, list[dict[str, Any]]]:
+    """``{person: [event, ...]}``: the ``injure`` events of this scene that hurt each person."""
+    out: dict[Any, list[dict[str, Any]]] = {}
+    for shot in shots:
+        for e in shot.get("events") or [] if isinstance(shot, dict) else []:
+            if isinstance(e, dict) and e.get("verb") == "injure":
+                out.setdefault(e.get("target") if e.get("target") in people else e.get("actor"), []).append(e)
+    return out
+
+
+def tells(event: dict[str, Any], part: dict[str, Any], key: Any) -> bool:
+    """Whether an ``injure`` event tells of the injury ``part``, as far as code can see: in the same words, or from the same paragraph."""
+    return key({"text": _words(event.get("detail")).rstrip(".") or "injured"}) == key({"text": _words(part.get("text")).rstrip(".")}) \
+        or not set(_refs(event.get("source_refs"))).isdisjoint(_refs(part.get(TOLD_IN)))
+
+
+def injury_may_change(before: list[Any], after: list[Any], unproven: set[str], key: Any, was: list[Any], now: list[Any]) -> bool:
+    """Whether a repair changed of a person's conditions only injuries nothing proved (``unproven``, by ``key``): each written with the
+    paragraphs that tell of it, or told by an ``injure`` event instead (``was``, ``now``: those that hurt them in the two replies): one the
+    repair added, or one that told of it already. Never only gone, and never made a condition of another kind, which would need no proof."""
+    gone = list({key(p): p for p in before if p not in after}.values())
+    come = [p for p in after if p not in before]
+    more = max(0, len([e for e in now if e not in was]) - len([e for e in was if e not in now]))  # one only reworded is not one more
+    old = [[p for p in gone if tells(e, p, key)] for e in now if e in was]
+    more += min(len([x for x in old if x]), len({key(p) for x in old for p in x}))  # two events may tell of one injury, and one of two
+    return all(key(p) in unproven for p in gone) and 0 <= len(gone) - len(come) <= more \
+        and all(p.get("kind") == "physical" and p.get(TOLD_IN) for p in come)
 
 
 # --- fire -------------------------------------------------------------------------------------------------------------------
