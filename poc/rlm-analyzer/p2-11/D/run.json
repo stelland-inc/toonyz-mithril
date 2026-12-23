@@ -1,0 +1,1147 @@
+{
+  "approval": null,
+  "model": {
+    "model": "gemini-3.8-flash",
+    "provider": "gemini"
+  },
+  "scriptIssues": [],
+  "sourceItemRefs": {},
+  "createdBy": "rlm-poc-owner",
+  "qualityProfile": {
+    "switches": {
+      "rc3_visual_qa_enabled": false,
+      "rc3_voice_identity_enabled": false,
+      "rc3_review_override_enabled": false,
+      "rc3_mouth_rules_enabled": false,
+      "rc3_export_contract_enabled": false,
+      "rc3_keyframe_consistency_enabled": false,
+      "rc3_transitions_enabled": false,
+      "rc3_line_paragraphs_enabled": true,
+      "rc3_provider_readiness_enabled": false,
+      "rc3_place_sets_enabled": false,
+      "rc3_qa_calibration_enabled": false,
+      "rc3_sheet_look_enabled": false,
+      "rc3_voice_bible_enabled": false,
+      "rc3_performance_enabled": false,
+      "rc3_no_lettering_enabled": false,
+      "rc3_duration_planner_enabled": false,
+      "rc3_scene_graph_enabled": false,
+      "rc3_series_assets_enabled": false,
+      "rc3_sequential_keyframes_enabled": false,
+      "rc3_evidence_fixes_enabled": false,
+      "rc3_voice_delivery_enabled": false,
+      "rc3_durable_runtime_enabled": false,
+      "rc3_zone_views_enabled": false,
+      "rc3_identity_assets_enabled": false,
+      "rc3_neighbour_context_enabled": false,
+      "rc3_fidelity_contract_enabled": false,
+      "rc3_shot_spec_enabled": false,
+      "rc3_keyframe_fixes_enabled": false,
+      "rc3_continuity_fixes_enabled": true,
+      "rc3_visual_qa_redraw_kinds": "",
+      "rc3_series_canon_enabled": false,
+      "rc3_voice_performance_enabled": false,
+      "rc3_assembly_enabled": false,
+      "rc3_jl_cuts_enabled": false,
+      "rc3_throughput_enabled": false,
+      "rc3_clip_lanes": 1,
+      "rc3_revoice_enabled": false,
+      "rc3_progress_enabled": false,
+      "rc3_entity_registry_mode": "off"
+    },
+    "name": "legacy",
+    "overrides": []
+  },
+  "status": "ready",
+  "calls": [
+    {
+      "stage": "rc3_story_understanding",
+      "promptVersion": "v10.facts-v1",
+      "s3Key": "rc3/rlm-poc-ep08/dcdece2e-e8a7-4288-baf1-9efb8acb69c7/01_story_understanding.json",
+      "usage": {
+        "outputTokens": 2532,
+        "inputTokens": 4595,
+        "totalTokens": 7127,
+        "thinkingTokens": 0
+      },
+      "status": "ok",
+      "latencyMs": 16554
+    },
+    {
+      "stage": "rc3_adaptation_script",
+      "promptVersion": "v11.facts-v1",
+      "s3Key": "rc3/rlm-poc-ep08/dcdece2e-e8a7-4288-baf1-9efb8acb69c7/02_adaptation_script.json",
+      "usage": {
+        "outputTokens": 3222,
+        "inputTokens": 8237,
+        "totalTokens": 13486,
+        "thinkingTokens": 2027
+      },
+      "status": "ok",
+      "latencyMs": 29808
+    }
+  ],
+  "jobId": "dcdece2e-e8a7-4288-baf1-9efb8acb69c7",
+  "script": {
+    "adaptation_changes": [
+      {
+        "reason": "밤종이 울린 뒤 부두에 아무도 나가지 못하는 마을의 규칙을 시각적 대비로 전달하기 위해 독립된 마을 장면으로 구성함.",
+        "operation": "visualize",
+        "source_refs": [
+          "P0003"
+        ]
+      },
+      {
+        "reason": "무적이 울려 퍼지는 순간 등대와 마을의 공간적 연쇄 반응을 명확히 보여주기 위해 무적 작동 직후 마을 주민들의 반응 장면으로 교차 배치함.",
+        "operation": "reorder",
+        "source_refs": [
+          "P0011"
+        ]
+      },
+      {
+        "reason": "마 부인이 불빛을 지켜보는 장면을 에피소드 마지막 긴장감을 조성하는 복선으로 온전히 살리기 위해 서하의 감정 고조 이후 마지막 장면으로 배치함.",
+        "operation": "reorder",
+        "source_refs": [
+          "P0017"
+        ]
+      }
+    ],
+    "scenes": [
+      {
+        "beats": [
+          {
+            "actor_refs": [
+              "E_SEOHA",
+              "E_FATHER"
+            ],
+            "source_refs": [
+              "P0001"
+            ],
+            "text": "서하가 아버지에게 편지를 건네고, 아버지는 편지를 세 번 거듭 정독한 뒤 고개를 든다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0001"
+            ],
+            "kind": "action",
+            "beat_id": "B001"
+          },
+          {
+            "actor_refs": [
+              "E_FATHER"
+            ],
+            "source_refs": [
+              "P0002"
+            ],
+            "text": "오늘 밤이다.",
+            "delivery": "spoken",
+            "event_refs": [
+              "EV0001"
+            ],
+            "kind": "dialogue",
+            "beat_id": "B002"
+          },
+          {
+            "actor_refs": [
+              "E_FATHER"
+            ],
+            "source_refs": [
+              "P0002"
+            ],
+            "text": "결심을 굳힌 아버지의 눈가가 붉게 젖어 있다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0001"
+            ],
+            "kind": "reaction",
+            "beat_id": "B003"
+          }
+        ],
+        "purpose": "서하가 아버지에게 편지를 보여주고, 아버지가 오늘 밤 결행하기로 결심한다.",
+        "time_context": "사흘 뒤 바람이 잦아든 저녁",
+        "location_ref": "L_NEW_SEOHA_HOME",
+        "estimated_duration_sec": 7,
+        "scene_id": "SC001"
+      },
+      {
+        "beats": [
+          {
+            "actor_refs": [],
+            "source_refs": [
+              "P0003"
+            ],
+            "text": "해가 완전히 저문 마을에 세 번의 밤종 소리가 무겁게 울려 퍼지고, 텅 빈 부두로 향하는 길목이 적막에 잠긴다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0002"
+            ],
+            "kind": "action",
+            "beat_id": "B004"
+          }
+        ],
+        "purpose": "마을에 세 번의 밤종이 울려 부두 출입이 금지되는 상황을 보여준다.",
+        "time_context": "해 질 무렵",
+        "location_ref": "L_NEW_VILLAGE",
+        "estimated_duration_sec": 4,
+        "scene_id": "SC002"
+      },
+      {
+        "beats": [
+          {
+            "actor_refs": [
+              "E_SEOHA",
+              "E_HAERANG"
+            ],
+            "source_refs": [
+              "P0004"
+            ],
+            "text": "서하가 등대 꼭대기에 올라서자, 무적 옆에서 서하를 기다리던 해랑과 마주한다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0003"
+            ],
+            "kind": "action",
+            "beat_id": "B005"
+          },
+          {
+            "actor_refs": [
+              "E_DOKYEONG"
+            ],
+            "source_refs": [
+              "P0005"
+            ],
+            "text": "계단 아래에서 가쁜 숨을 몰아쉬며 도경이 양손에 기름통 두 개를 든 채 올라온다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0003"
+            ],
+            "kind": "action",
+            "beat_id": "B006"
+          },
+          {
+            "actor_refs": [
+              "E_DOKYEONG"
+            ],
+            "source_refs": [
+              "P0006"
+            ],
+            "text": "등롱 기름이 모자랄 거야. 밤새 불을 켜 둬야 하잖아. 그리고…… 그때 일, 정말 미안해.",
+            "delivery": "spoken",
+            "event_refs": [
+              "EV0003"
+            ],
+            "kind": "dialogue",
+            "beat_id": "B007"
+          },
+          {
+            "actor_refs": [
+              "E_SEOHA",
+              "E_DOKYEONG"
+            ],
+            "source_refs": [
+              "P0007"
+            ],
+            "text": "서하가 도경의 손을 꼭 쥐며 그동안 쌓였던 서먹함을 털어낸다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0003"
+            ],
+            "kind": "action",
+            "beat_id": "B008"
+          },
+          {
+            "actor_refs": [
+              "E_SEOHA"
+            ],
+            "source_refs": [
+              "P0008"
+            ],
+            "text": "고마워. 와 줘서.",
+            "delivery": "spoken",
+            "event_refs": [
+              "EV0003"
+            ],
+            "kind": "dialogue",
+            "beat_id": "B009"
+          },
+          {
+            "actor_refs": [
+              "E_DOKYEONG"
+            ],
+            "source_refs": [
+              "P0008"
+            ],
+            "text": "도경은 말없이 고개를 끄덕이며 등롱 심지를 단단히 돋운다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0003"
+            ],
+            "kind": "action",
+            "beat_id": "B010"
+          },
+          {
+            "actor_refs": [
+              "E_HAERANG"
+            ],
+            "source_refs": [
+              "P0009"
+            ],
+            "text": "이제 울려도 되겠습니까?",
+            "delivery": "spoken",
+            "event_refs": [
+              "EV0004"
+            ],
+            "kind": "dialogue",
+            "beat_id": "B011"
+          },
+          {
+            "actor_refs": [
+              "E_FATHER",
+              "E_HAERANG"
+            ],
+            "source_refs": [
+              "P0009",
+              "P0010"
+            ],
+            "text": "아버지가 고개를 끄덕이자, 해랑이 무적 손잡이를 힘껏 당겨 10년 만에 낮고 긴 무적 소리를 섬과 바다 멀리 울려 보낸다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0004"
+            ],
+            "kind": "action",
+            "beat_id": "B012"
+          }
+        ],
+        "purpose": "등대 꼭대기에 모여 도경과 화해하고 10년 만에 무적을 울린다.",
+        "time_context": "밤종이 울린 직후의 밤",
+        "location_ref": "L_NEW_LIGHTHOUSE_TOP",
+        "estimated_duration_sec": 18,
+        "scene_id": "SC003"
+      },
+      {
+        "beats": [
+          {
+            "actor_refs": [],
+            "source_refs": [
+              "P0011"
+            ],
+            "text": "마을 창문에 하나둘 불이 켜지고 주민들이 의아해하며 문밖으로 나서지만, 밤종 규칙 탓에 부두 쪽을 바라만 볼 뿐 내려오지 못한다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0004"
+            ],
+            "kind": "reaction",
+            "beat_id": "B013"
+          }
+        ],
+        "purpose": "10년 만의 무적 소리에 술렁이지만 규칙 때문에 부두로 가지 못하는 마을의 긴장감을 포착한다.",
+        "time_context": "무적 소리가 울려 퍼진 직후의 밤",
+        "location_ref": "L_NEW_VILLAGE",
+        "estimated_duration_sec": 4,
+        "scene_id": "SC004"
+      },
+      {
+        "beats": [
+          {
+            "actor_refs": [
+              "E_SEOHA"
+            ],
+            "source_refs": [
+              "P0012"
+            ],
+            "text": "서하가 놋쇠 가리개로 등롱 앞을 가렸다 떼며 짧게, 짧게, 길게 어두운 바다를 향해 세 번의 불빛 신호를 보낸다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0005"
+            ],
+            "kind": "action",
+            "beat_id": "B014"
+          },
+          {
+            "actor_refs": [
+              "E_SEOHA"
+            ],
+            "source_refs": [
+              "P0013"
+            ],
+            "text": "바다에서 아무런 반응이 없자 서하는 손이 저려와도 멈추지 않고 신호를 거듭 반복한다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0005"
+            ],
+            "kind": "action",
+            "beat_id": "B015"
+          },
+          {
+            "actor_refs": [
+              "E_SEOHA"
+            ],
+            "source_refs": [
+              "P0014"
+            ],
+            "text": "아득한 수평선 너머에서 작은 불빛 하나가 짧게, 짧게, 길게 깜박이며 똑같은 신호로 응답해 온다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0005"
+            ],
+            "kind": "reaction",
+            "beat_id": "B016"
+          },
+          {
+            "actor_refs": [
+              "E_SEOHA",
+              "E_FATHER"
+            ],
+            "source_refs": [
+              "P0015"
+            ],
+            "text": "벅찬 마음에 서하의 손에서 가리개가 미끄러질 뻔하자, 아버지가 다가와 서하의 떨리는 어깨를 묵직하게 감싸 쥔다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0005"
+            ],
+            "kind": "action",
+            "beat_id": "B017"
+          },
+          {
+            "actor_refs": [
+              "E_HAERANG"
+            ],
+            "source_refs": [
+              "P0016"
+            ],
+            "text": "해랑이 다시 한번 힘차게 무적을 울리고, 바다의 불빛은 소리를 나침반 삼아 섬을 향해 점차 다가온다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0005"
+            ],
+            "kind": "action",
+            "beat_id": "B018"
+          },
+          {
+            "actor_refs": [
+              "E_SEOHA"
+            ],
+            "source_refs": [
+              "P0018"
+            ],
+            "text": "서하는 목에 걸린 청동 열쇠를 손에 꽉 쥐고, 수평선에서 점점 커져 오는 불빛을 바라본다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0005"
+            ],
+            "kind": "reaction",
+            "beat_id": "B019"
+          }
+        ],
+        "purpose": "서하의 등롱 신호에 바다 수평선에서 답신이 오고 배가 섬으로 다가오기 시작한다.",
+        "time_context": "무적 소리가 울려 퍼진 뒤의 밤",
+        "location_ref": "L_NEW_LIGHTHOUSE_TOP",
+        "estimated_duration_sec": 19,
+        "scene_id": "SC005"
+      },
+      {
+        "beats": [
+          {
+            "actor_refs": [
+              "E_MADAM_MA"
+            ],
+            "source_refs": [
+              "P0017"
+            ],
+            "text": "저택 어두운 창가에 홀로 선 마 부인이 손에 꺼진 등롱을 쥔 채, 바다에서 섬 쪽으로 다가오는 불빛을 서늘한 눈빛으로 내려다본다.",
+            "delivery": "visual",
+            "event_refs": [
+              "EV0006"
+            ],
+            "kind": "reaction",
+            "beat_id": "B020"
+          }
+        ],
+        "purpose": "마 부인이 꺼진 등롱을 든 채 다가오는 불빛을 지켜보며 다음 회차의 긴장과 의문을 남긴다.",
+        "time_context": "바다의 불빛이 다가오는 깊은 밤",
+        "location_ref": "L_NEW_MANSION",
+        "estimated_duration_sec": 8,
+        "scene_id": "SC006"
+      }
+    ]
+  },
+  "sourceAnalyzer": {
+    "status": "OK",
+    "textDigests": {
+      "rlm-poc-ep08": "0a86ea51462f2e51e7c85fc979d4bc93d90775da04637e52d04b5d2e1ea26455",
+      "rlm-poc-ep05": "18e6e2032a71cff29bba946af7109b166d4bc19ce12917db8196153a921ba712",
+      "rlm-poc-ep07": "7c132c868e81a112f014f53dd40a820aad9f7117b11d03cdf09b249148a3fb8c",
+      "rlm-poc-ep03": "8add9e8ee51a66870b6799e96bcddc8355d287ad0cabf3fdb41c32f8df0ff04d",
+      "rlm-poc-ep04": "6c067debc393dcec0b2e95a1e93b32877914788d67c59496cc46018abc846ed4",
+      "rlm-poc-ep06": "6382c4122f55b01eb5828cf70421cd14d21addeaac16a1ebd42976771c7a503b",
+      "rlm-poc-ep01": "d87188cbbb45b260a292a4af4caf220f2b0a352c1f182f28b3293616e6723e77",
+      "rlm-poc-ep02": "6af5d6eaabad20439e3ab61f07406f82759d4580b2a235e2047124759c2f1b01"
+    },
+    "facts": [
+      {
+        "text": {
+          "ko": "윤오는 섬에 들어올 때 떠돌이 수선공이라고 소개했으나 이는 가명이다."
+        },
+        "field": "alias",
+        "episode": 2,
+        "subject": "윤오"
+      },
+      {
+        "text": {
+          "ko": "윤오의 본명은 해랑이며, 10년 전 청람호 침몰로 실종되었던 연무섬 섬주인의 아들이다."
+        },
+        "field": "identity",
+        "episode": 6,
+        "subject": "해랑"
+      },
+      {
+        "text": {
+          "ko": "마 부인은 섬주인의 제수로, 10년 전 섬주인 일가가 실종된 후 섬의 모든 일을 대리해 왔다."
+        },
+        "field": "identity",
+        "episode": 3,
+        "subject": "마 부인"
+      },
+      {
+        "text": {
+          "ko": "은재는 서하의 어머니로, 10년 전 청람호 침몰 때 사망한 것으로 알려졌으나 살아남아 건너섬에 있다."
+        },
+        "field": "identity",
+        "episode": 7,
+        "subject": "은재"
+      },
+      {
+        "text": {
+          "ko": "도경은 서하와 같은 해에 태어나 함께 자란 오랜 친구이다."
+        },
+        "field": "identity",
+        "episode": 1,
+        "subject": "도경"
+      },
+      {
+        "text": {
+          "ko": "연무섬에서는 밤종이 세 번 울린 뒤에 부두에 서 있는 사람은 다음 날 아침 목소리를 잃는다는 규칙이 있다."
+        },
+        "field": "rule",
+        "episode": 1,
+        "subject": "연무섬"
+      },
+      {
+        "text": {
+          "ko": "불빛을 짧게 두 번, 길게 한 번 보내면 '돌아오라'는 뜻이고, 바다에서 같은 신호로 답하면 '지금 돌아간다'는 뜻이다."
+        },
+        "field": "rule",
+        "episode": 1,
+        "subject": "등대 불빛 신호"
+      },
+      {
+        "text": {
+          "ko": "등대의 무적이 울리는 것은 어머니 은재가 섬으로 돌아오는 신호이다."
+        },
+        "field": "rule",
+        "episode": 7,
+        "subject": "등대 무적"
+      },
+      {
+        "text": {
+          "ko": "도경이 은전을 받고 마 부인에게 열쇠에 대해 털어놓자, 서하는 큰 배신감을 느끼고 도경과 말을 섞지 않는 단절 상태가 되었다."
+        },
+        "field": "relationship",
+        "episode": 5,
+        "subject": "서하와 도경"
+      },
+      {
+        "text": {
+          "ko": "서하와 해랑은 서로 정체와 비밀을 공유하고 함께 등대 지하의 철문을 열어 진실을 밝혀내는 협력 관계가 되었다."
+        },
+        "field": "relationship",
+        "episode": 7,
+        "subject": "서하와 해랑"
+      },
+      {
+        "text": {
+          "ko": "마 부인은 윤오의 왼손 화상 흉터를 보고 해랑임을 의심하며 사색이 되었고 윤오를 크게 경계하기 시작했다."
+        },
+        "field": "relationship",
+        "episode": 5,
+        "subject": "마 부인과 해랑"
+      },
+      {
+        "text": {
+          "ko": "도경은 서하가 물결 세 줄이 새겨진 청동 열쇠를 목에 걸고 다닌다는 사실을 마 부인에게 발설했다."
+        },
+        "field": "knowledge",
+        "episode": 4,
+        "subject": "도경"
+      },
+      {
+        "text": {
+          "ko": "서하와 해랑은 항해일지를 통해 출항 전날 청람호 배 밑창에 구멍을 낸 사람이 마 부인의 집사라는 사실을 알아냈다."
+        },
+        "field": "knowledge",
+        "episode": 7,
+        "subject": "서하와 해랑"
+      },
+      {
+        "text": {
+          "ko": "마 부인은 청람호가 동짓날 밤에 가라앉았다고 말했으나, 곽 노인은 보름달이 밝았던 추석 다음 날 밤이었다고 증언하여 두 사람의 말이 엇갈린다."
+        },
+        "field": "foreshadowing",
+        "episode": 5,
+        "subject": "청람호 침몰 날짜"
+      },
+      {
+        "text": {
+          "ko": "해랑에게 '연무섬 등대에 그날 밤의 진실이 있다'는 내용의 이름 없는 편지를 보낸 자가 누구인지 아직 밝혀지지 않았다."
+        },
+        "field": "foreshadowing",
+        "episode": 6,
+        "subject": "익명의 편지 발신인"
+      },
+      {
+        "text": {
+          "ko": "서하와 해랑이 등대 지하 돌방에 있을 때 위층에서 계단을 밟고 서성이다 멀어진 발소리의 주인이 누구인지 아직 드러나지 않았다."
+        },
+        "field": "foreshadowing",
+        "episode": 7,
+        "subject": "등대 발소리의 정체"
+      }
+    ],
+    "analyzer": "rlm",
+    "runLog": {
+      "tokens_in": 148707,
+      "model_calls": 16,
+      "model": "gemini-3.8-flash",
+      "fallbacks": [],
+      "prompt_version": "rlm-analyzer.v0-draft",
+      "sub_calls": 2,
+      "seconds": 247.77,
+      "usd": 0.450393,
+      "chunks_retrieved": 0,
+      "tokens_out": 30311,
+      "analyzer": "rlm"
+    }
+  },
+  "checkErrors": [],
+  "createdAt": "2026-12-23 00:24:12.263000+00:00",
+  "brief": {
+    "resolution": "720p",
+    "audio_mode": "external",
+    "fps": 24,
+    "allowed_test_preset_ids": [],
+    "provider_profile": {
+      "resolutions": [],
+      "verified": false,
+      "model_id": null,
+      "reference_limit": null,
+      "evidence_ref": null,
+      "request_durations_sec": [],
+      "audio_modes": []
+    },
+    "target_duration_sec": 60,
+    "execution_route": "single_shot_first_frame",
+    "text_policy": {
+      "scene_text": [],
+      "overlays": []
+    },
+    "limits": {
+      "budget": null,
+      "max_retries": 1
+    },
+    "package_version": "RC3",
+    "allow_voiceover": false,
+    "style": "2D 한국 웹툰풍",
+    "purpose": "series_regular",
+    "allow_upscale": false,
+    "dialogue_language": "ko",
+    "preset_mode": "off"
+  },
+  "storyIssues": [],
+  "error": null,
+  "source": {
+    "sourceRevision": null,
+    "partIndex": null,
+    "glossaryDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "paragraphCount": 18,
+    "s3Key": "rc3/rlm-poc-ep08/dcdece2e-e8a7-4288-baf1-9efb8acb69c7/source.txt",
+    "textDigest": "0a86ea51462f2e51e7c85fc979d4bc93d90775da04637e52d04b5d2e1ea26455",
+    "paragraphSplit": "line"
+  },
+  "views": {
+    "story": "서하가 아버지에게 편지를 건네고, 아버지는 편지를 세 번 거듭 정독한 뒤 고개를 든다. 아버지: “오늘 밤이다.” 결심을 굳힌 아버지의 눈가가 붉게 젖어 있다.\n\n해가 완전히 저문 마을에 세 번의 밤종 소리가 무겁게 울려 퍼지고, 텅 빈 부두로 향하는 길목이 적막에 잠긴다.\n\n서하가 등대 꼭대기에 올라서자, 무적 옆에서 서하를 기다리던 해랑과 마주한다. 계단 아래에서 가쁜 숨을 몰아쉬며 도경이 양손에 기름통 두 개를 든 채 올라온다. 도경: “등롱 기름이 모자랄 거야. 밤새 불을 켜 둬야 하잖아. 그리고…… 그때 일, 정말 미안해.” 서하가 도경의 손을 꼭 쥐며 그동안 쌓였던 서먹함을 털어낸다. 서하: “고마워. 와 줘서.” 도경은 말없이 고개를 끄덕이며 등롱 심지를 단단히 돋운다. 해랑: “이제 울려도 되겠습니까?” 아버지가 고개를 끄덕이자, 해랑이 무적 손잡이를 힘껏 당겨 10년 만에 낮고 긴 무적 소리를 섬과 바다 멀리 울려 보낸다.\n\n마을 창문에 하나둘 불이 켜지고 주민들이 의아해하며 문밖으로 나서지만, 밤종 규칙 탓에 부두 쪽을 바라만 볼 뿐 내려오지 못한다.\n\n서하가 놋쇠 가리개로 등롱 앞을 가렸다 떼며 짧게, 짧게, 길게 어두운 바다를 향해 세 번의 불빛 신호를 보낸다. 바다에서 아무런 반응이 없자 서하는 손이 저려와도 멈추지 않고 신호를 거듭 반복한다. 아득한 수평선 너머에서 작은 불빛 하나가 짧게, 짧게, 길게 깜박이며 똑같은 신호로 응답해 온다. 벅찬 마음에 서하의 손에서 가리개가 미끄러질 뻔하자, 아버지가 다가와 서하의 떨리는 어깨를 묵직하게 감싸 쥔다. 해랑이 다시 한번 힘차게 무적을 울리고, 바다의 불빛은 소리를 나침반 삼아 섬을 향해 점차 다가온다. 서하는 목에 걸린 청동 열쇠를 손에 꽉 쥐고, 수평선에서 점점 커져 오는 불빛을 바라본다.\n\n저택 어두운 창가에 홀로 선 마 부인이 손에 꺼진 등롱을 쥔 채, 바다에서 섬 쪽으로 다가오는 불빛을 서늘한 눈빛으로 내려다본다.",
+    "scriptDigest": "78539ceb8bd45bc0797b39097ffaa9e7e61646cf4d75e39fef01d9382d40a818",
+    "screenplay": "SC001 | L_NEW_SEOHA_HOME | 사흘 뒤 바람이 잦아든 저녁\nB001 action 서하,아버지: 서하가 아버지에게 편지를 건네고, 아버지는 편지를 세 번 거듭 정독한 뒤 고개를 든다.\nB002 dialogue 아버지: 오늘 밤이다.\nB003 reaction 아버지: 결심을 굳힌 아버지의 눈가가 붉게 젖어 있다.\n\nSC002 | L_NEW_VILLAGE | 해 질 무렵\nB004 action : 해가 완전히 저문 마을에 세 번의 밤종 소리가 무겁게 울려 퍼지고, 텅 빈 부두로 향하는 길목이 적막에 잠긴다.\n\nSC003 | L_NEW_LIGHTHOUSE_TOP | 밤종이 울린 직후의 밤\nB005 action 서하,해랑: 서하가 등대 꼭대기에 올라서자, 무적 옆에서 서하를 기다리던 해랑과 마주한다.\nB006 action 도경: 계단 아래에서 가쁜 숨을 몰아쉬며 도경이 양손에 기름통 두 개를 든 채 올라온다.\nB007 dialogue 도경: 등롱 기름이 모자랄 거야. 밤새 불을 켜 둬야 하잖아. 그리고…… 그때 일, 정말 미안해.\nB008 action 서하,도경: 서하가 도경의 손을 꼭 쥐며 그동안 쌓였던 서먹함을 털어낸다.\nB009 dialogue 서하: 고마워. 와 줘서.\nB010 action 도경: 도경은 말없이 고개를 끄덕이며 등롱 심지를 단단히 돋운다.\nB011 dialogue 해랑: 이제 울려도 되겠습니까?\nB012 action 아버지,해랑: 아버지가 고개를 끄덕이자, 해랑이 무적 손잡이를 힘껏 당겨 10년 만에 낮고 긴 무적 소리를 섬과 바다 멀리 울려 보낸다.\n\nSC004 | L_NEW_VILLAGE | 무적 소리가 울려 퍼진 직후의 밤\nB013 reaction : 마을 창문에 하나둘 불이 켜지고 주민들이 의아해하며 문밖으로 나서지만, 밤종 규칙 탓에 부두 쪽을 바라만 볼 뿐 내려오지 못한다.\n\nSC005 | L_NEW_LIGHTHOUSE_TOP | 무적 소리가 울려 퍼진 뒤의 밤\nB014 action 서하: 서하가 놋쇠 가리개로 등롱 앞을 가렸다 떼며 짧게, 짧게, 길게 어두운 바다를 향해 세 번의 불빛 신호를 보낸다.\nB015 action 서하: 바다에서 아무런 반응이 없자 서하는 손이 저려와도 멈추지 않고 신호를 거듭 반복한다.\nB016 reaction 서하: 아득한 수평선 너머에서 작은 불빛 하나가 짧게, 짧게, 길게 깜박이며 똑같은 신호로 응답해 온다.\nB017 action 서하,아버지: 벅찬 마음에 서하의 손에서 가리개가 미끄러질 뻔하자, 아버지가 다가와 서하의 떨리는 어깨를 묵직하게 감싸 쥔다.\nB018 action 해랑: 해랑이 다시 한번 힘차게 무적을 울리고, 바다의 불빛은 소리를 나침반 삼아 섬을 향해 점차 다가온다.\nB019 reaction 서하: 서하는 목에 걸린 청동 열쇠를 손에 꽉 쥐고, 수평선에서 점점 커져 오는 불빛을 바라본다.\n\nSC006 | L_NEW_MANSION | 바다의 불빛이 다가오는 깊은 밤\nB020 reaction 마 부인: 저택 어두운 창가에 홀로 선 마 부인이 손에 꺼진 등롱을 쥔 채, 바다에서 섬 쪽으로 다가오는 불빛을 서늘한 눈빛으로 내려다본다."
+  },
+  "envConfig": {
+    "schema": 1,
+    "sources": {
+      "rc4_video_request_keyframes_enabled": "default",
+      "rc4_approved_look_text_enabled": "default",
+      "rc3_scene_state_enabled": "default",
+      "rc3_timeline_state_enabled": "default",
+      "rc3_export_contract_enabled": "default",
+      "rc3_mouth_rules_enabled": "default",
+      "rc4_adaptation_rules_enabled": "default",
+      "rc3_dialogue_1030_enabled": "default",
+      "rc3_voice_identity_enabled": "default",
+      "rc3_place_plan_enabled": "default",
+      "rc3_transitions_enabled": "default",
+      "rc3_qa_calibration_enabled": "default",
+      "rc3_voice_design_model": "default",
+      "rc3_story_timeline_enabled": "default",
+      "rc3_step3_records_projects_csv": "default",
+      "rc3_voice_design_usd_per_call": "default",
+      "rc3_voice_bible_enabled": "default",
+      "rc3_sheet_look_enabled": "default",
+      "rc3_background_binding_check_enabled": "default",
+      "rc3_place_sets_enabled": "default",
+      "rc3_no_lettering_enabled": "default",
+      "rc3_sequential_keyframes_enabled": "default",
+      "rc3_scene_graph_enabled": "default",
+      "rc3_series_assets_enabled": "default",
+      "rc3_evidence_fixes_enabled": "default",
+      "rc3_audio_qa_enabled": "default",
+      "rc3_performance_enabled": "default",
+      "rc3_closed_mouth_lead_sec": "default",
+      "rc3_semantic_review_llm_model": "default",
+      "rc3_master_lufs": "default",
+      "rc3_identity_assets_enabled": "default",
+      "rc3_zone_views_enabled": "default",
+      "rc3_neighbour_context_enabled": "default",
+      "rc3_reference_integrity_enabled": "default",
+      "image_reference_roles_enabled": "default",
+      "rc3_durable_runtime_enabled": "default",
+      "rc4_rc3_reference_roles_enabled": "default",
+      "rc3_door_model_v2_enabled": "default",
+      "rc3_shot_spec_enabled": "default",
+      "rc3_state_v2_readers_enabled": "default",
+      "rc3_carry_forward_enabled": "default",
+      "rc3_layer_pause_sec": "default",
+      "rc3_alignment_enabled": "default",
+      "rc4_sheet_from_record_enabled": "default",
+      "rc3_span_tagging_enabled": "default",
+      "rc3_clip_checks_enabled": "default",
+      "rc3_world_checks_enabled": "default",
+      "rc3_throughput_enabled": "default",
+      "rc3_clip_lanes": "default",
+      "rc3_world_guide_enabled": "default",
+      "rc3_audio_fixes_enabled": "default",
+      "rc3_voice_language_enabled": "default",
+      "rc3_source_binding_enabled": "default",
+      "rc3_step3_sheet_prompt_guard_enabled": "default",
+      "source_analyzer": "env",
+      "rc3_neighbour_redraw_enabled": "default",
+      "rc3_visual_qa_model": "default",
+      "rc3_music_usd_per_sec": "default",
+      "rc3_visual_qa_enabled": "default",
+      "rc3_cut_font_path": "default",
+      "rc3_handoff_carry_enabled": "default",
+      "rc3_step3_sheet_pin_enforcement_enabled": "default",
+      "rc3_voiceover_enabled": "default",
+      "rc3_line_paragraphs_enabled": "env",
+      "rc3_seedance_inflight": "default",
+      "rc3_master_true_peak": "default",
+      "rc3_background_set_text_enabled": "default",
+      "rc3_duration_planner_enabled": "default",
+      "rc3_voice_design_enabled": "default",
+      "rc3_per_shot_currency_enabled": "default",
+      "rc3_state_refs_enabled": "default",
+      "rc3_constrained_staging_enabled": "default",
+      "rc3_room_rules_enabled": "default",
+      "rc3_fidelity_contract_enabled": "default",
+      "rc3_world_model_enabled": "default",
+      "rc3_abilities_enabled": "default",
+      "rc3_visual_qa_escalation_model": "default",
+      "rc4_clip_keyframe_refs_enabled": "default",
+      "rc3_step3_foundation_enabled": "default",
+      "rc3_interrupt_overlap_sec": "default",
+      "rc3_step3_records_enabled": "default",
+      "rc3_series_canon_enabled": "default",
+      "rc3_room_check_enabled": "default",
+      "rc3_blocking_prompt_enabled": "default",
+      "rc3_semantic_review_llm_provider": "default",
+      "rc3_closed_mouth_fallback_enabled": "default",
+      "rc3_master_loudness_enabled": "default",
+      "rc3_sound_bed_enabled": "default",
+      "rc3_frame_refs_in_clip_enabled": "default",
+      "rc3_candidates_enabled": "default",
+      "rc3_relationships_enabled": "default",
+      "rc3_keyframe_consistency_enabled": "default",
+      "rc3_staging_guard_enabled": "default",
+      "rc3_sound_model": "default",
+      "rc3_series_voices_enabled": "default",
+      "rc3_provider_readiness_enabled": "default",
+      "rc3_speech_timing_enabled": "default",
+      "rc3_first_frame_mode_enabled": "default",
+      "rc3_nuance_path_enabled": "default",
+      "rc3_reaper_interval_seconds": "default",
+      "rc3_voice_delivery_enabled": "default",
+      "place_registry_enabled": "default",
+      "rc3_foley_enabled": "default",
+      "rc4_request_record_enabled": "default",
+      "rc3_step45_consistency_enabled": "default",
+      "rc3_source_checks_enabled": "default",
+      "rc3_keyframe_fixes_enabled": "default",
+      "rc3_sound_effect_usd_per_sec": "default",
+      "rc3_continuity_fixes_enabled": "env",
+      "rc3_voice_performance_enabled": "default",
+      "rc3_assembly_enabled": "default",
+      "rc4_approved_room_text_enabled": "default",
+      "rc3_quality_profile": "default",
+      "rc3_keyframe_gate_warn_enabled": "default",
+      "rc3_enabled": "default",
+      "rc3_dialogue_director_enabled": "default",
+      "rc3_review_override_enabled": "default",
+      "rc3_door_hands_off_enabled": "default",
+      "rc3_world_state_enabled": "default",
+      "rc3_master_lra": "default",
+      "rc3_story_reasoning_enabled": "default",
+      "rc3_camera_solver_enabled": "default",
+      "rc3_clip_reserve_usd_per_sec": "default",
+      "rc3_step3_planning_enabled": "default",
+      "rc3_story_repair_enabled": "default",
+      "rc3_constrained_staging_v4_enabled": "default",
+      "rc3_vocal_layer_enabled": "default",
+      "rc3_voice_stages_enabled": "default",
+      "rc3_step3_records_writers_csv": "default",
+      "rc3_step5_request_fixes_enabled": "default",
+      "rc3_clip_reuse_enabled": "default",
+      "rc4_hidden_face_rules_enabled": "default",
+      "rc3_visual_qa_redraw_kinds": "default",
+      "rc4_render_pins_enabled": "default",
+      "rc3_jl_cuts_enabled": "default",
+      "rc3_step3_approver_uids": "default",
+      "rc3_revoice_enabled": "default",
+      "rc3_progress_enabled": "default",
+      "rc3_entity_registry_mode": "default"
+    },
+    "switches": {
+      "rc4_video_request_keyframes_enabled": false,
+      "rc4_approved_look_text_enabled": false,
+      "rc3_scene_state_enabled": false,
+      "rc3_timeline_state_enabled": false,
+      "rc3_export_contract_enabled": false,
+      "rc3_mouth_rules_enabled": false,
+      "rc4_adaptation_rules_enabled": false,
+      "rc3_dialogue_1030_enabled": false,
+      "rc3_voice_identity_enabled": false,
+      "rc3_place_plan_enabled": false,
+      "rc3_transitions_enabled": false,
+      "rc3_qa_calibration_enabled": false,
+      "rc3_voice_design_model": "eleven_ttv_v3",
+      "rc3_story_timeline_enabled": false,
+      "rc3_step3_records_projects_csv": "*",
+      "rc3_voice_design_usd_per_call": 0.25,
+      "rc3_voice_bible_enabled": false,
+      "rc3_sheet_look_enabled": false,
+      "rc3_background_binding_check_enabled": false,
+      "rc3_place_sets_enabled": false,
+      "rc3_no_lettering_enabled": false,
+      "rc3_sequential_keyframes_enabled": false,
+      "rc3_scene_graph_enabled": false,
+      "rc3_series_assets_enabled": false,
+      "rc3_evidence_fixes_enabled": false,
+      "rc3_audio_qa_enabled": false,
+      "rc3_performance_enabled": false,
+      "rc3_closed_mouth_lead_sec": 0.3,
+      "rc3_semantic_review_llm_model": "gemini-3.8-flash",
+      "rc3_master_lufs": -16.0,
+      "rc3_identity_assets_enabled": false,
+      "rc3_zone_views_enabled": false,
+      "rc3_neighbour_context_enabled": false,
+      "rc3_reference_integrity_enabled": false,
+      "image_reference_roles_enabled": false,
+      "rc3_durable_runtime_enabled": false,
+      "rc4_rc3_reference_roles_enabled": false,
+      "rc3_door_model_v2_enabled": false,
+      "rc3_shot_spec_enabled": false,
+      "rc3_state_v2_readers_enabled": false,
+      "rc3_carry_forward_enabled": false,
+      "rc3_layer_pause_sec": 0.3,
+      "rc3_alignment_enabled": false,
+      "rc4_sheet_from_record_enabled": false,
+      "rc3_span_tagging_enabled": false,
+      "rc3_clip_checks_enabled": false,
+      "rc3_world_checks_enabled": false,
+      "rc3_throughput_enabled": false,
+      "rc3_clip_lanes": 1,
+      "rc3_world_guide_enabled": false,
+      "rc3_audio_fixes_enabled": false,
+      "rc3_voice_language_enabled": false,
+      "rc3_source_binding_enabled": false,
+      "rc3_step3_sheet_prompt_guard_enabled": false,
+      "source_analyzer": "rlm",
+      "rc3_neighbour_redraw_enabled": false,
+      "rc3_visual_qa_model": "gemini-3.5-flash-lite",
+      "rc3_music_usd_per_sec": 0.0025,
+      "rc3_visual_qa_enabled": false,
+      "rc3_cut_font_path": "/Users/stella/Documents/GitHub/toonyz-mithril/mithril-backend/app/assets/fonts/NotoSansKR-Variable.ttf",
+      "rc3_handoff_carry_enabled": false,
+      "rc3_step3_sheet_pin_enforcement_enabled": false,
+      "rc3_voiceover_enabled": false,
+      "rc3_line_paragraphs_enabled": true,
+      "rc3_seedance_inflight": 3,
+      "rc3_master_true_peak": -1.5,
+      "rc3_background_set_text_enabled": false,
+      "rc3_duration_planner_enabled": false,
+      "rc3_voice_design_enabled": false,
+      "rc3_per_shot_currency_enabled": false,
+      "rc3_state_refs_enabled": false,
+      "rc3_constrained_staging_enabled": false,
+      "rc3_room_rules_enabled": false,
+      "rc3_fidelity_contract_enabled": false,
+      "rc3_world_model_enabled": false,
+      "rc3_abilities_enabled": false,
+      "rc3_visual_qa_escalation_model": "gemini-3.8-flash",
+      "rc4_clip_keyframe_refs_enabled": false,
+      "rc3_step3_foundation_enabled": false,
+      "rc3_interrupt_overlap_sec": 0.15,
+      "rc3_step3_records_enabled": false,
+      "rc3_series_canon_enabled": false,
+      "rc3_room_check_enabled": false,
+      "rc3_blocking_prompt_enabled": false,
+      "rc3_semantic_review_llm_provider": "gemini",
+      "rc3_closed_mouth_fallback_enabled": false,
+      "rc3_master_loudness_enabled": false,
+      "rc3_sound_bed_enabled": false,
+      "rc3_frame_refs_in_clip_enabled": false,
+      "rc3_candidates_enabled": false,
+      "rc3_relationships_enabled": false,
+      "rc3_keyframe_consistency_enabled": false,
+      "rc3_staging_guard_enabled": false,
+      "rc3_sound_model": "eleven_text_to_sound_v3",
+      "rc3_series_voices_enabled": false,
+      "rc3_provider_readiness_enabled": false,
+      "rc3_speech_timing_enabled": false,
+      "rc3_first_frame_mode_enabled": false,
+      "rc3_nuance_path_enabled": false,
+      "rc3_reaper_interval_seconds": 60,
+      "rc3_voice_delivery_enabled": false,
+      "place_registry_enabled": false,
+      "rc3_foley_enabled": false,
+      "rc4_request_record_enabled": false,
+      "rc3_step45_consistency_enabled": false,
+      "rc3_source_checks_enabled": false,
+      "rc3_keyframe_fixes_enabled": false,
+      "rc3_sound_effect_usd_per_sec": 0.002,
+      "rc3_continuity_fixes_enabled": true,
+      "rc3_voice_performance_enabled": false,
+      "rc3_assembly_enabled": false,
+      "rc4_approved_room_text_enabled": false,
+      "rc3_quality_profile": "legacy",
+      "rc3_keyframe_gate_warn_enabled": false,
+      "rc3_enabled": false,
+      "rc3_dialogue_director_enabled": false,
+      "rc3_review_override_enabled": false,
+      "rc3_door_hands_off_enabled": false,
+      "rc3_world_state_enabled": false,
+      "rc3_master_lra": 11.0,
+      "rc3_story_reasoning_enabled": false,
+      "rc3_camera_solver_enabled": false,
+      "rc3_clip_reserve_usd_per_sec": 0.121,
+      "rc3_step3_planning_enabled": false,
+      "rc3_story_repair_enabled": false,
+      "rc3_constrained_staging_v4_enabled": false,
+      "rc3_vocal_layer_enabled": false,
+      "rc3_voice_stages_enabled": false,
+      "rc3_step3_records_writers_csv": "",
+      "rc3_step5_request_fixes_enabled": false,
+      "rc3_clip_reuse_enabled": false,
+      "rc4_hidden_face_rules_enabled": false,
+      "rc3_visual_qa_redraw_kinds": "",
+      "rc4_render_pins_enabled": false,
+      "rc3_jl_cuts_enabled": false,
+      "rc3_step3_approver_uids": "",
+      "rc3_revoice_enabled": false,
+      "rc3_progress_enabled": false,
+      "rc3_entity_registry_mode": "off"
+    },
+    "build": null,
+    "digest": "sha256:2a55e9daa8f88e4d3612abdcb23f4061aaaa9b5cd6a2bcd83431e9660c6893e9",
+    "bible": {
+      "viewsEnabled": false,
+      "reviewEnabled": false
+    },
+    "process": "creator",
+    "profile": "legacy"
+  },
+  "storyPack": {
+    "events": [
+      {
+        "result": "아버지가 눈시울을 붉히며 '오늘 밤이다'라고 말하여 행동의 시점이 정해진다.",
+        "event_id": "EV0001",
+        "cause": "서하가 아버지에게 편지를 전달하여 아버지가 세 번 정독한다.",
+        "knowledge_state": "서하와 아버지는 편지를 통해 오늘 밤 배가 돌아오거나 계획이 실행된다는 사실을 인지하지만, 편지의 세부 작성자와 전체 문면은 이번 회차 본문에 구체적으로 드러나지 않는다.",
+        "source_refs": [
+          "P0001",
+          "P0002"
+        ]
+      },
+      {
+        "result": "규칙에 따라 주민들은 아무도 부두에 나갈 수 없게 된다.",
+        "event_id": "EV0002",
+        "cause": "해가 저물어 마을에서 밤종이 세 번 울린다.",
+        "knowledge_state": "마을 전체가 밤종이 세 번 울린 뒤 부두에 나가면 안 된다는 금기를 공유하고 있다.",
+        "source_refs": [
+          "P0003"
+        ]
+      },
+      {
+        "result": "서하가 도경의 손을 잡으며 고마움을 표해 둘 사이의 갈등과 서먹함이 해소되고, 도경이 등롱 심지를 돋워 신호 준비를 돕는다.",
+        "event_id": "EV0003",
+        "cause": "서하가 등대 꼭대기에 오르고, 도경이 등롱 기름통 두 개를 들고 뒤따라 올라와 과거의 배신을 사과한다.",
+        "knowledge_state": "도경은 등롱 기름이 밤새 필요하다는 사실을 알고 스스로 사과하러 왔으며, 서하는 도경의 진심 어린 사과를 받아들인다.",
+        "source_refs": [
+          "P0004",
+          "P0005",
+          "P0006",
+          "P0007",
+          "P0008"
+        ]
+      },
+      {
+        "result": "10년 만에 낮고 긴 무적 소리가 섬 전체와 먼 바다로 울려 퍼지며, 마을 주민들이 창에 불을 켜고 문밖으로 나오게 만든다.",
+        "event_id": "EV0004",
+        "cause": "아버지의 승낙을 받은 해랑이 등대 무적의 손잡이를 당긴다.",
+        "knowledge_state": "등대 위의 인물들은 무적이 돌아올 배를 향한 신호임을 알고 있으나, 마을 주민들은 갑작스러운 10년 만의 무적 소리에 무슨 일인지 영문을 몰라 문밖으로 나온다.",
+        "source_refs": [
+          "P0009",
+          "P0010",
+          "P0011"
+        ]
+      },
+      {
+        "result": "한참 뒤 수평선에서 정확히 동일하게 '짧게, 짧게, 길게' 깜박이는 불빛이 응답하고, 해랑이 무적을 한 번 더 울리자 불빛이 섬 쪽으로 점차 다가오며 커진다.",
+        "event_id": "EV0005",
+        "cause": "서하가 놋쇠 가리개로 등롱을 가리며 바다를 향해 짧게 두 번, 길게 한 번의 귀환 신호를 반복해서 보낸다.",
+        "knowledge_state": "서하, 아버지, 해랑은 바다에서 응답한 배가 신호를 이해하고 돌아오고 있음을 확인하며, 아버지는 흔들리는 서하의 어깨를 잡아 격려한다.",
+        "source_refs": [
+          "P0012",
+          "P0013",
+          "P0014",
+          "P0015",
+          "P0016",
+          "P0018"
+        ]
+      },
+      {
+        "result": "마 부인이 저택 창가에서 꺼진 등롱을 손에 든 채 다가오는 불빛을 응시한다.",
+        "event_id": "EV0006",
+        "cause": "등대의 무적 소리와 바다에서 다가오는 불빛이 섬에 도달한다.",
+        "knowledge_state": "마 부인은 꺼진 등롱을 쥔 채 바다 위의 귀환 신호와 불빛을 직접 목격하고 있으나, 그녀의 구체적인 심경과 의도는 원문에 서술되지 않는다.",
+        "source_refs": [
+          "P0017"
+        ]
+      }
+    ],
+    "entities": [
+      {
+        "display_name": "서하",
+        "facts": "서하는 아버지에게 편지를 보여주고 밤종이 울린 뒤 등대 꼭대기에 오른다. 사과하러 찾아온 도경의 손을 잡으며 용서하고 고마움을 전한다. 놋쇠 가리개로 등롱 불빛을 짧게 두 번, 길게 한 번 바다로 보내며 손이 저려와도 멈추지 않고 신호를 보낸다. 수평선에서 같은 신호의 답이 오자 손을 떨지만 아버지의 지지를 받으며 목에 건 청동 열쇠를 꼭 쥔다.",
+        "source_refs": [
+          "P0001",
+          "P0004",
+          "P0007",
+          "P0008",
+          "P0012",
+          "P0013",
+          "P0015",
+          "P0018"
+        ],
+        "entity_id": "E_SEOHA"
+      },
+      {
+        "display_name": "아버지",
+        "facts": "서하의 아버지이다. 서하가 건넨 편지를 세 번 읽고 붉어진 눈으로 '오늘 밤이다'라고 말한다. 등대 꼭대기에서 해랑에게 무적을 울릴 것을 허락하고, 바다에서 답신이 돌아왔을 때 긴장한 서하의 어깨를 감싸 쥐며 지탱해 준다.",
+        "source_refs": [
+          "P0001",
+          "P0002",
+          "P0009",
+          "P0015"
+        ],
+        "entity_id": "E_FATHER"
+      },
+      {
+        "display_name": "해랑",
+        "facts": "등대 꼭대기 무적 옆에서 서하 일행을 기다린다. 아버지의 승낙을 받고 무적 손잡이를 당겨 10년 만에 등대 무적을 울린다. 바다의 불빛을 확인한 후 무적을 한 번 더 울려 배의 길을 인도한다.",
+        "source_refs": [
+          "P0004",
+          "P0009",
+          "P0010",
+          "P0016"
+        ],
+        "entity_id": "E_HAERANG"
+      },
+      {
+        "display_name": "도경",
+        "facts": "서하의 오랜 친구이다. 숨을 헐떡이며 등대 꼭대기로 기름통 두 개를 들고 올라와 밤새 켤 등롱 기름을 보태고 서하에게 과거의 잘못을 진심으로 사과한다. 서하의 감사를 받은 뒤 등롱 심지를 돋운다.",
+        "source_refs": [
+          "P0005",
+          "P0006",
+          "P0007",
+          "P0008"
+        ],
+        "entity_id": "E_DOKYEONG"
+      },
+      {
+        "display_name": "마 부인",
+        "facts": "마 부인은 저택 창가에서 꺼진 등롱 하나를 손에 든 채, 바다에서 섬 쪽으로 다가오는 불빛을 지켜본다.",
+        "source_refs": [
+          "P0017"
+        ],
+        "entity_id": "E_MADAM_MA"
+      }
+    ],
+    "locations": [
+      {
+        "facts": "바람이 잦아든 저녁, 서하가 아버지에게 편지를 보여주고 아버지가 오늘 밤이라고 선언하는 장소이다.",
+        "source_refs": [
+          "P0001",
+          "P0002"
+        ],
+        "location_id": "L_NEW_SEOHA_HOME"
+      },
+      {
+        "facts": "해가 지자 세 번의 밤종이 울려 부두 출입이 금지되는 마을이다. 무적 소리가 울려 퍼지자 창들에 불이 켜지고 주민들이 문밖으로 나오지만 밤종 규칙 때문에 부두로 가지 못한다.",
+        "source_refs": [
+          "P0003",
+          "P0011"
+        ],
+        "location_id": "L_NEW_VILLAGE"
+      },
+      {
+        "facts": "등대 꼭대기로, 무적과 등롱이 설치되어 있다. 서하, 아버지, 해랑, 도경이 모여 무적을 울리고 등롱 불빛으로 바다를 향해 신호를 보낸다.",
+        "source_refs": [
+          "P0004",
+          "P0005",
+          "P0006",
+          "P0007",
+          "P0008",
+          "P0009",
+          "P0010",
+          "P0012",
+          "P0013",
+          "P0015",
+          "P0016",
+          "P0018"
+        ],
+        "location_id": "L_NEW_LIGHTHOUSE_TOP"
+      },
+      {
+        "facts": "마 부인이 창가에 서서 손에 꺼진 등롱을 들고 바다에서 다가오는 불빛을 지켜보는 저택이다.",
+        "source_refs": [
+          "P0017"
+        ],
+        "location_id": "L_NEW_MANSION"
+      }
+    ],
+    "unknowns": [
+      "서하가 아버지에게 보여 준 편지의 발신인과 본문 전체 내용",
+      "바다 수평선에서 등롱 신호에 응답하며 다가오는 배에 타고 있는 인물의 구체적인 명단 및 상태",
+      "마 부인이 저택 창가에서 꺼진 등롱을 손에 쥐고 있는 구체적인 이유와 향후 대응 계획"
+    ]
+  },
+  "checkErrorRefs": {},
+  "unnamedSpeakerRepairs": [],
+  "sceneText": []
+}
