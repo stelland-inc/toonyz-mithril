@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
+from app.api.routes import rc3_approvals
 from app.api.routes import rc3_finished_video_jobs as routes
 from app.config import Settings
 from app.core.finished_video import check_cuts, pick_cuts
@@ -97,9 +98,12 @@ def test_check_cuts_accepts():
     check_cuts([], 1, 0.5)
 
 
-def test_an_empty_setting_lists_no_project():
-    assert Settings(rc3_video_storyboard_projects_csv="").rc3_video_storyboard_projects == frozenset()
-    assert Settings(rc3_video_storyboard_projects_csv=" a, b,").rc3_video_storyboard_projects == {"a", "b"}
+def test_the_page_is_told_only_while_the_service_switch_is_on(monkeypatch):
+    assert Settings.model_fields["rc3_video_storyboard_enabled"].default is False
+    for on in (False, True):
+        settings = Settings(rc3_video_storyboard_enabled=on)
+        monkeypatch.setattr(rc3_approvals, "get_settings", lambda settings=settings: settings)
+        assert asyncio.run(rc3_approvals.rc3_config(USER)).get("videoStoryboard") is (True if on else None)
 
 
 def test_the_job_names_its_direction_and_the_guard_targets_it():
@@ -293,10 +297,14 @@ def api(monkeypatch):
             "directionDigest": "g", "approval": {"directionDigest": "g"}, "finishedVideo": video,
         },
         created=[], queued=[], written=[], source_refused=False, running=False,
+        enabled=True, project={"videoStoryboard": True},
     )
 
     async def allowed(*args):
         return None
+
+    async def accessible_project(project_id, user):
+        return state.project
 
     async def check_source(user, project_id, url):
         if state.source_refused:
@@ -325,8 +333,8 @@ def api(monkeypatch):
     async def kiq(*args):
         state.queued.append(args)
 
-    monkeypatch.setattr(routes, "get_settings", lambda: Settings(rc3_video_storyboard_projects_csv="p"))
-    monkeypatch.setattr(routes, "require_project_access", allowed)
+    monkeypatch.setattr(routes, "get_settings", lambda: Settings(rc3_video_storyboard_enabled=state.enabled))
+    monkeypatch.setattr(routes, "accessible_project", accessible_project)
     monkeypatch.setattr(routes, "require_series_of_project_access", allowed)
     monkeypatch.setattr(routes, "check_source", check_source)
     monkeypatch.setattr(routes, "refuse_if_running", refuse_if_running)
@@ -373,9 +381,15 @@ def test_submit_refusals_create_no_job(api, setup, status):
 
 
 @pytest.mark.parametrize("call", [_submit, _save])
-def test_a_project_off_the_list_gets_404(api, call):
+@pytest.mark.parametrize(
+    "off", [{"enabled": False}, {"project": {}}, {"project": {"videoStoryboard": False}}],
+    ids=["service-off", "never-turned-on", "turned-off"],
+)
+def test_switched_off_gets_404(api, call, off):
+    vars(api).update(off)
+
     with pytest.raises(HTTPException) as caught:
-        call(project_id="other")
+        call()
 
     assert caught.value.status_code == 404
     assert api.created == [] and api.written == []

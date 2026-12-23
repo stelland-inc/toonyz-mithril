@@ -134,7 +134,8 @@ def world(monkeypatch):
 
     async def get_project(project_id):
         state.project_reads.append(project_id)
-        return dict(PROJECTS[project_id]) if project_id in PROJECTS else None
+        # #1186: every project here turned its finished video on, so those routes go on after their project check
+        return {**PROJECTS[project_id], "videoStoryboard": True} if project_id in PROJECTS else None
 
     async def is_admin(uid):
         state.admin_reads.append(uid)
@@ -158,9 +159,7 @@ def world(monkeypatch):
                 monkeypatch.setattr(module, name, downstream(f"{module.__name__.rsplit('.', 1)[1]}.{name}"))
     settings = get_settings()
     monkeypatch.setattr(settings, "rc3_provider_readiness_enabled", True)
-    # #1186: every project here is on the demo list, so those routes reach their project check
-    monkeypatch.setattr(type(settings), "rc3_video_storyboard_projects",
-                        property(lambda _: frozenset([*PROJECTS, "missing", "a/b", ""])))
+    monkeypatch.setattr(settings, "rc3_video_storyboard_enabled", True)
     return state
 
 

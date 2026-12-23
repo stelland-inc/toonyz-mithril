@@ -1289,13 +1289,9 @@ class Settings(BaseSettings):
     # Default: nobody.
     rc3_step3_records_writers_csv: str = ""
 
-    # #1186: the demo projects whose storyboard, video and final cut steps are filled from one uploaded video, comma
-    # separated. Default: nobody, so the routes answer 404.
-    rc3_video_storyboard_projects_csv: str = ""
-
-    @property
-    def rc3_video_storyboard_projects(self) -> frozenset[str]:
-        return frozenset(x.strip() for x in self.rc3_video_storyboard_projects_csv.split(",") if x.strip())
+    # #1186: a project may fill its storyboard, video and final cut steps from one uploaded video. Each project turns it
+    # on for itself (``videoStoryboard`` on the project). Default OFF: the routes answer 404.
+    rc3_video_storyboard_enabled: bool = False
 
     @property
     def rc3_step3_records_projects(self) -> frozenset[str]:

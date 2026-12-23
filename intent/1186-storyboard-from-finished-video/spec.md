@@ -6,7 +6,7 @@
 - **Status:** draft
 - **Date:** 2026-12-23
 
-Backend and frontend, the storyboard, video and final cut steps only, for the demo projects named in a setting. Built on
+Backend and frontend, the storyboard, video and final cut steps only, for the projects that turn it on. Built on
 `sandbox` and shown there. No prompt change, no AI call and no new collection. New UI text in Korean and English.
 
 ---
@@ -57,11 +57,11 @@ video played between two times, and a picture is that video paused at one time. 
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | The switch is a list of project IDs: `RC3_VIDEO_STORYBOARD_PROJECTS_CSV` (backend) and `NEXT_PUBLIC_RC3_VIDEO_STORYBOARD_PROJECTS` (page). Empty means off everywhere. | Fact 1. Normal projects on the same deployment are untouched, with no new project type. Changing the list needs a deploy. |
+| D1 | Two switches, both needed. The service: `RC3_VIDEO_STORYBOARD_ENABLED` on the backend, off by default, which the page reads as `videoStoryboard` in `/rc3-approvals/config`. The project: `videoStoryboard: true` on the project document, set by its owner or an admin in the project's settings (`RenameProjectModal`), as `outputLanguage` is. "Listed project" below means one with both on. | Fact 1. Normal projects on the same deployment are untouched, with no new project type. A PD chooses the project with no deploy. |
 | D2 | For a listed project, each of the three steps shows its demo page instead of its normal content, chosen in `Mithril.tsx` so the existing step files are not touched. All three pick only the run and the direction. No step is added, and the order stays storyboard, video, final cut. | Fact 2. The audience sees the usual flow. The person preparing the demo opens Final cut first. |
 | D3 | The upload uses the existing presign route, with `canWriteProject` added to it (403). | Fact 7. Someone without access is already refused at submit, so allowed users see no change. |
 | D4 | MP4 only, 512 MB at most. The page checks before the upload and the worker checks again before the download. The presigned link itself sets no size, so a larger file can still reach S3; it is never used. | Fact 8, and the same limit as `/api/mithril/s3/video`. |
-| D5 | A new job, `rc3_finished_video`, on one direction, one at a time. Submit checks, in order: the switch (404), owner or admin with `require_project_access`, and the project's series (403), the source file (403), the direction is approved (409), none running (409). No spend check. | Facts 7, 9. The video splitter is not changed. Only CPU is used. |
+| D5 | A new job, `rc3_finished_video`, on one direction, one at a time. Submit checks, in order: the service switch (404), owner or admin with `accessible_project` (403), the project's switch (404), the project's series (403), the source file (403), the direction is approved (409), none running (409). No spend check. | Facts 7, 9. The video splitter is not changed. Only CPU is used. |
 | D6 | The worker finds cuts with `ContentDetector` at its defaults and ranks them by frame score. With N shots it keeps the N−1 strongest. | Intent D2. |
 | D7 | With too few cuts, it splits the longest piece in half until there are N, and marks each added cut as guessed. If no piece is long enough to halve, all cuts are spaced evenly and all are guessed. | Intent. A guessed cut needs a person. |
 | D8 | A piece is at least 0.5 seconds. If the video is shorter than N × 0.5 seconds, the job fails with a clear message. | About the detector's own shortest scene at 30 fps. |
@@ -76,6 +76,8 @@ video played between two times, and a picture is that video paused at one time. 
 | D17 | For a listed project, all three steps wait only for an approved direction. All three are complete once the direction has a finished video with no guessed cut left to check, and need attention while one is left. | Fact 10. Otherwise they show as waiting and Next is held. |
 | D18 | Upload and replace are on Final cut only, fixing cuts on Video only, and the frame picker on Storyboard only. Before the upload, Video and Storyboard say the video is added in Final cut, with a link to it. | One place for each action. |
 | D19 | Final cut labels the video as uploaded. Export, music, captions and final approval are not shown for a demo project. | It was not made by the app, and those tools need a plan and clips. |
+| D20 | Turning the project's switch off deletes nothing: the normal steps come back, and the video and cuts stay for when it is turned on again. Turning it on asks first when the project already has a storyboard, a video plan or a final cut, since those are hidden (not deleted) meanwhile. | A PD can turn it on for a real project. |
+| D21 | A copied project starts with it off. | `copyProject` names the fields it carries, and this is not one of them. |
 
 ## 4. Data
 
@@ -97,8 +99,12 @@ Start and end times are worked out from `cuts`, so pieces cannot overlap or leav
 ## 5. Requirements
 
 Switch and access
-- R1. With the list empty, or for a project not on it, the three steps, the step bar and every request are as today.
-- R2. The new backend routes answer 404 for a project not on the list, and 403 for anyone but its owner or an admin.
+- R1. With the service switch off, or for a project that did not turn it on, the three steps, the step bar and every
+  request are as today.
+- R2. The new backend routes answer 404 with the service switch off or for a project that did not turn it on, and 403
+  for anyone but its owner or an admin.
+- R25. The project's settings show the switch only while the service switch is on, and only for an RC3 project. It
+  follows D20.
 - R3. The presign route answers 403 for a project the user may not write. The video-to-video page works as before.
 
 Cutting
@@ -166,8 +172,7 @@ episode's final cut.
 
 ## 8. Open questions
 
-1. The ID of the demo project on sandbox, for the list in D1.
-2. From the intent: who makes the video, whether they can keep every shot in order with nothing added, and the demo
+1. From the intent: who makes the video, whether they can keep every shot in order with nothing added, and the demo
    date (it decides D16).
 
 Answered 2026-12-23: the video and final cut steps are used, not hidden (D2); the demo is on sandbox; this is built on

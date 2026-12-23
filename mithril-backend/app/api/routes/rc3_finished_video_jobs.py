@@ -1,7 +1,8 @@
 """RC3 finished video API endpoints (#1186): find the cuts of an uploaded video, and save the cuts a person fixed.
 
-Only the projects of ``rc3_video_storyboard_projects_csv``; any other gets 404. The result is ``finishedVideo`` on the
-direction, and progress is the job, both of which the frontend reads through Firestore.
+Only with ``rc3_video_storyboard_enabled`` and for a project that turned it on (``videoStoryboard``); else 404. The
+result is ``finishedVideo`` on the direction, and progress is the job, both of which the frontend reads through
+Firestore.
 """
 
 import logging
@@ -12,7 +13,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import (
     SeriesCheckedRoute,
-    require_project_access,
+    accessible_project,
     require_series_of_project_access,
 )
 from app.api.video_job_access import VideoJobRefused, check_source
@@ -35,10 +36,14 @@ router = APIRouter(
 
 
 async def _check_project(project_id: str, user: AuthenticatedUser) -> None:
-    """404 for a project not on the list, then 403 unless ``user`` owns it (or is an admin) and may use its series."""
-    if project_id not in get_settings().rc3_video_storyboard_projects:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    await require_project_access(project_id, user)
+    """404 with the service switch off; 403 unless ``user`` owns the project (or is an admin); 404 unless the project
+    turned this on; 403 unless ``user`` may use its series."""
+    off = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    if not get_settings().rc3_video_storyboard_enabled:
+        raise off
+    project = await accessible_project(project_id, user)
+    if project.get("videoStoryboard") is not True:
+        raise off
     await require_series_of_project_access(project_id, user)
 
 

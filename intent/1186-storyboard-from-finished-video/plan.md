@@ -5,8 +5,8 @@ Issue: #1186
 Status: draft
 Date: 2026-12-23
 
-Two checks first, then two pull requests into `sandbox`. Each part does nothing until a project is on its list, so
-both can merge in either order. Only turning it on (step 13) needs both deployed.
+Two checks first, then two parts, committed directly on `sandbox`. Neither does anything until the service switch is on
+and a project turns it on, so the order does not matter. Only turning it on (step 13) needs both deployed.
 
 ## Before building
 
@@ -27,7 +27,9 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 | File | Change | Req |
 |------|--------|-----|
 | `mithril-backend/app/core/finished_video.py` (new) | pure: `pick_cuts`, `check_cuts` (D6–D8) | R4–R7, R16 |
-| `mithril-backend/app/config.py` | `rc3_video_storyboard_projects_csv: str = ""` and its set property, as `rc3_step3_records_projects` (D1) | R1, R2 |
+| `mithril-backend/app/config.py` | `rc3_video_storyboard_enabled: bool = False` (D1) | R1, R2 |
+| `mithril-backend/app/api/routes/rc3_approvals.py` | `videoStoryboard` in the page's config, only while on (D1) | R1, R25 |
+| `mithril-backend/tests/contracts/switch_matrix/` | the switch's registry line and footprint | R1 |
 | `mithril-backend/app/models/job.py` | `JobType.RC3_FINISHED_VIDEO`; submit and cuts request models, both with `rc3_run_id` and `rc3_direction_id` (the direction is `rc3Runs/{r}/directions/{d}`) | R4, R16 |
 | `mithril-backend/app/services/firestore.py` | `create_rc3_finished_video_job`; write `finishedVideo` on the direction | R8, R17 |
 | `mithril-backend/app/services/rc3_running_guard.py` | `"rc3_finished_video": ("rc3_direction_id",)` | D5 |
@@ -40,7 +42,10 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 | `src/app/api/video-splitter/orchestrator/presign/route.ts` | `canWriteProject`, 403 (D3) | R3 |
 | `src/lib/s3Writers.test.ts` | the presign route's entry goes from `gated: false` to a gated entry, shaped like `mithril/s3/presign` | R3 |
 | `src/app/api/rc3-finished-video/orchestrator/{submit,cuts}/route.ts` (new) | proxies, as `rc3-music/orchestrator/submit` | R2, R16 |
-| `src/lib/rc3/rc3VideoStoryboard.ts` (new) | `isVideoStoryboardProject(projectId)` from the public list (D1) | R1 |
+| `src/lib/rc3/rc3VideoStoryboard.ts` (new) | `isVideoStoryboardProject(project, config)`: both switches of D1 | R1 |
+| `src/lib/rc3/useRc3Config.ts` | `videoStoryboard` on `Rc3ServerConfig` | R1, R25 |
+| `src/components/Mithril/services/firestore/types.ts`, `projects.ts` | `videoStoryboard` on the project and in `updateProject` | R1, R25 |
+| `src/components/Mithril/RenameProjectModal.tsx` | the project's switch, with the question of D20 | R25 |
 | `src/components/Mithril/services/firestore/types.ts`, `jobQueue.ts` | `finishedVideo` on `Rc3Direction`; job listener as `subscribeToRc3DirectionJobs` | R9, R20 |
 | `src/components/Mithril/Rc3Script/utils/finishedVideo.ts` (new) | pure: pieces from cuts, picture time, draft checks | R11, R12, R16 |
 | `src/components/Mithril/Rc3Script/steps/FinishedVideoStep.tsx` (new) | title, the two pickers, and one of three pages (D2) | R10–R21 |
@@ -52,7 +57,7 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 
 `Rc3StoryboardStep`, `Rc3VideoStep`, `Rc3FinalCutStep` and the video splitter's worker are not touched.
 
-## Part 1: backend (one PR)
+## Part 1: backend
 
 1. **Cut rules.** `pick_cuts(scored, shots, duration)` takes the detected cuts strongest first, skipping any within
    0.5 s of a cut already taken or of either end, until it has N−1. If it runs out, it halves the longest piece and
@@ -62,30 +67,32 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
    N × 0.5 s, and one too short.
 2. **Setting, job type and storage.** Add the setting, the job type, the create function and the running-guard target.
    The job stores `rc3_run_id` and `rc3_direction_id`, so the worker can find the direction.
-   Done when: an empty setting gives an empty set, and saving `finishedVideo` changes no other field of the direction,
-   its digest or its approval.
+   Done when: the setting is off by default, the page is told only while it is on, and saving
+   `finishedVideo` changes no other field of the direction, its digest or its approval.
 3. **Worker.** Check the source again with `check_source`, refuse over 512 MB from `Content-Length` and while
    streaming to disk, probe with ffprobe, detect with a `StatsManager` for scores, pick, then write `finishedVideo`
    once at the end.
    Done when: with a faked download and detector, a success writes the field once, and an unreadable, too large, too
    short or refused file leaves the old field as it was.
-4. **Routes.** `submit` with the checks of D5 in order; project access is `require_project_access` (owner, or an admin
+4. **Routes.** `submit` with the checks of D5 in order; project access is `accessible_project` (owner, or an admin
    by `mithrilUsers`, not by the forwarded role) and then the series check, as the other RC3 job routes. `PUT cuts`
    takes the `job_id` of the video being edited, the full list of cuts, the ones still guessed, and the optional
    chosen frames. It refuses with 409 when the video was replaced meanwhile, and 400 when `check_cuts` fails.
-   Done when: each refusal is tested, no job is created on a refusal, and a project off the list gets 404.
+   Done when: each refusal is tested, no job is created on a refusal, and a switched-off service or project gets 404.
 5. **Checks.** The touched tests, one real run of the worker's detection on the sample from B, then the full backend
    suite compared with `sandbox`.
    Done when: no test fails that passes on `sandbox`, and the sample gives the same cuts as B.
 
-## Part 2: frontend (one PR, any order with Part 1)
+## Part 2: frontend (any order with Part 1)
 
 6. **Access and proxies.** Add `canWriteProject` to the presign route, update its `s3Writers` entry, add the two
    proxies.
    Done when: the presign route answers 401, 403 and 200 in its test, and the existing upload page's tests pass.
-7. **Switch and step bar.** Add `isVideoStoryboardProject`. In `Mithril.tsx`, choose `FinishedVideoStep` for stages 43,
-   44 and 45 of a listed project. In the step overview, give those three steps the rules of D17.
-   Done when: for a listed project the steps wait only for the direction and complete together, and
+7. **Switch and step bar.** Add `isVideoStoryboardProject` and the project's switch in its settings (D1, D20).
+   In `Mithril.tsx`, choose `FinishedVideoStep` for stages 43, 44 and 45 of a listed project. In the step overview,
+   give those three steps the rules of D17.
+   Done when: the switch shows only while the service switch is on, asks first when there is work to hide, and is not
+   carried to a copy; for a listed project the steps wait only for the direction and complete together, and
    `stepStatus.test.ts` and `useRc3StepOverview.test.ts` pass unchanged for every other project.
 8. **Final cut page.** Upload with the presign route, then submit. Show progress from the job listener, the whole
    video, an "uploaded" label, and replace after a question.
@@ -104,15 +111,16 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 
 ## On sandbox
 
-13. **Turn it on.** Set `RC3_VIDEO_STORYBOARD_PROJECTS_CSV` on the backend and
-    `NEXT_PUBLIC_RC3_VIDEO_STORYBOARD_PROJECTS` for the frontend build, both with the demo project's ID, and deploy.
+13. **Turn it on.** Set `RC3_VIDEO_STORYBOARD_ENABLED=true` on the backend and deploy, once. Then the PD turns it on in
+    the demo project's settings.
 14. **Rehearse.** Upload the finished video, check every row against its clip, fix the cuts, and go from Direction to
     Final cut with Next. Open a normal RC3 project and check its three steps are as before.
     Done when: a person has checked every shot (intent, Done when). From then on, do not change the demo project's
     script, characters or places.
 
-To undo it: empty both settings and deploy. The `finishedVideo` field stays on the demo direction and the uploads
-stay in S3, unused; nothing else is affected.
+To undo it for one project: turn its switch off. For every project: set the service switch to false and
+deploy. The `finishedVideo` field stays on the demo direction and the uploads stay in S3, unused; nothing else is
+affected.
 
 ## Risks
 
@@ -120,7 +128,7 @@ stay in S3, unused; nothing else is affected.
 |------|------------|
 | **Riskiest: B.** Cuts are found badly on this style, so most rows are wrong at first | Known before any code. Every cut can be set by hand (step 10) |
 | Step 7 changes the step bar every RC3 project uses | The new rules sit behind the project check. The existing tests must pass unchanged |
-| Only one of the two settings is set | Frontend only: upload answers 404 with a message. Backend only: nothing shows. Step 13 sets both |
+| A PD turns it on for a real project | It asks first when there is work to hide, deletes nothing, and turning it off brings the steps back (D20) |
 | A worker dies in the middle | The page would show it running. The running guard stops blocking a new upload after 2 hours, or 30 minutes if it never started. Restarting the job by itself is left out for a demo |
 | The presigned link has no size limit, so a file over 512 MB still lands in S3 | The page refuses it before upload and the worker before download. Left as is for a demo: the file is stored, never used |
 | A 5-minute upload link is too short for a big file on a slow line | Test with the real file in step 14. A smaller H.264 export is the first fix |
