@@ -7107,6 +7107,9 @@ export const TRANSLATIONS = {
   rc3_demo_uploaded_label: { ko: "업로드한 영상", en: "Uploaded video" },
   rc3_demo_replace_title: { ko: "영상을 교체할까요?", en: "Replace the video?" },
   rc3_demo_replace_body: { ko: "새 영상이 처리되면 지금의 컷과 선택한 프레임이 교체됩니다.", en: "When the new video is processed, the current cuts and chosen frames are replaced." },
+  rc3_demo_direction_changed: { ko: "영상을 추가한 뒤에 연출이 수정되었습니다.", en: "The direction was edited after the video was added." },
+  rc3_demo_add_in_final_cut: { ko: "영상은 파이널 컷 단계에서 추가합니다.", en: "The video is added in the Final cut step." },
+  rc3_demo_go_final_cut: { ko: "파이널 컷으로 이동", en: "Go to Final cut" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

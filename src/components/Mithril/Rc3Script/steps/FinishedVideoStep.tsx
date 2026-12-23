@@ -1,12 +1,14 @@
 'use client';
 
 import { Film, LayoutGrid, Scissors } from 'lucide-react';
+import { Button } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
 import { useMithril } from '../../MithrilContext';
-import { rc3StepKeyOf } from '../../storySetup/stepStatus';
+import { RC3_STEP_STAGE_IDS, rc3StepKeyOf } from '../../storySetup/stepStatus';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import FinishedVideoStoryboard from '../components/FinishedVideoStoryboard';
 import FinishedVideoUpload from '../components/FinishedVideoUpload';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -71,6 +73,17 @@ export default function FinishedVideoStep() {
           directionId={up.direction.id}
           video={up.direction.finishedVideo ?? null}
         />
+      )}
+      {key !== 'finalCut' && up.direction && !up.direction.finishedVideo && (
+        <div className="space-y-2">
+          <p className="text-sm text-ink-muted">{t('rc3_demo_add_in_final_cut')}</p>
+          <Button variant="secondary" onClick={() => step.goToStage(RC3_STEP_STAGE_IDS.finalCut)}>
+            {t('rc3_demo_go_final_cut')}
+          </Button>
+        </div>
+      )}
+      {key === 'storyboard' && up.run && up.direction?.finishedVideo && (
+        <FinishedVideoStoryboard run={up.run} direction={up.direction} video={up.direction.finishedVideo} />
       )}
     </div>
   );

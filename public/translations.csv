@@ -7123,3 +7123,6 @@ rc3_demo_upload_failed,영상을 업로드하지 못했습니다. 다시 시도�
 rc3_demo_uploaded_label,업로드한 영상,,Uploaded video
 rc3_demo_replace_title,영상을 교체할까요?,,Replace the video?
 rc3_demo_replace_body,새 영상이 처리되면 지금의 컷과 선택한 프레임이 교체됩니다.,,"When the new video is processed, the current cuts and chosen frames are replaced."
+rc3_demo_direction_changed,영상을 추가한 뒤에 연출이 수정되었습니다.,,The direction was edited after the video was added.
+rc3_demo_add_in_final_cut,영상은 파이널 컷 단계에서 추가합니다.,,The video is added in the Final cut step.
+rc3_demo_go_final_cut,파이널 컷으로 이동,,Go to Final cut
