@@ -1,0 +1,131 @@
+# Plan: A demo storyboard, video and final cut made from one finished video
+
+Source: intent/1186-storyboard-from-finished-video/intent.md, spec.md
+Issue: #1186
+Status: draft
+Date: 2026-12-23
+
+Two checks first, then two pull requests into `sandbox`. Part 1 (backend) does nothing until a project is on the
+list, so it can merge and deploy first. Part 2 (frontend) needs Part 1 deployed.
+
+## Before building
+
+- **A. Consistency test (a person, no code).** Make 2–3 shots with the same character in the chosen tool, from the
+  direction text and images copied by hand.
+  Go on when: a person accepts that the character and place stay the same. If not, stop: this approach does not solve
+  the problem.
+- **B. Cut test on a sample video.** Run `ContentDetector` with a `StatsManager` on a sample in the demo's style, in a
+  throwaway script outside the repo. Count right, missed and false cuts against a person's list. Open the same file in
+  Chrome as many small paused `<video>` elements, one per shot.
+  Go on when: a person can fix the wrong cuts in a few minutes, and the pictures load. If detection is poor, tune its
+  threshold here before step 1. If playback is poor, use stills (spec D13) and change steps 3 and 9 first.
+
+Part 1 and the pages do not depend on who makes the video, but A can cancel all of it, so A comes first.
+
+## Files that change
+
+| File | Change | Req |
+|------|--------|-----|
+| `mithril-backend/app/core/finished_video.py` (new) | pure: `pick_cuts`, `check_cuts` (D6–D8) | R4–R7, R16 |
+| `mithril-backend/app/config.py` | `rc3_video_storyboard_projects_csv: str = ""` and its set property, as `rc3_step3_records_projects` (D1) | R1, R2 |
+| `mithril-backend/app/models/job.py` | `JobType.RC3_FINISHED_VIDEO`; submit and cuts request models | R4, R16 |
+| `mithril-backend/app/services/firestore.py` | `create_rc3_finished_video_job`; write `finishedVideo` on the direction | R8, R17 |
+| `mithril-backend/app/services/rc3_running_guard.py` | `"rc3_finished_video": ("rc3_direction_id",)` | D5 |
+| `mithril-backend/app/api/routes/rc3_finished_video_jobs.py` (new) | submit, save cuts | R2, R16, R17, R24 |
+| `mithril-backend/app/api/rc3_gate.py`, `app/api/routes/__init__.py` | register the router | R2 |
+| `mithril-backend/app/workers/handlers/rc3_finished_video.py` (new) | download, probe, detect, pick, save | R4–R9 |
+| `mithril-backend/app/workers/tasks.py` | the task, with `rc3_job_access.may_run` first | R2, R9 |
+| `mithril-backend/tests/test_finished_video.py` (new) | cut rules, routes, handler | R2, R4–R9, R16, R17 |
+| `mithril-backend/tests/test_p0_4e_rc3_job_access.py`, `test_rc3_running_guard.py` | the new job in their lists | R2 |
+| `src/app/api/video-splitter/orchestrator/presign/route.ts` | `canWriteProject`, 403 (D3) | R3 |
+| `src/lib/s3Writers.test.ts` | the presign route's reviewed entry | R3 |
+| `src/app/api/rc3-finished-video/{submit,cuts}/route.ts` (new) | proxies, as the RC3 music submit | R2, R16 |
+| `src/lib/rc3/rc3VideoStoryboard.ts` (new) | `isVideoStoryboardProject(projectId)` from the public list (D1) | R1 |
+| `src/components/Mithril/services/firestore/types.ts`, `jobQueue.ts` | `finishedVideo` on `Rc3Direction`; job listener as `subscribeToRc3DirectionJobs` | R9, R20 |
+| `src/components/Mithril/Rc3Script/utils/finishedVideo.ts` (new) | pure: pieces from cuts, picture time, draft checks | R11, R12, R16 |
+| `src/components/Mithril/Rc3Script/steps/FinishedVideoStep.tsx` (new) | title, the two pickers, and one of three pages (D2) | R10–R21 |
+| `src/components/Mithril/Rc3Script/components/FinishedVideo{Upload,Clips,Storyboard}.tsx` (new) | the three pages | R10–R20 |
+| `src/components/Mithril/Mithril.tsx` | where a step's component is chosen: the demo page for a listed project | R1 |
+| `src/components/Mithril/storySetup/stepStatus.ts`, `useRc3StepOverview.ts` | the three steps from `finishedVideo` (D17) | R1, R22 |
+| `public/translations.csv`, `src/lib/i18n/translations.generated.ts` | new text, Korean and English | all |
+| tests next to each new or changed frontend file | as below | all |
+
+`Rc3StoryboardStep`, `Rc3VideoStep`, `Rc3FinalCutStep` and the video splitter's worker are not touched.
+
+## Part 1: backend (one PR)
+
+1. **Cut rules.** `pick_cuts(scored, shots, duration)` takes the detected cuts strongest first, skipping any within
+   0.5 s of a cut already taken or of either end, until it has N−1. If it runs out, it halves the longest piece and
+   marks the cut as guessed. If the longest piece cannot be halved, it spaces all cuts evenly and marks them all.
+   `check_cuts` checks the count, the order, the 0.5 s minimum and the length.
+   Done when: tests pass for too many, exact, too few, none, one shot, cuts close together, a video of exactly
+   N × 0.5 s, and one too short.
+2. **Setting, job type and storage.** Add the setting, the job type, the create function and the running-guard target.
+   Done when: an empty setting gives an empty set, and saving `finishedVideo` changes no other field of the direction,
+   its digest or its approval.
+3. **Worker.** Check the source again with `check_source`, refuse over 512 MB from `Content-Length` and while
+   streaming to disk, probe with ffprobe, detect with a `StatsManager` for scores, pick, then write `finishedVideo`
+   once at the end.
+   Done when: with a faked download and detector, a success writes the field once, and an unreadable, too large, too
+   short or refused file leaves the old field as it was.
+4. **Routes.** `submit` with the checks of D5 in order. `PUT cuts` takes the `job_id` of the video being edited, the
+   full list of cuts, the ones still guessed, and the optional chosen frames. It refuses with 409 when the video was
+   replaced meanwhile, and 400 when `check_cuts` fails.
+   Done when: each refusal is tested, no job is created on a refusal, and a project off the list gets 404.
+5. **Checks.** The touched tests, one real run of the worker's detection on the sample from B, then the full backend
+   suite compared with `sandbox`.
+   Done when: no test fails that passes on `sandbox`, and the sample gives the same cuts as B.
+
+## Part 2: frontend (one PR, after Part 1 is deployed)
+
+6. **Access and proxies.** Add `canWriteProject` to the presign route, update its `s3Writers` entry, add the two
+   proxies.
+   Done when: the presign route answers 401, 403 and 200 in its test, and the existing upload page's tests pass.
+7. **Switch and step bar.** Add `isVideoStoryboardProject`. In `Mithril.tsx`, choose `FinishedVideoStep` for stages 43,
+   44 and 45 of a listed project. In the step overview, give those three steps the rules of D17.
+   Done when: for a listed project the steps wait only for the direction and complete together, and
+   `stepStatus.test.ts` and `useRc3StepOverview.test.ts` pass unchanged for every other project.
+8. **Final cut page.** Upload with the presign route, then submit. Show progress from the job listener, the whole
+   video, an "uploaded" label, and replace after a question.
+   Done when: tests cover wrong type, too large, running after a reload, failed with its message, and replace.
+9. **Storyboard page.** One row per shot: the picture as a lazily loaded paused `<video>`, and the direction's text and
+   dialogue, read with the existing `shotBeats`. Show the notice in D11.
+   Done when: tests cover the order, a shot with no dialogue, the picture's time, and a direction edited later.
+10. **Video page.** One clip per shot that stops at its end, the counts, the guessed marks, and move, add, remove and
+    confirm. The draft is kept in `sessionStorage` under the job ID, so changing steps does not lose it.
+    Done when: tests cover each action, Save disabled with its reason, a 409, and the draft after leaving the step.
+11. **Frame picker (optional).** Five positions per shot on the storyboard page, saved through `PUT cuts`. Drop it if
+    time is short.
+    Done when: a chosen frame shows after a reload and still fits after its cut moves.
+12. **Checks.** `npm run i18n:generate`, `npm run i18n:check`, `npm run lint`, `npx tsc --noEmit`, `npm run test`.
+    Done when: all pass, apart from failures that also fail on `sandbox`.
+
+## On sandbox
+
+13. **Turn it on.** Set `RC3_VIDEO_STORYBOARD_PROJECTS_CSV` on the backend and
+    `NEXT_PUBLIC_RC3_VIDEO_STORYBOARD_PROJECTS` for the frontend build, both with the demo project's ID, and deploy.
+14. **Rehearse.** Upload the finished video, check every row against its clip, fix the cuts, and go from Direction to
+    Final cut with Next. Open a normal RC3 project and check its three steps are as before.
+    Done when: a person has checked every shot (intent, Done when). From then on, do not change the demo project's
+    script, characters or places.
+
+To undo it: empty both settings and deploy. No other data is affected.
+
+## Risks
+
+| Risk | Mitigation |
+|------|------------|
+| **Riskiest: B.** Cuts are found badly on this style, so most rows are wrong at first | Known before any code. Every cut can be set by hand (step 10) |
+| Step 7 changes the step bar every RC3 project uses | The new rules sit behind the project check. The existing tests must pass unchanged |
+| Only one of the two settings is set | Frontend only: upload answers 404 with a message. Backend only: nothing shows. Step 13 sets both |
+| A worker dies in the middle | The page would show it running. The running guard stops blocking a new upload after 2 hours, or 30 minutes if it never started. Restarting the job by itself is left out for a demo |
+| A 5-minute upload link is too short for a big file on a slow line | Test with the real file in step 14. A smaller H.264 export is the first fix |
+
+## Rejected alternatives
+
+- **A new project type:** RC3 types are named in many files on both sides (spec fact 1).
+- **New stages in the step list:** `RC3_STAGES` is shared, and the audience should see the usual steps.
+- **Changing the three existing step pages:** they need a storyboard, a plan and clips that a demo project does not
+  have.
+- **Reusing the video splitter's job:** it changes shot lengths, and its result is not saved on the direction.
+- **Cutting the video into files:** every fixed cut would need another job.
