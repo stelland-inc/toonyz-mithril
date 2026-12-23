@@ -49,7 +49,7 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 | `src/components/Mithril/services/firestore/types.ts`, `jobQueue.ts` | `finishedVideo` on `Rc3Direction`; job listener as `subscribeToRc3DirectionJobs` | R9, R20 |
 | `src/components/Mithril/Rc3Script/utils/finishedVideo.ts` (new) | pure: pieces from cuts, picture time, draft checks | R11, R12, R16 |
 | `src/components/Mithril/Rc3Script/steps/FinishedVideoStep.tsx` (new) | title, the two pickers, and one of three pages (D2) | R10–R21 |
-| `src/components/Mithril/Rc3Script/components/FinishedVideo{Upload,Clips,Storyboard}.tsx` (new) | the three pages | R10–R20 |
+| `src/components/Mithril/Rc3Script/components/FinishedVideo{Upload,Clips,Storyboard,Board}.tsx` (new) | the three pages, and the layout two of them share | R10–R20 |
 | `src/components/Mithril/Mithril.tsx` | where a step's component is chosen: the demo page for a listed project | R1 |
 | `src/components/Mithril/storySetup/stepStatus.ts`, `useRc3StepOverview.ts` | the three steps from `finishedVideo` (D17) | R1, R22 |
 | `public/translations.csv`, `src/lib/i18n/translations.generated.ts` | new text, Korean and English | all |
@@ -97,10 +97,10 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 8. **Final cut page.** Upload with the presign route, then submit. Show progress from the job listener, the whole
    video, an "uploaded" label, and replace after a question.
    Done when: tests cover wrong type, too large, running after a reload, failed with its message, and replace.
-9. **Storyboard page.** One row per shot: the picture as a lazily loaded paused `<video>`, and the direction's text and
-   dialogue, read with the existing `shotBeats`. Show the notice in D11.
+9. **Storyboard page.** The normal step's layout (`FinishedVideoBoard`, shared with step 10): a tile per shot, its
+   picture a lazily loaded paused `<video>`, and beside them the open shot's text and dialogue, read with `shotBeats`. Show the notice in D11.
    Done when: tests cover the order, a shot with no dialogue, the picture's time, and a direction edited later.
-10. **Video page.** One clip per shot that stops at its end, the counts, the guessed marks, and move, add, remove and
+10. **Video page.** The same layout: a tile per clip, and the open clip's player, which stops at its end. Also the counts, the guessed marks, and move, add, remove and
     confirm. The draft is kept in `sessionStorage` under the job ID, so changing steps does not lose it.
     Done when: tests cover each action, Save disabled with its reason, a 409, and the draft after leaving the step.
 11. **Frame picker (optional).** Five positions per shot on the storyboard page, saved through `PUT cuts`. Drop it if

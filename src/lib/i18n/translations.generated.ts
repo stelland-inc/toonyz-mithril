@@ -7118,6 +7118,8 @@ export const TRANSLATIONS = {
   rc3_demo_move_cut: { ko: "컷을 현재 시간으로 옮기기", en: "Move cut to current time" },
   rc3_demo_remove_cut: { ko: "컷 삭제", en: "Remove cut" },
   rc3_demo_confirm_cut: { ko: "컷 확인", en: "Confirm cut" },
+  rc3_demo_cut_start: { ko: "클립 시작 컷", en: "Cut at the start" },
+  rc3_demo_cut_end: { ko: "클립 끝 컷", en: "Cut at the end" },
   rc3_demo_add_cut: { ko: "현재 시간에 컷 추가", en: "Add cut at current time" },
   rc3_demo_unsaved: { ko: "저장하지 않은 변경 사항이 있습니다.", en: "Unsaved changes." },
   rc3_demo_save_cuts: { ko: "컷 저장", en: "Save cuts" },

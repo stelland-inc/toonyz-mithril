@@ -75,7 +75,7 @@ video played between two times, and a picture is that video paused at one time. 
 | D16 | Frame picker (optional): 5 positions in the piece, at 10, 30, 50, 70 and 90 %. The position is saved, not the time. | It still fits after a cut moves. |
 | D17 | For a listed project, all three steps wait only for an approved direction. All three are complete once the direction has a finished video with no guessed cut left to check, and need attention while one is left. | Fact 10. Otherwise they show as waiting and Next is held. |
 | D18 | Upload and replace are on Final cut only, fixing cuts on Video only, and the frame picker on Storyboard only. Before the upload, Video and Storyboard say the video is added in Final cut, with a link to it. | One place for each action. |
-| D19 | Final cut labels the video as uploaded. Export, music, captions and final approval are not shown for a demo project. | It was not made by the app, and those tools need a plan and clips. |
+| D19 | All three steps label the video as uploaded. Export, music, captions and final approval are not shown for a demo project. | It was not made by the app, and those tools need a plan and clips. |
 | D20 | Turning the project's switch off deletes nothing: the normal steps come back, and the video and cuts stay for when it is turned on again. Turning it on asks first when the project already has a storyboard, a video plan or a final cut, since those are hidden (not deleted) meanwhile. | A PD can turn it on for a real project. |
 | D21 | A copied project starts with it off. | `copyProject` names the fields it carries, and this is not one of them. |
 
@@ -117,14 +117,16 @@ Cutting
 - R9. The job finishes after the tab is closed, and a reload shows it as running until it ends.
 
 Storyboard page
-- R10. One row per shot in the direction's order: the picture, shot number, camera, action and dialogue. A shot with
-  no dialogue shows none. Text is read-only.
+- R10. The layout of the normal storyboard step: a tile per shot in the direction's order, with its picture and shot
+  number, and beside them the open shot's picture, camera, action and dialogue. A shot with no dialogue shows none. Text
+  is read-only.
 - R11. The picture is 10% into the piece, or the chosen position (D16).
 - R14. The page shows the notice in D11.
 
 
 Video page
-- R12. One clip per shot in the direction's order, each with its shot number and length. A person can play one clip on
+- R12. The layout of the normal video step: a tile per clip in the direction's order, with its shot number and length,
+  and beside them the open clip's player and the tools for the cuts at its start and end. A person can play one clip on
   its own; it stops at the clip's end.
 - R13. The page shows the counts (D15) and marks both clips beside a guessed cut.
 
@@ -151,7 +153,7 @@ All three pages
 ## 6. Risks
 
 - **A wrong cut shifts every shot after it.** R13 and the player help a person see it, but the app cannot detect it
-  when the counts happen to match. Someone checks every row (intent, Done when).
+  when the counts happen to match. Someone checks every shot (intent, Done when).
 - **Cut detection may do badly on this style.** Fades are missed, and flashes or fast motion look like cuts. The
   sample video decides. If it does badly, a person sets most cuts by hand, which R15 allows.
 - **Many players on one large file may load slowly.** Try it on the sample. A web-optimised MP4 helps; D13 names the

@@ -1,13 +1,14 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Play, Plus } from 'lucide-react';
-import { Badge, Button } from '@/ui';
+import { Film, Play, Plus } from 'lucide-react';
+import { Button } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3FinishedVideo } from '../../services/firestore/types';
-import { cutsProblem, pieces } from '../utils/finishedVideo';
-import { shotLabel } from '../utils/shotLabels';
+import { cutsProblem, pictureTime, pieces } from '../utils/finishedVideo';
+import { shotLabel, shotShortLabel } from '../utils/shotLabels';
+import FinishedVideoBoard from './FinishedVideoBoard';
 
 interface Draft {
   cuts: number[];
@@ -33,6 +34,7 @@ export default function FinishedVideoClips({
   // R18: unsaved cuts live in this tab under the video's job id, so a replaced video never gets them.
   const key = `rc3-demo-cuts:${video.jobId}`;
   const [draft, setDraft] = useState<Draft | null>(() => JSON.parse(sessionStorage.getItem(key) ?? 'null'));
+  const [open, setOpen] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,6 +44,26 @@ export default function FinishedVideoClips({
   const shots = direction.direction?.shots ?? [];
   const needed = Math.max(shots.length - 1, 0);
   const problem = cutsProblem(cuts, shots.length, video.durationSec);
+
+  const clips = pieces({ cuts, durationSec: video.durationSec });
+  const active = Math.min(open, clips.length - 1);
+  const { start, end } = clips[active];
+  const tiles = clips.map((clip, i) => {
+    const shotId = shots[i]?.shot_id;
+    const name = shotId ? shotLabel(t, shotId) : t('rc3_demo_clip_no_shot');
+    return {
+      name,
+      short: shotId ? shotShortLabel(shotId) : name,
+      time: pictureTime(clip, shotId ? video.picks?.[shotId] : undefined),
+      length: interpolate(t('rc3_demo_clip_length'), { sec: (clip.end - clip.start).toFixed(1) }),
+      alert: guessed.includes(clip.start) || guessed.includes(clip.end) ? t('rc3_demo_guessed') : undefined,
+    };
+  });
+  // The cuts on both sides of the open clip: a wrong one spoils two shots.
+  const sides = [
+    { label: t('rc3_demo_cut_start'), index: active - 1 },
+    { label: t('rc3_demo_cut_end'), index: active },
+  ].filter(({ index }) => index >= 0 && index < cuts.length);
 
   function edit(nextCuts: number[], nextGuessed: number[]) {
     const next = {
@@ -68,7 +90,13 @@ export default function FinishedVideoClips({
     v.pause();
     v.currentTime = end - 0.01;
   }
-  function playClip(start: number, end: number) {
+  function openClip(index: number) {
+    setOpen(index);
+    stopAt.current = null;
+    player.current?.pause();
+    if (player.current) player.current.currentTime = clips[index].start;
+  }
+  function playClip() {
     const v = player.current;
     if (!v) return;
     cancelAnimationFrame(frame.current);
@@ -109,23 +137,10 @@ export default function FinishedVideoClips({
 
   return (
     <div className="space-y-4">
-      <video
-        ref={player}
-        src={video.videoUrl}
-        controls
-        playsInline
-        preload="metadata"
-        onPause={() => (stopAt.current = null)}
-        className="max-h-[60vh] w-full rounded-2xl bg-black"
-      />
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-small text-ink-muted">
           {interpolate(t('rc3_demo_cut_counts'), { found: video.detectedCount, needed })}
         </p>
-        <Button variant="secondary" size="sm" onClick={() => !cuts.includes(now()) && edit([...cuts, now()], guessed)}>
-          <Plus aria-hidden />
-          {t('rc3_demo_add_cut')}
-        </Button>
         <Button onClick={save} disabled={!dirty || problem !== null || saving}>
           {t('rc3_demo_save_cuts')}
         </Button>
@@ -147,49 +162,67 @@ export default function FinishedVideoClips({
           {error}
         </p>
       )}
-      <ol className="space-y-2">
-        {pieces({ cuts, durationSec: video.durationSec }).map(({ start, end }, i) => {
-          const shot = shots[i];
-          const name = shot ? shotLabel(t, shot.shot_id) : t('rc3_demo_clip_no_shot');
-          const isCut = i < cuts.length;
+      <FinishedVideoBoard
+        icon={Film}
+        title={t('rc3_video_shots')}
+        videoUrl={video.videoUrl}
+        tiles={tiles}
+        active={active}
+        onOpen={openClip}
+      >
+        {/* The whole video, so a cut can be moved past the clip's own ends. */}
+        <video
+          ref={player}
+          src={video.videoUrl}
+          controls
+          playsInline
+          preload="metadata"
+          onPause={() => (stopAt.current = null)}
+          className="aspect-video w-full rounded-2xl border border-line bg-black"
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={playClip}>
+            <Play aria-hidden />
+            {t('rc3_demo_play_clip')}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => !cuts.includes(now()) && edit([...cuts, now()], guessed)}>
+            <Plus aria-hidden />
+            {t('rc3_demo_add_cut')}
+          </Button>
+        </div>
+        {sides.map(({ label, index }) => {
+          const time = cuts[index];
+          const checked = guessed.filter((g) => g !== time);
           return (
-            <li key={i} data-testid={`demo-clip-${i}`} className="space-y-2 rounded-xl border border-line p-3">
-              <div className="flex flex-wrap items-center gap-3 text-sm text-ink">
-                <Button variant="secondary" size="sm" onClick={() => playClip(start, end)}>
-                  <Play aria-hidden />
-                  {t('rc3_demo_play_clip')}
+            <div key={label} role="group" aria-label={label} className="space-y-2.5 rounded-2xl border border-line bg-white/[0.02] px-4 py-3">
+              <p className="flex items-center justify-between text-small text-ink-muted">
+                <span>{label}</span>
+                <span className="tabular-nums text-ink">{time.toFixed(2)}</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" onClick={() => edit(cuts.map((c, j) => (j === index ? now() : c)), checked)}>
+                  {t('rc3_demo_move_cut')}
                 </Button>
-                <span className="font-semibold">{name}</span>
-                <span className="text-ink-muted">
-                  {interpolate(t('rc3_demo_clip_length'), { sec: (end - start).toFixed(1) })}
-                </span>
-                {(guessed.includes(start) || guessed.includes(end)) && <Badge>{t('rc3_demo_guessed')}</Badge>}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    edit(cuts.filter((_, j) => j !== index), guessed);
+                    setOpen(index); // the two clips beside the cut are now this one
+                  }}
+                >
+                  {t('rc3_demo_remove_cut')}
+                </Button>
+                {guessed.includes(time) && (
+                  <Button variant="secondary" size="sm" onClick={() => edit(cuts, checked)}>
+                    {t('rc3_demo_confirm_cut')}
+                  </Button>
+                )}
               </div>
-              {/* The cut that ends this clip. */}
-              {isCut && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-small text-ink-muted">
-                  <span>{end.toFixed(2)}</span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => edit(cuts.map((c, j) => (j === i ? now() : c)), guessed.filter((g) => g !== end))}
-                  >
-                    {t('rc3_demo_move_cut')}
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={() => edit(cuts.filter((_, j) => j !== i), guessed)}>
-                    {t('rc3_demo_remove_cut')}
-                  </Button>
-                  {guessed.includes(end) && (
-                    <Button variant="secondary" size="sm" onClick={() => edit(cuts, guessed.filter((g) => g !== end))}>
-                      {t('rc3_demo_confirm_cut')}
-                    </Button>
-                  )}
-                </div>
-              )}
-            </li>
+            </div>
           );
         })}
-      </ol>
+      </FinishedVideoBoard>
     </div>
   );
 }
