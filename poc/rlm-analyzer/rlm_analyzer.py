@@ -35,14 +35,14 @@ OUTPUT_VALIDATOR = Draft202012Validator({"$defs": SCHEMA["$defs"], **SCHEMA["pro
 INPUT_VALIDATOR = Draft202012Validator({"$defs": SCHEMA["$defs"], **SCHEMA["properties"]["input"]})
 
 MODEL = "gemini-3.8-flash"
-PROMPT_VERSION = "rlm-analyzer.v0-draft"  # shortcut: draft prompt, frozen in P0-3
+PROMPT_VERSION = "rlm-analyzer.v1"  # shared by RAG and RLM; a changed PROMPT needs a new version (P0-3)
 # Input and output USD per 1M tokens, as mithril-backend/app/services/credits.py TOKEN_PRICING (its 2027-01-01 rate).
 PRICES = {"gemini-3.8-flash": (1.50, 7.50)}
 
 PROMPT = """You are reading a serialized story to answer one question for a story bible. Answer ONLY from the story text.
 
 The context is a JSON list of episodes in story order: [{{"episode": id, "paragraphs": [{{"id": "P0001", "text": ...}}]}}].
-Paragraph ids restart at P0001 in every episode. The story is in Korean. Read it with code and llm_query as needed.
+Paragraph ids restart at P0001 in every episode. The story is in Korean. Read it with the tools you have, if any.
 
 Question ({question_id}): {question}
 
@@ -55,7 +55,9 @@ Final answer: ONLY a JSON array of facts, each
 - "source": the story states it. Give text and evidence; the quote must be copied character for character.
 - "suggested": you infer it but no paragraph states it. Give text, no evidence.
 - "unknown": the story does not say. Give subject and field only.
-One fact per piece of evidence; several facts may answer the question."""
+One fact per piece of evidence; several facts may answer the question.
+Use the same subject and field only for statements about the very same thing, even when they disagree; give separate
+facts separate fields."""
 
 
 class Stopped(Exception):
@@ -101,7 +103,8 @@ class Meter:
 
 @contextlib.contextmanager
 def metered(meter: Meter):
-    """Route every Gemini call of RLM through ``meter``.
+    """Route every Gemini call of RLM through ``meter``. A reply with no text is asked again (RLM crashes on it); every
+    try counts, so the caps end it.
 
     shortcut: patches the pinned GeminiClient's class for the length of one run, so runs must not overlap in one
     process; a gateway with its own counter (P1-3 README) replaces this if runs go concurrent.
@@ -112,13 +115,17 @@ def metered(meter: Meter):
 
     @functools.wraps(originals["completion"])
     def completion(self, *args, **kwargs):
-        meter.before_call()
-        return originals["completion"](self, *args, **kwargs)
+        while True:
+            meter.before_call()
+            if text := originals["completion"](self, *args, **kwargs):
+                return text
 
     @functools.wraps(originals["acompletion"])
     async def acompletion(self, *args, **kwargs):
-        meter.before_call()
-        return await originals["acompletion"](self, *args, **kwargs)
+        while True:
+            meter.before_call()
+            if text := await originals["acompletion"](self, *args, **kwargs):
+                return text
 
     @functools.wraps(originals["_track_cost"])
     def track_cost(self, response, model):

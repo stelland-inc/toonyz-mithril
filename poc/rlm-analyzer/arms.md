@@ -29,7 +29,7 @@ must be checked before the CEO decides (P5-3).
 
 - **Input:** all episodes up to the one being written, never a later one.
 - **Question:** the one fixed question in `source_analyzer.SCRIPT_QUESTION` for scripts; the T01–T07 questions for analysis.
-- **Model and prompt:** `gemini-3.8-flash`, `rlm-analyzer.v0-draft` (to be frozen in P0-3), the same output schema.
+- **Model and prompt:** `gemini-3.8-flash`, `rlm-analyzer.v1` (frozen, see below), the same output schema.
 - **Caps per episode:** $2, 600 s, 80 model calls. Any cap hit gives STOPPED and no facts.
 - **What reaches the script:** facts whose quote code found in the text, without owner approval. Facts that conflict
   under one subject and field are all held back.
@@ -46,6 +46,24 @@ RAG only: chunks of up to 800 characters, `gemini-embedding-2`, top 8, not tuned
   episode is the real test, since EP1 has no earlier story to read.
 - So C vs C0 is read from the scripts only, and D vs C from T01–T07 first, then the scripts.
 
-Still to do before the runs: freeze the analyzer prompt version and record the `prompts.lock.json` hash (P0-3).
+## Frozen values (P0-3, 2026-12-23)
+
+| What | Value |
+|---|---|
+| Model, script and analyzers | `gemini-3.8-flash` |
+| Embedding model (RAG) | `gemini-embedding-2` |
+| Analyzer prompt | `rlm-analyzer.v1`, sha256 `d89e32ae57de684e75d3da1e968ccf70bf4cadf9479cd88ba130f6144d71dd9b` (a test in `test_rlm_analyzer.py` holds it) |
+| Script prompt `rc3_story_understanding` | `v10`, hash `3ec56204fde3` |
+| Script prompt `rc3_adaptation_script` | `v11`, hash `ed5509f5383d` |
+| Script prompt `rc3_story_understanding_facts` | `v10.facts-v1`, hash `ce9f503253b8` |
+| Script prompt `rc3_adaptation_script_facts` | `v11.facts-v1`, hash `976fd941e720` |
+| `mithril-backend/prompts.lock.json` | sha256 `bb22a99c935fff2210defbe25add0b1b8ba1ae731e24b94b8abc3804088bf76b` |
+| Length | 60 s (`target_duration_sec` in the brief) |
+| Format | 9:16; the brief has no field for it, so no script prompt sees it |
+
+The lock file covers every prompt of the backend, so other work can change its hash. What must not change between runs
+are the prompts in this table. If one does, the runs before and after it are not compared.
+
+Checked by the smoke test of 2026-12-23 08:19 UTC (`p2-11/`): all arms pass, and only `source_analyzer` differs.
 
 Approved by: the dev lead, 2026-12-23

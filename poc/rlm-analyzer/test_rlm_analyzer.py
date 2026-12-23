@@ -1,6 +1,8 @@
 """RLM PoC P1-9: the RLM analyzer's own rules, without a model call. Run in the PoC venv: pytest poc/rlm-analyzer."""
 
+import asyncio
 import copy
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -80,6 +82,25 @@ def test_gemini_calls_go_through_the_meter_and_the_patch_is_undone():
     assert GeminiClient.completion is before
 
 
+def test_an_empty_reply_is_asked_again_and_every_try_counts(monkeypatch):
+    from rlm.clients.gemini import GeminiClient
+
+    replies = iter([None, "answer", None])
+
+    async def areply(self, prompt):
+        return next(replies)
+
+    monkeypatch.setattr(GeminiClient, "completion", lambda self, prompt: next(replies))
+    monkeypatch.setattr(GeminiClient, "acompletion", areply)
+    m = A.Meter({**BUDGET, "max_model_calls": 3}, A.MODEL)
+    with A.metered(m):
+        client = GeminiClient(api_key="unused")
+        assert client.completion("hi") == "answer" and m.calls == 2
+        with pytest.raises(A.Stopped):  # empty again, and the cap ends the retries
+            asyncio.run(client.acompletion("hi"))
+    assert m.stopped_by == "max_model_calls"
+
+
 @pytest.mark.parametrize("text", ['[{"subject": "a", "field": "b", "origin": "unknown"}]',
                                   'Here:\n```json\n[{"subject": "a", "field": "b", "origin": "unknown"}]\n```',
                                   '{"candidates": [{"subject": "a", "field": "b", "origin": "unknown"}]}'])
@@ -120,3 +141,9 @@ def test_the_fixture_request_matches_the_contract():
 def test_the_prompt_builds():
     text = A.PROMPT.format(question_id="T01", question="윤오는 누구인가?")
     assert "윤오는 누구인가?" in text and '[{"episode": id' in text
+
+
+def test_the_prompt_is_the_frozen_one():
+    """P0-3: a changed prompt gets a new version, and its runs are not compared with v1's."""
+    assert (A.PROMPT_VERSION, hashlib.sha256(A.PROMPT.encode()).hexdigest()) == (
+        "rlm-analyzer.v1", "d89e32ae57de684e75d3da1e968ccf70bf4cadf9479cd88ba130f6144d71dd9b")
