@@ -781,6 +781,7 @@ function FinalCut({
         tracks: musicTracks,
         clips: timelineClips,
       }),
+      free: serverConfig?.exportFree,
     });
     setSubmitting(false);
     if (response.success) {

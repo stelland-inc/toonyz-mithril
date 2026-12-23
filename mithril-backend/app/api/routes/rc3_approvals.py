@@ -697,6 +697,10 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         **({"storyMusic": True} if settings.rc4_story_music_enabled else {}),
         # Part 4: a finished cut can be shown to a first viewer; sent only while on.
         **({"firstViewer": True} if settings.rc4_first_viewer_enabled else {}),
+        # The Final cut export only merges clips while neither ElevenLabs layer can run (the gates of ``process_rc3_cut``),
+        # so the page does not ask about money. Sent only while free: a page that does not hear it asks.
+        **({"exportFree": True} if not (settings.rc3_scene_graph_enabled and (
+            settings.rc3_sound_bed_enabled or settings.rc3_vocal_layer_enabled)) else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

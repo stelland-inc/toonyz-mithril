@@ -87,6 +87,13 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     );
   });
 
+  it('asks before an export unless the server said it is free', () => {
+    const asked = (body: object) => matchPaidRequest('/api/rc3-cut/orchestrator/submit', 'POST', JSON.stringify(body));
+    expect(asked({ free: true })).toBeNull();
+    expect(asked({ free: false })).toMatchObject({ kind: 'final_export' });
+    expect(asked({})).toMatchObject({ kind: 'final_export' });
+  });
+
   it('never gates saving the Step 7 timeline (nothing is made)', () => {
     expect(matchPaidRequest('/api/rc3-cut/orchestrator/timeline', 'PUT', JSON.stringify({ timelineEdit: {} }))).toBeNull();
     expect(post('/api/rc3-cut/orchestrator/timeline', {})).toBeNull();

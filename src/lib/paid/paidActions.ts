@@ -137,7 +137,8 @@ const RULES: Rule[] = [
   { kind: 'music', path: /^\/api\/rc3-music\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.music },
   // The export lays the sound bed, Foley and voices when those are on (rc3_sound.lay_sound books the ElevenLabs
   // cost); sounds made before are reused. The cost is not known before it runs.
-  { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
+  // The page sends `free` when the server says those are off (`exportFree`); without it the export asks.
+  { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/, when: (b) => b.free !== true },
   { kind: 'first_viewer', path: /^\/api\/rc3-cut\/orchestrator\/first-viewer$/, estimate: (b) => firstViewerUsd(num(b.durationSec)) },
   { kind: 'voice_design', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'design' },
   { kind: 'voice_sample', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'reference' },

@@ -29,6 +29,8 @@ export interface Rc3CutSubmitInput {
   exportOptions?: { format?: string; aspect?: string; resolution?: number };
   /** The picked music track and the muted shots (#1044); absent = no music. */
   music?: { trackId: string; mutedShotIds: string[] };
+  /** The server says this export makes no paid sound: read by the paid guard only, never sent on to the backend. */
+  free?: boolean;
 }
 
 interface SubmitJobResponse {
