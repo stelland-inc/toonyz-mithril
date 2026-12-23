@@ -16,6 +16,7 @@ import type {
   Rc3Clip,
   Rc3Cut,
   Rc3Direction,
+  Rc3FinishedVideo,
   Rc3Frame,
   Rc3Run,
   Rc3Storyboard,
@@ -161,6 +162,8 @@ export interface Rc3StepFacts {
   storyboard: Rc3StoryboardFacts | null;
   video: Rc3VideoFacts | null;
   finalCut: Rc3FinalCutFacts | null;
+  /** #1186: set only for a project whose last three steps come from one uploaded video; null while it has none. */
+  finishedVideo?: Rc3FinishedVideo | null;
 }
 
 const isFailed = (status: string | undefined) => status === "failed" || status === "blocked";
@@ -446,6 +449,14 @@ function finalCutStatus(f: Rc3FinalCutFacts): Rc3StepStatus {
   return { state: "not_started", reason: "rc3_status_final_none", count };
 }
 
+/** #1186 D17: one status for all three steps. */
+function finishedVideoStatus(video: Rc3FinishedVideo | null): Rc3StepStatus {
+  if (!video) return { state: "not_started", reason: "rc3_status_demo_none" };
+  const guessed = video.guessedCuts?.length ?? 0;
+  if (guessed > 0) return { state: "needs_attention", reason: "rc3_status_demo_guessed", params: { n: guessed } };
+  return { state: "complete", reason: "rc3_status_demo_complete" };
+}
+
 /** The status of a step whose own facts are known, or the prerequisite's reason when it is missing. */
 function gated(prerequisite: Rc3Prerequisite, status: () => Rc3StepStatus | null): Rc3StepStatus | null {
   if (prerequisite.kind === "unknown") return null;
@@ -496,6 +507,12 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
     video: gated(videoPre, () => (video === null ? null : videoStatus(video))),
     finalCut: gated(finalPre, () => (finalCut === null ? null : finalCutStatus(finalCut))),
   };
+
+  const { finishedVideo } = facts;
+  if (finishedVideo !== undefined) {
+    prerequisite.video = prerequisite.finalCut = storyboardPre;
+    status.storyboard = status.video = status.finalCut = gated(storyboardPre, () => finishedVideoStatus(finishedVideo));
+  }
 
   return { status, prerequisite, episodeComplete: status.finalCut?.state === "complete" };
 }

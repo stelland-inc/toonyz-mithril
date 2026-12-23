@@ -41,6 +41,8 @@ export interface ProjectMetadata {
    * does not ask again. Not carried to a copy.
    */
   outputLanguageKept?: 'ko' | 'en';
+  /** #1186: the storyboard, video and final cut steps come from one uploaded video. Not carried to a copy. */
+  videoStoryboard?: boolean;
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
   /**
@@ -110,6 +112,8 @@ export interface UpdateProjectInput {
   outputLanguage?: 'ko' | 'en';
   /** See `ProjectMetadata.outputLanguageKept`. */
   outputLanguageKept?: 'ko' | 'en';
+  /** See `ProjectMetadata.videoStoryboard`. */
+  videoStoryboard?: boolean;
   // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
@@ -3771,8 +3775,27 @@ export interface Rc3BeatAllocation {
   [key: string]: unknown;
 }
 
+/** #1186 spec section 4. Piece i runs from cut i−1 (or 0) to cut i (or the end). */
+export interface Rc3FinishedVideo {
+  videoUrl: string;
+  durationSec: number;
+  cuts: number[];
+  /** The times in `cuts` that were not detected. */
+  guessedCuts: number[];
+  detectedCount: number;
+  directionDigest: string;
+  /** Chosen frames: shot id → position from 0 to 1. */
+  picks?: Record<string, number>;
+  jobId: string;
+  uploadedBy?: string;
+  uploadedAt?: string;
+  editedAt?: string;
+}
+
 export interface Rc3Direction {
   id: string;
+  /** #1186: the uploaded video and its cuts, written by the backend only. */
+  finishedVideo?: Rc3FinishedVideo | null;
   /** Audit P2.2: the running direction job's phase and ETA. */
   progress?: Rc3JobProgress | null;
   /**

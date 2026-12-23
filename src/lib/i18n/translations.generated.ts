@@ -7090,6 +7090,12 @@ export const TRANSLATIONS = {
   direction_test_failed_no_detail: { ko: "영상을 만들지 못했습니다. 다시 시도해 주세요.", en: "The clip could not be made. Please try again." },
   direction_test_cancelled: { ko: "취소됨", en: "Cancelled" },
   direction_test_list_stopped: { ko: "목록이 더 이상 갱신되지 않습니다. 페이지를 새로고침해 주세요.", en: "The list stopped updating. Reload the page." },
+  mithril_project_video_storyboard: { ko: "완성된 영상으로 스토리보드 만들기", en: "Make the storyboard from a finished video" },
+  mithril_project_video_storyboard_hint: { ko: "스토리보드, 영상, 최종 컷 단계를 업로드한 영상 하나로 채웁니다.", en: "The storyboard, video and final cut steps are filled from one uploaded video." },
+  mithril_project_video_storyboard_confirm: { ko: "이미 만든 스토리보드, 영상, 최종 컷은 숨겨집니다. 삭제되지 않으며, 끄면 다시 보입니다.", en: "The storyboard, video and final cut already made will be hidden. Nothing is deleted; turning this off brings them back." },
+  rc3_status_demo_none: { ko: "아직 추가한 영상이 없습니다.", en: "No video added yet." },
+  rc3_status_demo_guessed: { ko: "확인할 추정 컷이 {n}개 있습니다.", en: "Guessed cuts left to check: {n}." },
+  rc3_status_demo_complete: { ko: "영상이 준비되었습니다.", en: "The video is ready." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -19,6 +19,8 @@ export interface Rc3ServerConfig {
   workflowContract: boolean;
   exportContract: boolean;
   providerReadiness: boolean;
+  /** #1186 D1: a project may turn on the storyboard made from a finished video. Sent only while on. */
+  videoStoryboard?: boolean;
   /** Audit P1.1: the fidelity contract (rc3.v2). */
   fidelityContract?: boolean;
   /** Audit P1.2: the ShotSpec (rc3.v2). */

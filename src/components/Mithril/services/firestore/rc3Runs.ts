@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -230,6 +231,17 @@ export function subscribeToRc3SemanticReviews(
 
 function getDirectionsCollection(projectId: string, runId: string) {
   return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions');
+}
+
+/** Whether any direction of the project has a storyboard; a video plan or final cut can only lie under one (#1186 D20). */
+export async function hasRc3Storyboard(projectId: string): Promise<boolean> {
+  for (const run of (await getDocs(getRunsCollection(projectId))).docs) {
+    for (const direction of (await getDocs(getDirectionsCollection(projectId, run.id))).docs) {
+      const first = await getDocs(query(getStoryboardsCollection(projectId, run.id, direction.id), limit(1)));
+      if (!first.empty) return true;
+    }
+  }
+  return false;
 }
 
 /** Fill the fields a half-written (still `running`) direction doc may not have yet. */

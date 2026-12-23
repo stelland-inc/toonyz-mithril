@@ -7106,3 +7106,9 @@ direction_test_generating_hint,영상을 만드는 중입니다. 몇 분 걸릴 
 direction_test_failed_no_detail,영상을 만들지 못했습니다. 다시 시도해 주세요.,,The clip could not be made. Please try again.
 direction_test_cancelled,취소됨,,Cancelled
 direction_test_list_stopped,목록이 더 이상 갱신되지 않습니다. 페이지를 새로고침해 주세요.,,The list stopped updating. Reload the page.
+mithril_project_video_storyboard,완성된 영상으로 스토리보드 만들기,,Make the storyboard from a finished video
+mithril_project_video_storyboard_hint,"스토리보드, 영상, 최종 컷 단계를 업로드한 영상 하나로 채웁니다.",,"The storyboard, video and final cut steps are filled from one uploaded video."
+mithril_project_video_storyboard_confirm,"이미 만든 스토리보드, 영상, 최종 컷은 숨겨집니다. 삭제되지 않으며, 끄면 다시 보입니다.",,"The storyboard, video and final cut already made will be hidden. Nothing is deleted; turning this off brings them back."
+rc3_status_demo_none,아직 추가한 영상이 없습니다.,,No video added yet.
+rc3_status_demo_guessed,확인할 추정 컷이 {n}개 있습니다.,,Guessed cuts left to check: {n}.
+rc3_status_demo_complete,영상이 준비되었습니다.,,The video is ready.

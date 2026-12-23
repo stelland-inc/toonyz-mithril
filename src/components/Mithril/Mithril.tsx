@@ -48,6 +48,7 @@ import Rc3DirectionStep from "./Rc3Script/steps/Rc3DirectionStep";
 import Rc3StoryboardStep from "./Rc3Script/steps/Rc3StoryboardStep";
 import Rc3VideoStep from "./Rc3Script/steps/Rc3VideoStep";
 import Rc3FinalCutStep from "./Rc3Script/steps/Rc3FinalCutStep";
+import FinishedVideoStep from "./Rc3Script/steps/FinishedVideoStep";
 import VideoScript from "./VideoScript";
 import DirectionAnalysis from "./DirectionAnalysis";
 import WebnovelTrailerBgSheetGenerator from "./WebnovelTrailerBgSheetGenerator";
@@ -227,6 +228,7 @@ function MithrilContent() {
     isStageComplete,
     rc3ScriptDone,
     rc3StepOverview,
+    videoStoryboardProject,
     stagePrerequisite,
   } = useMithril();
   const isDesktop = useIsDesktop();
@@ -291,7 +293,11 @@ function MithrilContent() {
     };
   }, [projectType, currentStage, uiMode, dictionary, language]);
   const currentStageConfig = stages.find(s => s.id === currentStage) ?? toolStageConfig ?? undefined;
-  const StageComponent = currentStageConfig ? STAGE_COMPONENTS[currentStageConfig.component] : null;
+  // #1186 D2: chosen here so the normal step files stay as they are.
+  const finishedVideoStage = videoStoryboardProject && ["storyboard", "video", "finalCut"].includes(rc3StepKeyOf(currentStage) ?? "");
+  const StageComponent = finishedVideoStage
+    ? FinishedVideoStep
+    : currentStageConfig ? STAGE_COMPONENTS[currentStageConfig.component] : null;
 
   // One-line description for the stage on screen. Resolves for tool-only stages too,
   // since those are reachable by direct navigation and still render in the rail header.

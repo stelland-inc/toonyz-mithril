@@ -14,6 +14,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { isRc3ProjectType, isTextToVideoType } from './config/projectTypes';
 import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
 import OutputLanguageField from './OutputLanguageField';
+import VideoStoryboardField from './VideoStoryboardField';
+import { hasRc3Storyboard } from './services/firestore/rc3Runs';
 import { projectOutputLanguage, type OutputLanguage } from '@/lib/rc3/outputLanguage';
 
 function seriesValueOf(project: ProjectMetadata | null): ContinuityValue {
@@ -52,6 +54,9 @@ export default function RenameProjectModal({
   const [confirmingSeriesChange, setConfirmingSeriesChange] = useState(false);
   // Null until the control is touched, so saving a new name never stores a language nobody chose (#1122).
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage | null>(null);
+  // Null until touched, like the language.
+  const [videoStoryboard, setVideoStoryboard] = useState<boolean | null>(null);
+  const [confirmingVideoStoryboard, setConfirmingVideoStoryboard] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +66,8 @@ export default function RenameProjectModal({
       setSeriesValue(seriesValueOf(project));
       setConfirmingSeriesChange(false);
       setOutputLanguage(null);
+      setVideoStoryboard(null);
+      setConfirmingVideoStoryboard(false);
     }
   }, [project]);
 
@@ -85,12 +92,15 @@ export default function RenameProjectModal({
     const seriesChanged = showSeries && !sameSeriesValue(seriesValue, originalSeries);
 
     const languageChanged = showLanguage && outputLanguage !== null && outputLanguage !== project.outputLanguage;
+    const videoStoryboardChanged =
+      showLanguage && videoStoryboard !== null && videoStoryboard !== (project.videoStoryboard === true);
     const updates = {
+      ...(videoStoryboardChanged ? { videoStoryboard } : {}),
       ...(nameChanged ? { name: trimmedName } : {}),
       ...(languageChanged ? { outputLanguage } : {}),
     };
 
-    if (!nameChanged && !seriesChanged && !languageChanged) {
+    if (!nameChanged && !seriesChanged && !languageChanged && !videoStoryboardChanged) {
       handleClose();
       return;
     }
@@ -109,7 +119,15 @@ export default function RenameProjectModal({
         }
       }
 
-      if (nameChanged || languageChanged) {
+      // Turning it on hides the normal steps' work, so ask first when there is some (#1186 D20).
+      if (videoStoryboardChanged && videoStoryboard && !confirmingVideoStoryboard) {
+        if (project.finalVideoUrl || (await hasRc3Storyboard(project.id))) {
+          setConfirmingVideoStoryboard(true);
+          return;
+        }
+      }
+
+      if (nameChanged || languageChanged || videoStoryboardChanged) {
         await updateProject(project.id, updates, userContext);
       }
       if (seriesChanged) {
@@ -128,6 +146,7 @@ export default function RenameProjectModal({
         ...project,
         name: trimmedName,
         ...(languageChanged ? { outputLanguage } : {}),
+        ...(videoStoryboardChanged ? { videoStoryboard } : {}),
         ...(seriesChanged
           ? {
               seriesId: seriesValue.seriesId,
@@ -150,6 +169,8 @@ export default function RenameProjectModal({
       setSeriesValue(seriesValueOf(project));
       setConfirmingSeriesChange(false);
       setOutputLanguage(null);
+      setVideoStoryboard(null);
+      setConfirmingVideoStoryboard(false);
       setError(null);
       onOpenChange(false);
     }
@@ -199,6 +220,23 @@ export default function RenameProjectModal({
               />
             )}
 
+            {showLanguage && (
+              <VideoStoryboardField
+                checked={videoStoryboard ?? project?.videoStoryboard === true}
+                onChange={(checked) => {
+                  setConfirmingVideoStoryboard(false);
+                  setVideoStoryboard(checked);
+                }}
+                disabled={loading}
+              />
+            )}
+
+            {confirmingVideoStoryboard && (
+              <p role="alert" className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
+                {t('mithril_project_video_storyboard_confirm')}
+              </p>
+            )}
+
             {confirmingSeriesChange && (
               <p role="alert" className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
                 {t('series_change_confirm')}
@@ -213,7 +251,7 @@ export default function RenameProjectModal({
             <Button type="submit" loading={loading} disabled={loading || !name.trim()}>
               {loading
                 ? t('mithril_projects_saving')
-                : confirmingSeriesChange
+                : confirmingSeriesChange || confirmingVideoStoryboard
                   ? t('series_change_confirm_ok')
                   : t('mithril_projects_save')}
             </Button>
