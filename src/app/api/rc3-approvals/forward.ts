@@ -17,7 +17,8 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
  */
 export async function forwardApproval(
   request: NextRequest,
-  kind: "script" | "direction" | "direction/state-review" | "clip-voice-check" | "final" | "final/withdraw" | "frames"
+  kind: "script" | "direction" | "direction/state-review" | "direction/position-review"
+    | "direction/position-review/decision" | "clip-voice-check" | "final" | "final/withdraw" | "frames"
     | "frames/reasons",
   toBackend: (body: Record<string, unknown>) => Record<string, unknown>,
   respond: (data: Record<string, unknown>) => Record<string, unknown> = (data) => ({ approval: data.approval })

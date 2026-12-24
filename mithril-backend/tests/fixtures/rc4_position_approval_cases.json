@@ -1,0 +1,68 @@
+[
+ {
+  "name": "nothing was ever answered",
+  "review": null,
+  "positionsDigest": null,
+  "stands": true
+ },
+ {
+  "name": "only put off",
+  "review": {
+   "schema": "rc4.position_review.v1",
+   "decisions": {},
+   "digest": null
+  },
+  "positionsDigest": null,
+  "stands": true
+ },
+ {
+  "name": "approved with what was decided",
+  "review": {
+   "schema": "rc4.position_review.v1",
+   "decisions": {},
+   "digest": "a"
+  },
+  "positionsDigest": "a",
+  "stands": true
+ },
+ {
+  "name": "decided after the approval",
+  "review": {
+   "schema": "rc4.position_review.v1",
+   "decisions": {},
+   "digest": "a"
+  },
+  "positionsDigest": null,
+  "stands": false
+ },
+ {
+  "name": "decided otherwise after the approval",
+  "review": {
+   "schema": "rc4.position_review.v1",
+   "decisions": {},
+   "digest": "b"
+  },
+  "positionsDigest": "a",
+  "stands": false
+ },
+ {
+  "name": "the decision was taken back",
+  "review": {
+   "schema": "rc4.position_review.v1",
+   "decisions": {},
+   "digest": null
+  },
+  "positionsDigest": "a",
+  "stands": false
+ },
+ {
+  "name": "a record of another schema",
+  "review": {
+   "schema": "rc4.position_review.v0",
+   "decisions": {},
+   "digest": "a"
+  },
+  "positionsDigest": null,
+  "stands": true
+ }
+]

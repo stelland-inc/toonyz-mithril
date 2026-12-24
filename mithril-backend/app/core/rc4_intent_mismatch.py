@@ -274,9 +274,23 @@ def _way(said: str, openings: dict[str, Any], plan: dict[str, Any] | None) -> An
     planned = (plan or {}).get("doors") or {}
     if same or (said in planned and any(w.id in planned for w in ways)):
         return same
-    kinds = words.kinds(planned.get(said) or said)
+    name = planned.get(said) or said
+    if words.is_window(None, name):
+        return None
+    kinds = words.kinds(name)
     could = [w for w in ways if w.door and words.means(kinds, w.name)]
     return could[0] if len(could) == 1 else None
+
+
+def _told_doors(said: list[dict[str, Any]], openings: dict[str, Any], plan: dict[str, Any] | None) -> dict[str, str | None]:
+    """Each door the data tells of, once, by its opening (by its own name where it is none of them): two names may be one door.
+    None where they tell it differently, as for a door told twice (``rc4_direction_positions``)."""
+    out: dict[str, str | None] = {}
+    for d in said:
+        way = _way(d["door"], openings, plan)
+        name = way.id if way else d["door"]
+        out[name] = d["state"] if out.get(name, d["state"]) == d["state"] else None
+    return out
 
 
 def _where(p: dict[str, Any], c: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any], plan: dict[str, Any] | None,
@@ -305,7 +319,7 @@ def _where(p: dict[str, Any], c: dict[str, Any], zones: dict[str, Any], openings
     if (stands and door and stands == door.id) or (not stands and _THRESHOLD.search(about)):
         status = AGREE  # which of its two rooms somebody in a doorway is counted to is no difference
     else:
-        status = UNKNOWN if door is None or p["doorway"] in moving else DIFFER
+        status = UNKNOWN if door is None or door.id in moving else DIFFER
     return _fact(PLACE, when, status, told, about, p["who"])
 
 
@@ -317,7 +331,8 @@ def _by_data(data: dict[str, Any], staged: dict[str, Any], states: dict[str, dic
             out.append(_fact(IN_PICTURE, START, UNKNOWN, None, "in the picture", who))
     for when in (START, END):
         there, state = _present(states[when]), states[when]
-        moving = {d["door"] for d in data[when]["doors"] if d["state"] == "moving"}
+        doors = _told_doors(data[when]["doors"], openings, plan)
+        moving = {door for door, told in doors.items() if told == "moving"}
         for p in data[when]["people"]:
             who, c = p["who"], there.get(p["who"])
             if who not in (state.get("characters") or {}) and who not in framed:
@@ -339,15 +354,22 @@ def _by_data(data: dict[str, Any], staged: dict[str, Any], states: dict[str, dic
             said = rc3_scene_entry._STAGED.get(str(p["posture"]).lower())  # its own words for another one are not read
             posture = _compared(POSTURE, when, said, rc3_scene_entry._STAGED.get(str(c.get("posture"))), who)
             out.append({**posture, "direction": p["posture"], "staging": c.get("posture")})
-        now = {k: str(v or "") for k, v in (state.get("openings") or {}).items()}
-        for d in data[when]["doors"]:
-            way = _way(d["door"], openings, plan)
-            is_now = now.get(way.id) if way else None
-            told = d["state"]
+        now = state.get("openings") or {}
+        ways = {w.id for w in rc4_doorway_path.ways(openings)}  # a window of the plan has a state too, and is no door
+        for door, told in doors.items():
+            is_now = str(now.get(door) or "") if door in ways else None
             # open and ajar are not told apart; a door on its way fits either
-            status = AGREE if told == is_now else UNKNOWN if not is_now or told == "moving" or "closed" not in (told, is_now) else DIFFER
-            out.append(_fact(DOOR, when, status, told, is_now or None, way.id if way else d["door"]))
+            status = AGREE if told == is_now else UNKNOWN if not is_now or told in (None, "moving") or "closed" not in (told, is_now) else DIFFER
+            out.append(_fact(DOOR, when, status, told, is_now or None, door))
     return out
+
+
+def walked(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """The scene's states from the engine that owns the graph (``rc3_blocking._engine``): the readers' registry is filled in
+    worker processes only, and the review page asks from the API."""
+    from app.core import rc3_blocking
+
+    return rc3_blocking._engine(graph)[1](graph)[0]
 
 
 def of_shot(direction_doc: dict[str, Any], shot_id: str, said_names: dict[str, str] | None = None) -> list[dict[str, Any]] | None:
@@ -361,7 +383,7 @@ def of_shot(direction_doc: dict[str, Any], shot_id: str, said_names: dict[str, s
     index = next((i for i, s in enumerate(scene.get("shots") or []) if str(s.get("shot_id")) == shot_id), None)
     if index is None:
         return None
-    states = sg.walk(sg.up_to_shot(graph, index))[0]
+    states = walked(sg.up_to_shot(graph, index))
     if data := rc4_direction_positions.of_shot(direction_doc, shot_id):
         return _by_data(data, scene["shots"][index], {START: states[index], END: states[index + 1]}, sg._zones(scene), sg._openings(scene))
     people = rc4_shot_agreement.people_of(direction_doc, shot_id, said_names)

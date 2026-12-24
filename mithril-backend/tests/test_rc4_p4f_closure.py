@@ -370,8 +370,20 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # Spatial ownership, stage 1: the report of where the words and staging differ, called by nothing.
     C + "rc4_intent_mismatch.py::report": (CONSUMER, None, "of_shot for every shot"),
     C + "rc4_intent_mismatch.py::of_shot": (CONSUMER, None, "walk, dispatched: the state at the shot's start and own end"),
+    C + "rc4_intent_mismatch.py::walked": (CONSUMER, None, "the scene's states from its own engine, for the API too (stage 4A)"),
     C + "rc4_intent_mismatch.py::_by_data": (CONSUMER, None, "Direction's own positions against the walked states it is given (stage 3)"),
     C + "rc4_intent_mismatch.py::_pictures": (CONSUMER, None, "the staged frame and the walked first frame it is given"),
+    # Spatial ownership, stage 4A (rc4_position_review_enabled): questions for a person where the words and the staging differ, read
+    # from the states of the scene's own engine. They give nobody a state; an answer is kept and corrects nothing.
+    C + "rc4_position_review.py::_Scene": (CONSUMER, None, "walked: the states at both ends of each shot"),
+    C + "rc4_position_review.py::_question": (CONSUMER, None, "one difference with the staged values _Scene gives"),
+    C + "rc4_position_review.py::questions": (CONSUMER, None, "of_shot's differences, as questions"),
+    C + "rc4_position_review.py::review": (CONSUMER, None, "questions, with the answers so far"),
+    C + "rc4_position_review.py::refusal": (CONSUMER, None, "review: what holds the approval"),
+    C + "rc4_position_review.py::decided": (CONSUMER, None, "questions: the one that is answered"),
+    C + "rc3_workflow.py::approve_direction": (CONSUMER, None, "refusal"),
+    "app/api/routes/rc3_approvals.py::read_rc4_position_review": (CONSUMER, None, "review"),
+    "app/api/routes/rc3_approvals.py::decide_rc4_position": (CONSUMER, None, "decided and review"),
     C + "rc4_shot_record_compare.py::clip_face": (STRUCTURAL, None, "HIDDEN_FACE_CUE: a constant, matched in request text"),
     C + "rc4_shot_record_compare.py::clip": (STRUCTURAL, None, "clip_face"),
     C + "rc4_shot_record_compare.py::compare": (STRUCTURAL, None, "clip"),

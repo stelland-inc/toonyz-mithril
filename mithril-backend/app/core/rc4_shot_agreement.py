@@ -109,10 +109,12 @@ _AJAR = re.compile(r"반쯤|조금|살짝|빼꼼|틈|\bajar\b|\bhalf[- ]open\b|\
 # --- whom the words name ----------------------------------------------------------------------------------------------
 
 
-def people_of(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None) -> dict[str, dict[str, Any]]:
+def people_of(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
+              english: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """``{entity ID: {"names", "young", "shared"}}`` of everybody in the shot's staged scene. ``shared``: another of them has
-    the same name, so only a qualifier tells who is meant."""
-    english = sg.names_for_shot(direction_doc, shot_id) or {}
+    the same name, so only a qualifier tells who is meant. ``english``: staging's names for them, for a caller that has them
+    (the API has no reader for a stamped scene)."""
+    english = sg.names_for_shot(direction_doc, shot_id) or {} if english is None else english
     shot = rc3_step4_words.shot_of(direction_doc, shot_id) or {}
     cast = {str(a.get("actor_ref")) for a in shot.get("acting") or [] if isinstance(a, dict)}
     cast |= {str(a)[5:] for a in shot.get("asset_ids") or [] if str(a).startswith("CHAR:")}

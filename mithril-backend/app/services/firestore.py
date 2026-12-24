@@ -7143,6 +7143,29 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    async def decide_position(self, project_id: str, run_id: str, direction_id: str, decide: Any) -> dict:
+        """Stage 4A: one answer about where people or doors are, in one transaction. ``decide(direction as it is now)`` returns
+        ``(decision, fields)`` as ``rc4_position_review.decided`` gives them, or raises. The decision is created and never changed
+        (``positionDecisions/{decisionId}``). Returns it. Never ``approval``: it stops standing by itself."""
+        from app.core import rc4_position_review
+
+        ref = self._direction_ref(project_id, run_id, direction_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise rc4_position_review.PositionDecisionError("not_found", "The Direction is gone", 404)
+            decision, fields = decide(snapshot.to_dict() or {})
+            if set(fields) != {rc4_position_review.FIELD}:
+                raise ValueError("An answer about positions writes nothing else on the Direction")
+            transaction.create(ref.collection(rc4_position_review.DECISIONS).document(decision["decisionId"]), decision)
+            transaction.update(ref, fields)
+            return decision
+
+        return await _txn(transaction)
+
     async def put_scene_state(
         self, project_id: str, run_id: str, direction_id: str, scenes: dict[str, dict]
     ) -> None:

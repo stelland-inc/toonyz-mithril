@@ -101,6 +101,11 @@ const stagingApprovalCases = JSON.parse(
   stands: boolean;
 }[];
 
+/** Stage 4A: the cases the backend's own test reads (`test_rc4_position_review.py`). */
+const positionApprovalCases = JSON.parse(
+  readFileSync(path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc4_position_approval_cases.json'), 'utf8')
+) as { name: string; review: Rc3Direction['positionReview']; positionsDigest: string | null; stands: boolean }[];
+
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
 describe('markRc3ClipVoiceChecked (CC-13, owner 2026-12-16: through the server)', () => {
@@ -303,6 +308,16 @@ describe('markRc3DirectionApproved (audit P0.3: through the server)', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD', stagingDigest: 'st',
     });
+  });
+
+  it.each(positionApprovalCases)('stage 4A: the approval stands or not, as in the backend: $name', ({ review, positionsDigest, stands }) => {
+    const direction = toRc3Direction('d', 'r', {
+      status: 'ready',
+      directionDigest: 'dd',
+      positionReview: review,
+      approval: { directionDigest: 'dd', approvedBy: { id: 'u', name: 'PD' }, approvedAt: null as never, positionsDigest },
+    });
+    expect(isRc3DirectionApproved(direction)).toBe(stands);
   });
 
   it.each(stagingApprovalCases)('stage 2F: the approval stands or not, as in the backend: $name', ({ record, approval, stands }) => {

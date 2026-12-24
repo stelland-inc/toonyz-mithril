@@ -9,6 +9,7 @@ every later step applies (S3-007 R-M1): a changed sheet refuses it, and so do sh
 """
 
 import logging
+import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -38,6 +39,7 @@ from app.core import (
     rc3_state_review,
     rc3_video,
     rc3_workflow,
+    rc4_position_review,
     rc4_staging_versions,
 )
 from app.core import rc3_source_version as sv
@@ -98,6 +100,26 @@ class Rc3StateReviewAnswerRequest(BaseModel):
     answer: Literal["keep_inherited", "restage", "accept_staged"]
     reason: str = Field(default="", max_length=500)
     # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
+    supersedes: str | None = None
+
+
+class Rc4PositionReviewRequest(BaseModel):
+    project_id: str
+    run_id: str
+    direction_id: str
+
+
+class Rc4PositionDecisionRequest(Rc4PositionReviewRequest):
+    """Stage 4A: one answer to one question about where people and doors are, as the page showed it (``basis``). Who and when
+    come from the server, never from this body."""
+
+    direction_digest: str
+    question_id: str = Field(min_length=1, max_length=100)
+    basis: str = Field(min_length=1, max_length=100)
+    choice: Literal["value", "words", "both_fit", "later"]
+    value: str | dict[str, str | None] | None = None
+    words: str = Field(default="", max_length=2000)
+    target: Literal["staging", "direction"] | None = None
     supersedes: str | None = None
 
 
@@ -598,6 +620,59 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
             **report}
 
 
+def _position_review_on() -> None:
+    if not rc4_position_review.on():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "The position review is not enabled here", "errors": []})
+
+
+async def _direction_and_run(service: Any, request: Rc4PositionReviewRequest) -> tuple[dict, dict]:
+    run = await service.get_run(request.project_id, request.run_id)
+    doc = await service.get_direction(request.project_id, request.run_id, request.direction_id) if run else None
+    if doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "The Direction is gone", "errors": []})
+    return doc, run
+
+
+@router.post("/direction/position-review")
+async def read_rc4_position_review(request: Rc4PositionReviewRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4A: where Direction and the staging place people and doors differently, with the answers so far. Reads only."""
+    _position_review_on()
+    await require_project_access(request.project_id, user)
+    doc, run = await _direction_and_run(get_rc3_run_service(), request)
+    return rc4_position_review.review(doc, run)
+
+
+@router.post("/direction/position-review/decision")
+async def decide_rc4_position(request: Rc4PositionDecisionRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4A: the answer to one question, kept for good. It corrects nothing and calls no model. Whoever may approve the
+    Direction may answer. Returns the review as it is after it."""
+    _position_review_on()
+    await require_project_decider(request.project_id, user)
+    service = get_rc3_run_service()
+    _, run = await _direction_and_run(service, request)
+    decision_id, at = uuid.uuid4().hex, datetime.now(UTC).isoformat()
+    after: dict[str, Any] = {}
+
+    def decide(doc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        decision, fields = rc4_position_review.decided(
+            doc, run=run, item=request.question_id, basis=request.basis, direction_digest=request.direction_digest,
+            choice=request.choice, value=request.value, words=request.words, target=request.target,
+            supersedes=request.supersedes, decision_id=decision_id, by={"uid": user.uid}, at=at)
+        after.clear()
+        after.update(rc4_position_review.review({**doc, **fields}, run))
+        return decision, fields
+
+    try:
+        await service.decide_position(request.project_id, request.run_id, request.direction_id, decide)
+    except rc4_position_review.PositionDecisionError as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+    logger.info(f"[RC3-APPROVAL] {request.choice} on position question {request.question_id} of direction "
+                f"{request.direction_id} by {user.uid}")
+    return after
+
+
 def _state_review_config(settings: Any) -> dict[str, Any]:
     """RC4 E4a (owner decision U-E4-3 (d), 2026-11-18): what the page needs to offer review answers: whether the answer
     route is on here (the v4 path), whether ``accept_staged`` can be taken (the v2 readers), and the rules an owner can
@@ -722,6 +797,8 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         "sheetEditRedraw": True,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
+        # Stage 4A: Step 4 asks about the positions Direction and the staging tell differently. Sent only while on.
+        **({"positionReview": True} if rc4_position_review.on(settings) else {}),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": True,
         # #1072: the script editor offers correction-category chips.

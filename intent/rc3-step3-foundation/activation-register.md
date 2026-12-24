@@ -2832,3 +2832,30 @@ Before it is turned on: (1) a reader of the data (stage 4): until then it costs 
 and nobody uses it. (2) Without a place plan only in and out of a door
 are told apart as places. (3) Not covered: what people hold, which way they face, how two of them stand to each other, and where in the picture
 they are at the end.
+
+## Spatial ownership, stage 4A: position differences as questions (`rc4_position_review_enabled`)
+
+Built 2026-12-24 behind `rc4_position_review_enabled`, **off in every environment and in no quality profile**. With it on, Step 4 gets a tab with
+each place where Direction (its data of stage 3) and the staging put a person or a door differently: what each side says, how the scene is just
+before and after, the script's lines, the options with where each comes from, anything else the staging can record, and own words. A person
+chooses what is right and which part is to be corrected, says that both mean the same, or puts it off. No model call and no price.
+
+Owner decisions, 2026-12-24: (1) the smallest unit to redo is one scene with its other shots locked (stage 4B); (2) open questions hold the
+approval of the Direction, and no written reason lifts it; what the staging cannot record only warns; (3) "something else" calls no model.
+
+Every decision is kept (`directions/{d}/positionDecisions`); the latest of each question stands on the Direction (`positionReview`) and counts
+only while both sides say what they said. The approval names the decisions it is of (`positionsDigest`) and lapses when one is made after it,
+whatever the switch says. Shots whose positions can no longer be compared (edited words, a staging of other words, a scene nobody can read) hold
+the approval too: undo the edit or make the Direction again.
+
+| Status | Stage 4A |
+|---|---|
+| Free validation | 54 stored shots of four stories: 10 questions, each one of the 11 differences known from stage 3 (two are one question), no note, nothing left uncompared. 3,000 invented Directions: no question asked twice, none where both sides agree, and every hold could be cleared. The switch changes no model request |
+| Independently reviewed | 2026-12-24, by one reviewer who did not write it: first NOT READY (two High: two names of one door asked a question no answer could settle; an edit of one character lifted the hold), then, both fixed, READY WITH CONDITIONS. The conditions (a window of the place plan asked about as a door; a late reply that emptied the page) and the Lows of the second round are fixed and tested, and were not reviewed again. Deferred: Low, number 4 below |
+| Regression | Step end, 2026-12-24, uncommitted on `b4575d725`: the full backend suite at seed 0, 40,217 passed, 31 failed: 30 known from stage 3 and one new, the switch missing from `registry.NOT_REACHED`. Declared since; that file alone then passed, 193 of 193, and the full suite was not run again. Emulator: 4 of 4 for the store of the answers. Page: 11,037 passed before the review's fixes, 8,018 of the parts concerned after them. Not run: three seeds and Python 3.11 (phase end) |
+| Paid validation | None: there is nothing to pay for |
+
+Before it is turned on: (1) `rc4_direction_positions_enabled` has to be on, or there are no questions. (2) **Stage 4B**: until then an answer
+that asks for a correction cannot be carried out, and the approval stays held. (3) Places and doors have the names the staging or the place plan
+gave them, often English in a Korean page. (4) An approval does not say which decisions its approver had seen: somebody else's answer
+between opening the page and approving counts (Low, deferred: it is recorded who decided what).

@@ -642,10 +642,17 @@ function rc3StagingApproved(direction: Rc3Direction): boolean {
   return approved >= Date.parse(record.changedAt);
 }
 
+/** Stage 4A: whether nothing was decided about the positions since the approval. Mirrors `rc4_position_review.approval_stands`. */
+function rc4PositionsApproved(direction: Rc3Direction): boolean {
+  const kept = direction.positionReview;
+  const decided = kept?.schema === 'rc4.position_review.v1' ? (kept.digest ?? null) : null;
+  return (direction.approval?.positionsDigest ?? null) === decided;
+}
+
 /**
  * True only while the approval still matches the direction the page shows: its text, since Slice 3 the camera
- * sides the owner chose (a side chosen or changed after the approval needs approving again), and since stage 2F who
- * stands where.
+ * sides the owner chose (a side chosen or changed after the approval needs approving again), since stage 2F who
+ * stands where, and since stage 4A what was decided about it.
  */
 export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
   return Boolean(
@@ -653,7 +660,8 @@ export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
       direction.directionDigest &&
       direction.approval.directionDigest === direction.directionDigest &&
       (direction.approval.viewpointsDigest ?? null) === (direction.viewpointsDigest ?? null) &&
-      rc3StagingApproved(direction)
+      rc3StagingApproved(direction) &&
+      rc4PositionsApproved(direction)
   );
 }
 

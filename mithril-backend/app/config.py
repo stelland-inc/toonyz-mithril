@@ -629,6 +629,12 @@ class Settings(BaseSettings):
     # everywhere and in no quality profile. Off, every request and every stored field is byte-identical
     # (tests/test_rc4_direction_positions.py).
     rc4_direction_positions_enabled: bool = False
+    # Spatial ownership, stage 4A (2026-12-24, ``app/core/rc4_position_review.py``): where Direction's positions (stage 3) and the
+    # staging differ, the page asks a person what is right, with what each side says. The answers are kept and correct nothing yet
+    # (stage 4B, 4C): a question holds the approval of the Direction until nothing differs or a person says both mean the same,
+    # and no written reason lifts it. No call, no price. OFF everywhere and in no quality profile. Off, nothing is read, asked or
+    # held (tests/test_rc4_position_review.py). Of no use without ``rc4_direction_positions_enabled``.
+    rc4_position_review_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

@@ -63,14 +63,14 @@ def _cast(direction: dict[str, Any], script: dict[str, Any], story_pack: dict[st
 
 
 def _plans(script: dict[str, Any], planned: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
-    """Per scene at a planned place: the room of each spot, and what each opening is called."""
+    """Per scene at a planned place: the room of each spot, and what each room and each opening is called."""
     out = {}
     for scene in script.get("scenes") or []:
         record = (planned or {}).get(str(scene.get("location_ref")))
         if record:
             out[str(scene.get("scene_id"))] = {
                 "rooms": {str(z["zoneId"]): str(z["room"]) for z in record.get("zones") or []},
-                "names": sorted(str(r["roomId"]) for r in record.get("rooms") or []),
+                "names": {str(r["roomId"]): str(r.get("label") or "") for r in record.get("rooms") or []},
                 "doors": {str(o["openingId"]): str(o.get("label") or "") for o in record.get("openings") or []}}
     return out
 
@@ -175,7 +175,7 @@ def record(direction: dict[str, Any], said: list[Any] | None, script: dict[str, 
             moments[when], lost = _settled(positions[when], when == START, cast, plans.get(str(shot.get("scene_id"))))
             dropped += [{"shot": shot_id, "when": when, **d} for d in lost]
         out[shot_id] = {"words": words_digest(shot), **moments}
-    return {"schema": SCHEMA, "shots": out, "plans": {k: {"rooms": p["rooms"], "doors": p["doors"]} for k, p in plans.items()},
+    return {"schema": SCHEMA, "shots": out, "plans": {k: dict(p) for k, p in plans.items()},
             "dropped": dropped[:_LISTED]}
 
 

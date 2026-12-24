@@ -298,7 +298,12 @@ def _before(made: Any, changed: Any) -> bool:
 def approval_stands(direction_doc: dict[str, Any] | None) -> bool:
     """Whether the Direction's approval is of the Staging it has now. True with the switch off, without a record, and without
     an approval (whether there must be one is the caller's rule). An approval that names no Staging (made with the switch
-    off) stands when nothing changed since."""
+    off) stands when nothing changed since. Stage 4A: nor does it stand once a question about the positions was answered after it
+    (``rc4_position_review.approval_stands``)."""
+    from app.core import rc4_position_review
+
+    if (direction_doc or {}).get("approval") and not rc4_position_review.approval_stands(direction_doc):
+        return False
     record = known(direction_doc)
     approval = (direction_doc or {}).get("approval")
     if record is None or not isinstance(approval, dict) or not approval or not on():
