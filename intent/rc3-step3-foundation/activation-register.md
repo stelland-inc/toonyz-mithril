@@ -2807,3 +2807,28 @@ check above): the mark is of the data, not of the words sent. (5) **Before stage
 Staging of their time and are not compared, so a shot staged again would be drawn from its new positions with the old words, and be
 called current. Stage 4 must write the words of the changed shots again, or refuse to draw them. (6) A cut may still be made and downloaded
 from a stale clip; the final approval asks for a reason (`clips_stale`).
+
+## Spatial ownership, stage 3: Direction's positions as data (`rc4_direction_positions_enabled`)
+
+Built 2026-12-24 behind `rc4_direction_positions_enabled`, **off in every environment and in no quality profile**. With it on, 03 and its
+editor end each shot with `positions`: who is where and how the doors are, in the shot's first picture and at its own end, repeating what the
+shot's words say and left empty where they do not. No extra call. The field is taken off the reply before the package check, so `direction`, its
+digest and every later step are as ever. The data is settled value by value (what contradicts itself, or names nobody of the story or no room
+or door of the place plan, is emptied and listed in `dropped`) and kept on the Direction as `directionPositions`, each shot with a digest of its
+words: once somebody edits those words, the data no longer counts.
+
+Only `rc4_intent_mismatch.report` reads it, and nothing calls that yet (stage 4). Where a shot has the data it is compared by the data, and what
+the data leaves empty is unknown; the sentences are not read instead. **Staging is not sent it**: the comparison is worth something only while the
+two are written apart. The editor is told the IDs and names of the plan's rooms and doors, not the plan itself.
+
+| Status | Stage 3 |
+|---|---|
+| Free validation | Off: 64 different cases of the Direction job (reading, place plan, shot agreement, repair, four outcomes of the edit) give the same bytes as before. Before Gemini had written any of it, separate AI readers filled it from the words alone, without seeing staging. On the 54 stored shots of four stories: 11 differences, all real on reading, among them all 8 found by hand before stage 1 that can be compared (a ninth, somebody who leans, has no word in staging). On 32 shots of 8 scenes by another author, with answers written beforehand: no wrong value among those on presence, posture, doorways and doors after reading; 7 people whom the text says are gone were left out, and the rule now asks for them. The final wording (empty strings, people who are gone) was not read again by anybody |
+| Independently reviewed | 2026-12-24, by one reviewer who did not write it: READY WITH CONDITIONS, no High. All seven Mediums fixed and tested (a contradiction half settled, a heard position missing from the digest, another door of the plan taken for the staged one, a doorway counted as two rooms, blank text, claims beyond what is known, and a reply schema of a shape Gemini has refused: it is plain strings now). Low, left: notes that `repair_acting_scope` removes may have been the source of a value |
+| Regression | Step end, 2026-12-24, against `244ba417c`: the full backend suite at seed 0, 40,166 passed, 30 failed, no new failure (all 30 fail on the base). No emulator run: no store change. Phase end, 2026-12-24, on the committed `a0000cd00` with the repository's own gate, base `887761f9a`: the full suite on seeds 0, 1 and 12345, 40,165 / 40,165 / 40,166 passed, 31 / 31 / 30 failing, **0 new**. Python 3.11 (one worker): 39,989 passed, 29 failing; the gate prints FAIL there because it has no list of known failures for 3.11, but they are the same 29 as on the stage 2F tip and all of them also fail in the full suite. `test_rc3_switch_matrix.py` alone with 4 GB instead of 2: 192 of 192. Not run: emulator (no store change) and mutation (the code is switched off) |
+| Paid validation | Run once, 2026-12-24, on `a0000cd00`, $2.47, the owner's yes; stories, rules and pass lines were frozen before the first reply. Two new short stories (one with a place plan), each directed with and without the data: 8 of 8 replies whole and valid; 409 of 426 values are what the shot's words say (96.0%), presence 90/91, doors 30/30, doorways 4/4; nothing both readers found was left out; no check error in any of the four; two judges a story, not told which was which, found the one with the data slightly worse in one story and slightly better in the other. **Every pass line met.** Seven of the 17 wrong values are one person who leans, written as standing. Price of Direction and its editor: +35% ($1.05 to $1.42, one sample). One Direction each: a small loss of quality would not show. Staging and the comparison with it were not part of it |
+
+Before it is turned on: (1) a reader of the data (stage 4): until then it costs more
+and nobody uses it. (2) Without a place plan only in and out of a door
+are told apart as places. (3) Not covered: what people hold, which way they face, how two of them stand to each other, and where in the picture
+they are at the end.
