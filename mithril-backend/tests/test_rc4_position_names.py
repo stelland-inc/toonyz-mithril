@@ -24,6 +24,8 @@ from tests.test_rc4_direction_positions import PLAN, SCRIPT_OF, person, said
 from tests.test_rc4_intent_mismatch import ENTRY, HALL, STREET, WHERE, scene
 from tests.test_rc4_shot_agreement import BOTH, JUN, MINA, named
 
+SORA = "C_SORA"
+
 SWITCH = "rc4_position_names_enabled"
 POSITIONS = "rc4_direction_positions_enabled"
 READING = "pair_performance_reading_faces"  # the case of the off baseline whose Direction has the reading, and with it positions
@@ -178,6 +180,49 @@ def test_the_presence_check_asks_for_nobody_direction_leaves_out_of_the_picture(
     assert found["skipped"] is None and {(f["entity"], f["shot"]) for f in found["findings"] if "in_frame" in f["missing"]} == asked
 
 
+def test_whom_direction_has_in_a_shot_is_who_it_lists_or_tells_to_act():
+    direction = {"shots": [{"shot_id": "SH1", "scene_id": "S1", "acting": [{"actor_ref": JUN, "instruction": "x"}]}, {"shot_id": "SH2", "scene_id": "S1"},
+                           {"shot_id": "SH3", "scene_id": "S1"}]}
+    kept = pos.record(direction, [said([person(MINA, seen="no")]), said([person(MINA)]), said([])], SCRIPT_OF, PLAN)
+    assert names.told_of(kept, direction) == {"SH1": frozenset({MINA, JUN}), "SH2": frozenset({MINA})}, "a shot that lists nobody tells nothing"
+    assert names.told_of(None, direction) == {}
+
+
+@pytest.mark.parametrize("start,end,shot,told", [
+    ([person(MINA)], [person(MINA), person(JUN)], {}, {MINA, JUN}),                                  # only at the end
+    ([person(MINA)], [], {"asset_ids": [f"CHAR:{JUN}", "ITEM:I_X"]}, {MINA, JUN}),                   # forgotten, yet its picture is given
+    ([person(MINA), person(JUN, here="no", seen="no")], [person(MINA), person(JUN, here="no")], {"asset_ids": [f"CHAR:{JUN}"]}, {MINA}),
+    ([person(MINA), person(JUN, here="no", seen="later")], [person(MINA), person(JUN)], {}, {MINA, JUN}),  # comes in
+    ([person(MINA), person("소라")], [person(MINA)], {}, None), ([person(MINA)], [person("c_jun")], {}, None),  # a list with a name nobody has
+])
+def test_a_list_direction_did_not_write_whole_takes_nobody_out(start, end, shot, told):
+    direction = {"shots": [{"shot_id": "SH1", "scene_id": "S1", **shot}]}
+    kept = pos.record(direction, [said(start, end)], SCRIPT_OF, PLAN)
+    assert names.told_of(kept, direction) == ({} if told is None else {"SH1": frozenset(told)})
+
+
+@pytest.mark.parametrize("told_of,actors,asked", [
+    (None, 2, True), ({}, 2, True), ({"SH1": frozenset({MINA})}, 2, True),                      # nothing told of that shot: as before
+    ({"SH2": frozenset({MINA, JUN})}, 2, False), ({"SH2": frozenset({MINA, JUN, SORA})}, 2, True),
+    ({"SH2": frozenset({MINA, JUN})}, 3, True),                                                 # the beat has her act: asked for whatever is listed
+])
+def test_a_witness_is_only_somebody_direction_has_in_the_shot(readers, told_of, actors, asked):
+    """Found on the paid smoke test of 2026-12-25: the vicar at his desk, two rooms away, was asked into the picture of the nave."""
+    from app.core import rc3_presence
+    from tests.rc4_e1_support import graph, scene_input, shot
+    g = graph("S1", [named(MINA, ENTRY), named(JUN, ENTRY), named(SORA, HALL)],
+              [shot("SH1", [], in_frame=[*BOTH, {**BOTH[0], "entity_id": SORA}]), shot("SH2", [], in_frame=BOTH)],
+              zones=WHERE, openings=[{"opening_id": "front_door", "state": "open"}])
+    result = rc3_state_v2.evaluate_episode([scene_input(g, "S1", release="all", with_room=False, with_beats=False)])["scenes"][0]
+    script = {"scene_id": "S1", "beats": [{"beat_id": "B1", "kind": "action", "actor_refs": [MINA, JUN, SORA][:actors], "text": "x"},
+                                          {"beat_id": "B2", "kind": "action", "actor_refs": [SORA], "text": "y"}]}
+    shots = [{"shot_id": s, "primary_beat_ids": ["B1"]} for s in ("SH1", "SH2")]
+    found = rc3_presence.check(script, shots, g, result, told_of=told_of)
+    assert found["skipped"] is None and ((SORA, "SH2") in {(f["entity"], f["shot"]) for f in found["findings"] if "in_frame" in f["missing"]}) is asked
+    assert found.get("unlisted", []) == ([] if asked else [{"shot": "SH2", "entity": SORA}]), "and that is not kept quiet"
+    assert rc3_presence.record(found, found, 0, None).get("unlisted", []) == found.get("unlisted", [])
+
+
 # --- the request ------------------------------------------------------------------------------------------------------------------------
 
 
@@ -299,6 +344,6 @@ async def test_staging_is_handed_who_is_unseen_only_with_the_switch(env, monkeyp
         return await real(*a, **k)
     monkeypatch.setattr(handler.rc3_staging, "stage_scenes", stage)
     await job(env, monkeypatch, on, seen=seen)
-    assert len(given) == 1 and ("unseen" in given[0]) is told
+    assert len(given) == 1 and ("unseen" in given[0]) is told and ("told_of" in given[0]) is (SWITCH in on)
     if told:
         assert set().union(*given[0]["unseen"].values()) == {"C_HOST_PRESENT"}

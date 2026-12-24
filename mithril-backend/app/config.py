@@ -641,7 +641,7 @@ class Settings(BaseSettings):
     # reply, and a schema the provider has never been sent: turning it on anywhere needs the owner's paid check first. OFF everywhere and
     # in no quality profile. Off, every request and every stored field is byte-identical (tests/test_rc4_position_names.py).
     # Of no use without ``rc4_direction_positions_enabled``. On, the repair of a staging also asks for nobody in a shot whom those
-    # positions say it does not show (``rc3_presence.check``).
+    # positions say it does not show, and for nobody as a witness whom Direction does not have in the shot (``rc3_presence.check``).
     rc4_position_names_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those

@@ -2725,7 +2725,7 @@ stands in a doorway (`doorway`, their zone unchanged). A thing put down with no 
 (the four findings of held-out test 2, 2026-12-23): each thing and each part of the place burns and goes out by itself
 (`burning`; the condition words of a fire are written from it only); `kneel` is a verb; somebody may open from outside the
 door they come in by; a note says which recorded fact it makes untrue (`replaces`), changes nothing, and is held for review
-until an event changes the state (`NOTE_AGAINST_STATE`; `NOT_BURNING` for a fire nobody told of: `rc3_first_picture.GATES`,
+until an event changes the state (`NOTE_AGAINST_STATE`; `NOTE_WITHOUT_FIELD`, never sent to a repair, where no event or field could say it; `NOT_BURNING` for a fire nobody told of: `rc3_first_picture.GATES`,
 beside the engine's own lists, which the app serves); the presence check takes a shot's own end, never the next one's start.
 Since `first-v5` (found while the third held-out test was prepared, 2026-12-23): an injury somebody has as the scene starts names the
 paragraphs that tell of it (`told_in`), the evidence S5 C4 asks of an `injure` event, judged the same way; before, the prompt asked for it
@@ -2873,14 +2873,25 @@ together, and each keeps its own answer.
 
 What the switch adds, for scenes without a place plan: staging is sent the short names Direction's positions use for rooms and doors, never who
 is where, and says in the same reply which of its zones and openings each is. No extra call. A link is dropped where both names say otherwise, and
-a fault in it never costs the staging. The staging repair then also asks for nobody in a shot whom Direction's positions say it does not show.
+a fault in it never costs the staging. The staging repair then also asks for nobody in a shot whom Direction's positions say it does not show, and (2026-12-25) for nobody as a witness
+whom Direction does not have in the shot at all (its positions, acting and character assets; as before for a shot whose positions list nobody or
+name somebody who is not in the story). Whom it leaves out for that reason is stored (`repairs.presence.unlisted`), should Direction have
+forgotten them.
+
+Also 2026-12-25, behind `rc3_staging_first_picture_enabled` (off): a note that the text leaves open where a **person** is (`why`: "unclear",
+`replaces`: "place") stays held for a person (`NOTE_WITHOUT_FIELD`), but is no longer sent to a paid repair: somebody who is there always has one zone, so asked
+again the model could only choose again. The same note of a thing is still sent ("taken by unknown" can be written), and so is one about
+posture or presence. A scene staged before this with such a note does not replay to the same record: with that switch on it has to be staged
+again. None is stored but in test folders.
 
 | Status | Consistency fixes |
 |---|---|
 | Free validation | 146 stored shots: 31 questions became 22; all 14 real ones stayed, 9 of 15 false ones went; of 2,388 planted errors none that was caught before is missed. Ten new scenes (5 Korean, 5 English, 50 shots): see the report. **Staging was played by Claude there, not by Gemini** |
 | Independently reviewed | 2026-12-24: first NOT READY (two High: one answer for a group could approve content that was not on the screen; a wrong room link hid a real contradiction). Both fixed; second round READY WITH CONDITIONS, no High. Its condition (a second group arrived already answered) and its two Mediums (somebody told in the room staging has them leave; data set aside without a word) are fixed and tested, and were not reviewed again. Deferred, Low: a room name linked to every zone of a scene is taken when it is the only such name (it is right for a scene in one room); `open` that arrives, with `enter` only in the next shot, is asked rather than listed |
 | Regression | Targeted only, 2026-12-24, uncommitted on `48202cf4f`: the position, presence, first-picture and closure files, the switch matrix 194 of 194, the page parts concerned 7,213. Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
-| Paid validation | None. The reply schema has never been sent to Gemini |
+| Repair triggers, 2026-12-25 | Found on the paid run below. Six stored Gemini replies played again as the real job: the findings sent to a repair went from 7 to 1, and the 1 is right. 26 stored first replies of 16 scenes: 13 different witnesses are no longer asked for, none of them named in the words of their shot; people who only watch a shot and whom Direction lists, taken out of its picture one at a time: 160 found before, 160 now (263 of 263 for people who act, whom the rule never touches). (Those test scenes give every shot every character asset, so assets were left out of `told_of` for the measuring; in the 20 real Direction shots of 2026-12-24 none of the 18 unlisted people was among the shot's assets, and one was named, in its sound) |
+| Repair triggers reviewed | 2026-12-25, independent: first NOT READY (High: a note calling a place unclear was only recorded, so a real contradiction could pass in silence; it is held now). Second round READY WITH CONDITIONS, no High; its conditions are met by the figures above and this list. Accepted, Low: a repair sent for something else that also settles a held place note and drops it is refused as a whole (it could as well be another guess; the scene stays held); a list with an empty or over-long name, or past the 200th dropped entry of an episode, counts as whole; somebody unlisted who is framed without a performance is not stored in `unlisted` |
+| Paid validation | 2026-12-25, $1.86, six new scenes, one request each, no repair sent: Gemini takes the schema; 18 of 18 room names and 8 of 8 door names linked rightly, no wrong link, 4 of 4 names the scene does not settle left open. Small: it does not show that 9 of 10 questions are real |
 
-Before it is turned on: (1) `rc4_direction_positions_enabled` and `rc4_position_review_enabled`. (2) **A small paid check with the owner's own
-yes**: whether Gemini takes the schema, and whether its links are right. (3) Stage 4B, as above.
+Before it is turned on: (1) `rc4_direction_positions_enabled` and `rc4_position_review_enabled`. (2) Done 2026-12-25: the small
+paid check of the links. (3) Stage 4B, as above.

@@ -145,7 +145,7 @@ def _there(states: list[Any], ends: list[Any], index: int, cid: str) -> bool:
 
 def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None,
           frames: Any = None, watchers: Any = None, first_picture: bool = False,
-          unseen: dict[str, frozenset[str]] | None = None) -> dict[str, Any]:
+          unseen: dict[str, frozenset[str]] | None = None, told_of: dict[str, frozenset[str]] | None = None) -> dict[str, Any]:
     """``{skipped, findings}`` for one staged scene. ``scene`` is the script scene, ``shots`` the direction's shots of
     the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``ends``).
     Each finding is ``{shot, entity, reason, missing, actors, eventCount, beats}``: ``reason`` is acts or witness,
@@ -172,7 +172,12 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
 
     ``unseen`` (``rc4_position_names_enabled``): ``{shot_id: who}`` whom Direction's own positions say the shot does not show. The beat's
     actor or not, asking for them would make the staging contradict the Direction it stages. They still act there, so others can
-    witness it. Whom of the beats' actors the reply does leave out for that reason is told as ``unseen``. None: as before."""
+    witness it. Whom of the beats' actors the reply does leave out for that reason is told as ``unseen``. None: as before.
+
+    ``told_of`` (the same switch): ``{shot_id: who}`` whom Direction has in the shot at all. A witness is only somebody of them: being
+    somewhere in the scene, perhaps two rooms away, does not make anybody one. An actor is asked for whatever it says. Who would have been
+    asked for and is left out of the picture is told as ``unlisted``, should Direction have forgotten them. A shot it does not have, or
+    None: as before."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
@@ -205,6 +210,7 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
 
     findings: list[dict[str, Any]] = []
     left_out: list[dict[str, Any]] = []
+    unlisted: list[dict[str, Any]] = []
     for shot in direction:
         shot_id = shot.get("shot_id")
         if shot_id not in index or not _ok_shot(shot_id):
@@ -213,6 +219,7 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         # CD-104: the watchers this shot does not place are not in it: neither required nor counted as acting there.
         away = watchers.away(scene.get("scene_id"), beats, shot) if watchers else frozenset()
         hidden = (unseen or {}).get(str(shot_id), frozenset())
+        of_shot = (told_of or {}).get(str(shot_id))
         actors: dict[str, set[str]] = {}
         for beat_id in shot.get("primary_beat_ids") or []:
             beat = beats.get(beat_id) or {}
@@ -224,11 +231,14 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
             actors = {cid: kinds for cid, kinds in actors.items()
                       if not rc3_first_picture.gone(states, ends, i, staged, cid) and not shut_away(i, cid, True)}
         wanted: dict[str, str] = {cid: ACTS for cid in actors if cid not in hidden}
+        kept = _kept(staged[i])
         if len(actors) >= 2:
             for cid in cast:
                 if cid not in wanted and cid not in away and cid not in hidden and _there(states, ends, i, cid) and nearby(i, cid) and not shut_away(i, cid, False):
-                    wanted[cid] = WITNESS
-        kept = _kept(staged[i])
+                    if of_shot is None or cid in of_shot:
+                        wanted[cid] = WITNESS
+                    elif cid not in kept["in_frame"]:
+                        unlisted.append({"shot": shot_id, "entity": cid})
         events = len(_events(staged[i]))
         left_out += [{"shot": shot_id, "entity": cid} for cid in actors if cid in hidden and cid not in kept["in_frame"]]
         witnesses = 0
@@ -245,7 +255,7 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
     position = {cid: n for n, cid in enumerate(cast)}
     order = {s.get("shot_id"): n for n, s in enumerate(direction)}
     findings.sort(key=lambda f: (order[f["shot"]], _ORDER[f["reason"]], position[f["entity"]]))
-    return {"skipped": None, "findings": findings, **({"unseen": left_out} if left_out else {})}
+    return {"skipped": None, "findings": findings, **({"unseen": left_out} if left_out else {}), **({"unlisted": unlisted} if unlisted else {})}
 
 
 def _message(finding: dict[str, Any]) -> str:
@@ -491,4 +501,4 @@ def record(first: dict[str, Any], final: dict[str, Any], sent: int, accepted: bo
         status = "review"
     return {"version": VERSION, "status": status, "skipped": first.get("skipped"), "sent": sent,
             "foundTotal": len(found), "found": _stored(found), "openTotal": len(still), "open": _stored(still),
-            **({"unseen": _stored(final["unseen"])} if final.get("unseen") else {})}
+            **{k: _stored(final[k]) for k in ("unseen", "unlisted") if final.get(k)}}

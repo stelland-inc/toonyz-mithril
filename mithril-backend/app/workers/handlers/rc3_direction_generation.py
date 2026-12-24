@@ -875,12 +875,14 @@ async def _stage(
     places_planned: dict[str, dict[str, Any]] | None = None,
     direction_names: dict[str, dict[str, list[str]]] | None = None,
     unseen: dict[str, frozenset[str]] | None = None,
+    told_of: dict[str, frozenset[str]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
     ``direction_names`` (``rc4_position_names.asked``): the names Direction's positions use in a scene go with its payload, and which
     of its own zones and openings staging says they are is taken off the reply and kept beside the scene's graph. None or empty:
-    nothing here changes. ``unseen`` (``rc4_position_names.unseen``): whom the presence check then asks for in no repair.
+    nothing here changes. ``unseen`` (``rc4_position_names.unseen``): whom the presence check then asks for in no repair;
+    ``told_of`` (``rc4_position_names.told_of``): the only ones it may ask for as witnesses of a shot.
 
     CD-104: ``watchers`` (found only with the timelines on) go to ``stage_scenes``; None or empty: no new argument.
 
@@ -1051,6 +1053,7 @@ async def _stage(
         # The place plan: each scene at a planned place is told its spots and doors. None: no new argument at all.
         **({"places_planned": places_planned} if places_planned else {}),
         **({"unseen": unseen} if unseen else {}),
+        **({"told_of": told_of} if told_of else {}),
     )
     for scene_id, names in (direction_names or {}).items():
         if (graphs.get(scene_id) or {}).get("graph"):
@@ -1654,10 +1657,11 @@ async def process_rc3_direction(job_id: str) -> dict:
             # SA-P4 P4-D-4b: kept, in the same read order, for the v4 path's derivedInputs.
             abilities = await _ability_inputs(job.project_id)
             relations = await _relation_inputs(job.project_id)
-            position_names = unseen = None
+            position_names = unseen = told_of = None
             if v4 and positions is not None and settings.rc4_position_names_enabled:
                 try:
-                    position_names, unseen = rc4_position_names.asked(positions, direction), rc4_position_names.unseen(positions, direction)
+                    position_names, unseen, told_of = (f(positions, direction) for f in (
+                        rc4_position_names.asked, rc4_position_names.unseen, rc4_position_names.told_of))
                 except Exception:  # noqa: BLE001 - it only helps a comparison; the Direction is paid for
                     logger.warning("[RC4-POSITIONS] staging is not asked for the names", exc_info=True)
             staging_fields = await _stage(
@@ -1694,6 +1698,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 **({"places_planned": places_planned} if places_planned else {}),
                 **({"direction_names": position_names} if position_names else {}),
                 **({"unseen": unseen} if unseen else {}),
+                **({"told_of": told_of} if told_of else {}),
                 # CD-104: who watches a dream, memory or vision from outside it; none found, no new argument.
                 **seeing,
             )

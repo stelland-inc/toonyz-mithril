@@ -373,6 +373,7 @@ async def stage_scenes(
     places_planned: dict[str, dict[str, Any]] | None = None,
     first_picture: bool = False,
     unseen: dict[str, frozenset[str]] | None = None,
+    told_of: dict[str, frozenset[str]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -417,7 +418,8 @@ async def stage_scenes(
     drops it, is not taken (``unanswered``). False: as before.
 
     ``unseen`` (``rc4_position_names_enabled``, off): whom Direction's positions say a shot does not show; the presence check asks for
-    nobody of them (``rc3_presence.check``). None: as before.
+    nobody of them (``rc3_presence.check``). ``told_of`` (the same switch): whom Direction has in a shot; nobody else is asked for as a
+    witness of it. None: as before.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
@@ -526,7 +528,8 @@ async def stage_scenes(
             opening_inherited, opening_mode = opened["state"], f"episode_{opened['release']}"
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
-    started = {**({"first_picture": True} if first_picture else {}), **({"unseen": unseen} if unseen else {})}
+    started = {**({"first_picture": True} if first_picture else {}), **({"unseen": unseen} if unseen else {}),
+               **({"told_of": told_of} if told_of else {})}
     previous: dict[str, Any] | None = opening_state
     main_previous: dict[str, Any] | None = opening_state
     block: tuple[str, dict[str, Any] | None] | None = None  # (timeline, its last end state)

@@ -10,7 +10,8 @@ corridor is not inside the flat). Nor where every name is said to be every zone:
 everywhere. Without a link the names are compared by their words, and where those do not tell either, that is said.
 
 The same switch keeps the app itself from making staging contradict Direction: its presence check, which asks for every acting person
-in every shot, asks for nobody whom Direction's positions say the shot does not show (``unseen``).
+in every shot, asks for nobody whom Direction's positions say the shot does not show (``unseen``), and takes nobody for a witness of a
+shot whom Direction does not have in it (``told_of``).
 
 Pure: no I/O, no settings, no model call.
 """
@@ -55,6 +56,27 @@ def unseen(positions: dict[str, Any] | None, direction: dict[str, Any]) -> dict[
         people = (kept.get(str(shot.get("shot_id"))) or {}).get(rc4_direction_positions.START, {}).get("people") or []
         if who := frozenset(p["who"] for p in people if p.get("seen") == "no"):
             out[str(shot.get("shot_id"))] = who
+    return out
+
+
+def told_of(positions: dict[str, Any] | None, direction: dict[str, Any]) -> dict[str, frozenset[str]]:
+    """``{shot_id: who}``: whom Direction has in the shot at its start or its end, less whom it says is not there at either. Its positions
+    list whoever is there, seen, coming in or heard; whoever its acting tells to do something, or whose picture the shot is given, counts
+    as well, should they have been forgotten there. Nothing for a shot that lists nobody, or in which a name was not one of the story's
+    people: such a list is not whole."""
+    kept = (positions or {}).get("shots") or {}
+    broken = {d.get("shot") for d in (positions or {}).get("dropped") or [] if d.get("why") == rc4_direction_positions.NOBODY}
+    out = {}
+    for shot in direction.get("shots") or []:
+        shot_id = str(shot.get("shot_id"))
+        data = kept.get(shot_id) or {}
+        here = [(p["who"], p.get("here")) for when in (rc4_direction_positions.START, rc4_direction_positions.END) for p in (data.get(when) or {}).get("people") or []]
+        if not here or shot_id in broken:
+            continue
+        meant = {str(a.get("actor_ref")) for a in shot.get("acting") or []} | {
+            str(a)[5:] for a in shot.get("asset_ids") or [] if str(a).startswith("CHAR:")}
+        there = {who for who, is_ in here if is_ is not False}
+        out[shot_id] = frozenset(there | (meant - {who for who, _ in here}))
     return out
 
 
