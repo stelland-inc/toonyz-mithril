@@ -11,6 +11,10 @@ import {
   otherChoices,
   positionRefusalKey,
   positionText,
+  questionGroups,
+  sameValue,
+  sideAnswer,
+  uncheckedText,
   type PositionAnswer,
   type PositionIds,
   type PositionQuestion,
@@ -210,6 +214,11 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
         <h4 className="text-base font-semibold leading-snug text-ink">
           {interpolate(t(QUESTION_KEYS[question.what]), { who: question.label || nameOf(question.who) })}
         </h4>
+        {question.outOfLine && (
+          <p className="text-[13px] leading-relaxed text-ink-muted" data-testid={`position-alone-${question.id}`}>
+            {t(question.outOfLine === "direction" ? "rc4_positions_alone_direction" : "rc4_positions_alone_staging")}
+          </p>
+        )}
         {state.line && <p className="text-[13px] leading-relaxed text-ink-muted">{t(state.line)}</p>}
       </div>
       <div className="grid gap-2.5 sm:grid-cols-2">
@@ -222,6 +231,7 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
           {question.nearby.map((near) => (
             <p key={`${near.at}-${near.shotId}-${near.when}`} className="text-[13px] leading-relaxed text-ink-muted">
               {interpolate(t(near.at === "before" ? "rc4_positions_near_before" : "rc4_positions_near_after"), { moment: momentText(t, near), value: text(near.value) })}
+              {near.said && !sameValue(near.said, near.value) && ` · ${interpolate(t("rc4_positions_near_said"), { value: text(near.said) })}`}
             </p>
           ))}
         </Side>
@@ -265,6 +275,79 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
   );
 }
 
+const SIDES: Array<{ side: PositionTarget; label: TranslationKey; note: TranslationKey }> = [
+  { side: "direction", label: "rc4_positions_group_direction", note: "rc4_positions_group_direction_note" },
+  { side: "staging", label: "rc4_positions_group_staging", note: "rc4_positions_group_staging_note" },
+];
+
+/** Differences that go together: one answer for all of them, or each on its own. Nothing is picked beforehand. */
+function GroupCard({ questions, nameOf, onSendAll, children }: {
+  questions: PositionQuestion[];
+  nameOf: (id: string) => string;
+  onSendAll: (side: PositionTarget) => Promise<TranslationKey | null>;
+  children: ReactNode;
+}) {
+  const { t } = useLanguage();
+  const [side, setSide] = useState<PositionTarget | null>(null);
+  const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState<TranslationKey | null>(null);
+  const first = questions[0];
+  const unanswered = questions.some((q) => q.state !== "waiting" && q.state !== "settled");
+  const sides = SIDES.filter((s) => questions.every((q) => sideAnswer(q, s.side)));
+  return (
+    <li className="space-y-4 rounded-2xl border border-line-strong bg-surface-raised/40 p-4 sm:p-5" data-testid={`position-group-${first.id}`}>
+      <div className="space-y-1.5">
+        <h4 className="text-base font-semibold leading-snug text-ink">{interpolate(t("rc4_positions_group_title"), { count: String(questions.length) })}</h4>
+        <p className="text-[13px] leading-relaxed text-ink-muted">{t("rc4_positions_group_line")}</p>
+      </div>
+      <ul className="space-y-2">
+        {questions.map((q) => (
+          <li key={q.id} className="space-y-0.5 text-sm text-ink">
+            <p className="font-medium">
+              {momentText(t, q)} · {interpolate(t(QUESTION_KEYS[q.what]), { who: q.label || nameOf(q.who) })}
+            </p>
+            <p className="text-[13px] text-ink-muted">
+              {interpolate(t("rc4_positions_group_row"), { direction: positionText(t, q.what, q.direction.value), staging: positionText(t, q.what, q.staging.value) })}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {unanswered && sides.length > 0 && (
+        <div className="space-y-3">
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-[13px] font-medium text-ink-muted">{t("rc4_positions_choose")}</legend>
+            {sides.map((s) => (
+              <Choice key={s.side} name={`position-group-${first.id}`} value={s.side} chosen={side === s.side} onPick={() => setSide(s.side)} title={t(s.label)} note={t(s.note)} testId={`position-group-${first.id}-${s.side}`} />
+            ))}
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!side || sending}
+              data-testid={`position-group-send-${first.id}`}
+              onClick={async () => {
+                if (!side) return;
+                setSending(true);
+                setRefused(null);
+                setRefused(await onSendAll(side));
+                setSending(false);
+              }}
+            >
+              {t(sending ? "rc3_state_review_sending" : "rc4_positions_send")}
+            </Button>
+            {refused && <span role="alert" className="text-[13px] text-status-failed">{t(refused)}</span>}
+          </div>
+        </div>
+      )}
+      <details>
+        <summary className="cursor-pointer text-sm font-medium text-ink-muted">{t("rc4_positions_group_each")}</summary>
+        <ul className="mt-3 space-y-4">{children}</ul>
+      </details>
+    </li>
+  );
+}
+
 /**
  * Stage 4A: where the direction and the scene blocking place people and doors differently, one card per thing. A card shows what
  * each side says and the script's own lines; the producer says what is right. An answer is kept and corrects nothing yet.
@@ -297,19 +380,58 @@ export function PositionReviewPanel({ ids, read, nameOf, onOpenShot }: {
       return null;
     }
   };
+  /**
+   * One answer for a group: each question gets its own, one after the other, and only as it was on the screen when the button was
+   * pressed. Where anything of it is no longer so, the rest is not answered and the new content is shown.
+   */
+  const sendAll = (questions: PositionQuestion[]) => async (side: PositionTarget): Promise<TranslationKey | null> => {
+    setChanged(false);
+    let current = review;
+    try {
+      for (const shown of questions) {
+        const answer = shown.state !== "waiting" && shown.state !== "settled" ? sideAnswer(shown, side) : null;
+        if (!answer) continue;
+        const now = current.questions.find((q) => q.id === shown.id);
+        if (current.directionDigest !== review.directionDigest || now?.basis !== shown.basis || now.decision?.decisionId !== shown.decision?.decisionId) {
+          setChanged(true);
+          return null;
+        }
+        current = await answerPosition(ids, review.directionDigest ?? "", shown, answer);
+      }
+      return null;
+    } catch (error) {
+      if (!isPositionChanged(error)) return positionRefusalKey(error);
+      setChanged(true);
+      reload();
+      return null;
+    } finally {
+      if (current !== review) setReview(current); // what was kept is kept, also when a later one was refused
+    }
+  };
   const elsewhere = review.notCompared.filter((id) => !review.unsure.includes(id));
   const holding = review.questions.filter((q) => q.holds);
   const settled = review.questions.filter((q) => !q.holds);
   const card = (question: PositionQuestion) => (
     <QuestionCard key={question.id} question={question} nameOf={nameOf} onSend={send(question)} onOpenShot={onOpenShot} />
   );
+  const cards = (questions: PositionQuestion[]) =>
+    questionGroups(questions).map((group) =>
+      group.length === 1 ? (
+        card(group[0])
+      ) : (
+        <GroupCard key={group.map((q) => `${q.id}:${q.basis}`).join()} questions={group} nameOf={nameOf} onSendAll={sendAll(group)}>
+          {group.map(card)}
+        </GroupCard>
+      )
+    );
+  const unchecked = review.unchecked ?? [];
   return (
     <section className="space-y-5" data-testid="positions-panel">
       {failure}
       <div className="space-y-1">
         <h3 className="text-base font-semibold text-ink" data-testid="positions-count">
           {holding.length > 0
-            ? interpolate(t("rc4_positions_title"), { count: String(holding.length) })
+            ? interpolate(t("rc4_positions_title"), { count: String(review.holding) })
             : review.unsure.length > 0
               ? interpolate(t("rc4_positions_review_unsure"), { count: String(review.unsure.length) })
               : t("rc4_positions_none")}
@@ -326,12 +448,30 @@ export function PositionReviewPanel({ ids, read, nameOf, onOpenShot }: {
           {interpolate(t("rc4_positions_unsure"), { shots: review.unsure.map((id) => shotLabel(t, id)).join(", ") })}
         </p>
       )}
-      {holding.length > 0 && <ul className="space-y-4">{holding.map(card)}</ul>}
+      {holding.length > 0 && <ul className="space-y-4">{cards(holding)}</ul>}
       {settled.length > 0 && (
         <div className="space-y-2.5">
           <h4 className="text-sm font-medium text-ink-muted">{t("rc4_positions_settled_title")}</h4>
           <ul className="space-y-4">{settled.map(card)}</ul>
         </div>
+      )}
+      {unchecked.length > 0 && (
+        <details className="rounded-xl border border-line px-4 py-3" data-testid="positions-unchecked">
+          <summary className="cursor-pointer text-sm font-medium text-ink-muted">
+            {interpolate(t("rc4_positions_unchecked_title"), { count: String(unchecked.length) })}
+          </summary>
+          <p className="mt-2 text-[13px] text-ink-muted">{t("rc4_positions_unchecked_line")}</p>
+          <ul className="mt-2 space-y-1.5 text-sm text-ink">
+            {unchecked.map((item, index) => (
+              <li key={index} className="flex flex-wrap items-baseline gap-2">
+                {item.shots.map((id) => (
+                  <Badge key={id} tone="outline">{shotLabel(t, id)}</Badge>
+                ))}
+                <span>{uncheckedText(t, item, nameOf)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {review.notes.length > 0 && (
         <details className="rounded-xl border border-line px-4 py-3" data-testid="positions-notes">

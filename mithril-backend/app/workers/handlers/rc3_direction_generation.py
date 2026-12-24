@@ -48,6 +48,7 @@ from app.core import (
     rc3_step3_planning,
     rc3_watchers,
     rc4_direction_positions,
+    rc4_position_names,
     rc4_shot_agreement,
     rc4_staging_versions,
     story_abilities,
@@ -67,6 +68,7 @@ from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_beat_plan as beat_plan_prompts
 from app.prompts import rc4_direction_facts as facts_prompts
 from app.prompts import rc4_direction_positions as positions_prompts
+from app.prompts import rc4_position_names as position_names_prompts
 from app.prompts import rc4_start_state as start_prompts
 from app.prompts.rc3_direction_editor import extend_editor_schema
 from app.prompts.rc3_direction_reading import (
@@ -871,8 +873,14 @@ async def _stage(
     refine: bool = False,
     watchers: "rc3_watchers.Watchers | None" = None,
     places_planned: dict[str, dict[str, Any]] | None = None,
+    direction_names: dict[str, dict[str, list[str]]] | None = None,
+    unseen: dict[str, frozenset[str]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
+
+    ``direction_names`` (``rc4_position_names.asked``): the names Direction's positions use in a scene go with its payload, and which
+    of its own zones and openings staging says they are is taken off the reply and kept beside the scene's graph. None or empty:
+    nothing here changes. ``unseen`` (``rc4_position_names.unseen``): whom the presence check then asks for in no repair.
 
     CD-104: ``watchers`` (found only with the timelines on) go to ``stage_scenes``; None or empty: no new argument.
 
@@ -936,6 +944,7 @@ async def _stage(
     # PV12-F2b: the schema and validator of a payload that carries inherited_conditions (v4 with refine only).
     refined_schema = planning_prompts.with_condition_refinements(schema) if v4 and refine else None
     refined_validator = planning_prompts.schema_validator(refined_schema) if refined_schema is not None else None
+    said_names: dict[tuple[str, int], list[Any]] = {}  # what each reply of a scene says Direction's names are
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
     paragraphs = await _source_paragraphs(run)
@@ -951,6 +960,18 @@ async def _stage(
             chosen = place_plan_blocks.staging(chosen)  # the place plan's block, last, only for a payload that carries it
         if first_picture:
             chosen = first_picture_blocks.staging(chosen)
+        asked_schema, asked_validator = (refined_schema, refined_validator) if refined else (schema, validator)
+        if names := (direction_names or {}).get(scene_id):
+            chosen = position_names_prompts.staging(chosen)
+            asked_schema = position_names_prompts.with_names(asked_schema)
+            ordinary = asked_validator  # a fault in the names costs the names only, never the staging that is paid for
+
+            def asked_validator(reply: Any, _check: Any = ordinary) -> list[str]:
+                return _check(rc4_position_names.taken_off(reply)[0])
+            payload = {**payload, rc4_position_names.FIELD: names}
+            if payload.get("previous_reply"):  # shown as the schema asks for it, which has the list
+                before = payload["previous_reply"]
+                payload["previous_reply"] = {**before, "scene": {**before["scene"], rc4_position_names.ANSWER: said_names.get((scene_id, attempt - 1)) or []}}
         reply = await call_stage(
             shared,
             provider=get_llm_provider(provider_id),
@@ -962,9 +983,12 @@ async def _stage(
             schema_name="staging",
             file_name=f"03s_staging_{scene_id}_a{attempt}.json",
             payload=payload,
-            schema=refined_schema if refined else schema,
-            validator=refined_validator if refined else validator,
+            schema=asked_schema,
+            validator=asked_validator,
         )
+        if names:
+            reply, said = rc4_position_names.taken_off(reply)
+            said_names[scene_id, attempt] = said or []
         reply = rc3_first_picture.settled(reply) if first_picture else reply
         return rc3_staging.speaking_two_shots(reply) if settings.rc3_step45_consistency_enabled else reply
 
@@ -1026,7 +1050,14 @@ async def _stage(
         **({"first_picture": True} if first_picture else {}),
         # The place plan: each scene at a planned place is told its spots and doors. None: no new argument at all.
         **({"places_planned": places_planned} if places_planned else {}),
+        **({"unseen": unseen} if unseen else {}),
     )
+    for scene_id, names in (direction_names or {}).items():
+        if (graphs.get(scene_id) or {}).get("graph"):
+            repairs = (graphs[scene_id].get("stateValidation") or {}).get("repairs") or {}
+            kept = 2 if (repairs.get("model") or {}).get("accepted") else 1  # of the reply whose graph this is
+            graphs[scene_id][rc4_position_names.KEY] = rc4_position_names.links(
+                said_names.get((scene_id, kept)), names, graphs[scene_id]["graph"])
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
     # (StampedGraphError) is left out, never stored empty, and logged at ERROR with the reader's detail; the job
@@ -1575,6 +1606,13 @@ async def process_rc3_direction(job_id: str) -> dict:
         staging_fields: dict[str, Any] = {}
         scene_docs: dict[str, dict[str, Any]] = {}  # RC4 E1c: per-scene snapshots, stored after the direction
         unavailable: list[str] = []  # RC4 SA-P4 P4-C-6: derived fields whose verified scene state could not be read
+        positions: dict[str, Any] | None = None
+        if positions_on:
+            try:
+                positions = rc4_direction_positions.record(
+                    direction, split.positions, run["script"], places_planned, run.get("storyPack"))
+            except Exception:  # noqa: BLE001 - it says again what the words say; it never costs the paid direction
+                logger.warning(f"[RC3-DIRECTION] {job_id}: the positions could not be read; stored without them", exc_info=True)
         if settings.rc3_scene_graph_enabled:
             await progress.mark(job, "staging", update_direction)
             world = await _world_state(job.project_id)
@@ -1616,6 +1654,12 @@ async def process_rc3_direction(job_id: str) -> dict:
             # SA-P4 P4-D-4b: kept, in the same read order, for the v4 path's derivedInputs.
             abilities = await _ability_inputs(job.project_id)
             relations = await _relation_inputs(job.project_id)
+            position_names = unseen = None
+            if v4 and positions is not None and settings.rc4_position_names_enabled:
+                try:
+                    position_names, unseen = rc4_position_names.asked(positions, direction), rc4_position_names.unseen(positions, direction)
+                except Exception:  # noqa: BLE001 - it only helps a comparison; the Direction is paid for
+                    logger.warning("[RC4-POSITIONS] staging is not asked for the names", exc_info=True)
             staging_fields = await _stage(
                 recorder,
                 run=run,
@@ -1648,6 +1692,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # sent by the planning, no new argument.
                 **({"refine": True} if v4 and step3_refine else {}),
                 **({"places_planned": places_planned} if places_planned else {}),
+                **({"direction_names": position_names} if position_names else {}),
+                **({"unseen": unseen} if unseen else {}),
                 # CD-104: who watches a dream, memory or vision from outside it; none found, no new argument.
                 **seeing,
             )
@@ -1710,12 +1756,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 if fingerprint is not None:
                     staging_fields["derivedInputs"] = fingerprint
         status = reply["status"]
-        if positions_on:
-            try:
-                staging_fields[rc4_direction_positions.KEY] = rc4_direction_positions.record(
-                    direction, split.positions, run["script"], places_planned, run.get("storyPack"))
-            except Exception:  # noqa: BLE001 - it says again what the words say; it never costs the paid direction
-                logger.warning(f"[RC3-DIRECTION] {job_id}: the positions could not be read; stored without them", exc_info=True)
+        if positions is not None:
+            staging_fields[rc4_direction_positions.KEY] = positions
         if unavailable:
             # RC4 SA-P4 P4-C-6 (QPC6-1, QPC6-2): the direction and its paid staging are kept, but go to review with
             # one blocking check error per field left out. Review is never approved or edited, and the review

@@ -313,6 +313,10 @@ SWITCHES: tuple[S, ...] = (
     # Spatial ownership, stage 4A (2026-12-24): no request to a model changes. Off and on: tests/test_rc4_position_review.py.
     S("rc4_position_review_enabled", "E", "where Direction's positions and the staging differ, Step 4 asks a person, and a question "
       "nobody settled holds the approval"),
+    # Consistency audit (2026-12-24): off and on, tests/test_rc4_position_names.py. Never turned on anywhere before the owner's paid
+    # check.
+    S("rc4_position_names_enabled", "E", "v4 staging also says which of its zones and openings the room and door names in Direction's "
+      "positions are, which only the comparison of the two reads, and a repair asks for nobody whom those positions say a shot does not show"),
     # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
     # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
     # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
@@ -776,6 +780,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Spatial ownership, stage 3: read by the 03 handler, which the matrix does not drive. Its off and on requests are
     # tests/test_rc4_direction_positions.py.
     "rc4_direction_positions_enabled",
+    # Read by the same handler, on the v4 path with those positions. Its off and on requests are tests/test_rc4_position_names.py.
+    "rc4_position_names_enabled",
     # E-04: read by the 03 handler (03 and its staging pass) and the 05 handler, which the matrix does not drive, and only
     # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
     # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.

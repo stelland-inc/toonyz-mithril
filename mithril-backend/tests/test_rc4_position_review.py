@@ -102,7 +102,7 @@ def test_each_kind_is_told_in_the_same_words_on_both_sides(told, what, value, st
 
 
 def test_a_place_is_a_spot_or_a_doorway():
-    q = only(made(said([person(MINA, doorway="front_door")])))
+    q = only(made(said([person(MINA, doorway="front_door")]), timed=True))
     assert q["direction"]["value"] == {"zone": None, "doorway": "front_door", "label": "Front door"}
     assert q["staging"]["value"] == {"zone": ENTRY, "doorway": None, "label": "Inside the flat, by the shoe rack"}
     assert [(c["zone"], c["doorway"]) for c in q["choices"]][-1] == (None, "front_door") and {ENTRY, HALL} <= {c["zone"] for c in q["choices"]}
@@ -223,7 +223,7 @@ def test_an_answer_that_cannot_be_meant_is_refused(choice, more, code):
 
 
 def test_a_place_is_taken_only_as_the_question_writes_it():
-    doc = made(said([person(MINA, doorway="front_door")]))
+    doc = made(said([person(MINA, doorway="front_door")]), timed=True)
     q = only(doc)
     for value in ("front_door", {"zone": "nowhere", "doorway": None, "label": "x"}, {}, {"zone": ENTRY}):
         with pytest.raises(pr.PositionDecisionError):

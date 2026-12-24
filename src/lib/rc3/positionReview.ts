@@ -44,7 +44,11 @@ export interface PositionQuestion {
   moments: Array<{ shotId: string; when: "start" | "end" }>;
   direction: { value: PositionValue | null; words: string[] };
   staging: { value: PositionValue | null };
-  nearby: Array<{ at: "before" | "after"; shotId: string; when: "start" | "end"; value: PositionValue | null }>;
+  nearby: Array<{ at: "before" | "after"; shotId: string; when: "start" | "end"; value: PositionValue | null; said?: PositionValue | null }>;
+  /** The side that stands alone against what both have just before and after: a sign where to look, never who is right. */
+  outOfLine?: PositionTarget | null;
+  /** The first question of those that may have the same cause; its own ID when it is asked alone. */
+  group?: string;
   script: Array<{ beatId: string; text: string; names: boolean }>;
   options: PositionOption[];
   choices: PositionValue[];
@@ -52,15 +56,64 @@ export interface PositionQuestion {
   holds: boolean;
   decision: PositionDecision | null;
 }
+/** What both sides speak of and nobody could decide. It holds nothing. */
+export interface PositionUnchecked {
+  what: PositionKind;
+  why: "near" | "name" | "passing" | "outside" | "when_seen" | "no_field" | "moving" | "own_words" | "told_twice" | "which_door" | "half_told" | "set_aside";
+  name: string;
+  who: string[];
+  label: string;
+  said: string | null;
+  staging: string | null;
+  shots: string[];
+}
 export interface PositionReview {
   directionDigest: string | null;
   questions: PositionQuestion[];
+  unchecked?: PositionUnchecked[];
   notes: Array<{ shotId: string; who: string | null; text: string }>;
   compared: string[];
   notCompared: string[];
   /** Those of them where a difference may be hidden: told and staged, but no longer comparable. They hold the approval too. */
   unsure: string[];
+  /** How many causes: questions that go together count once. */
   holding: number;
+}
+
+/** The questions in their order, those of one group together. */
+export function questionGroups(questions: PositionQuestion[]): PositionQuestion[][] {
+  const groups = new Map<string, PositionQuestion[]>();
+  for (const q of questions) groups.set(q.group ?? q.id, [...(groups.get(q.group ?? q.id) ?? []), q]);
+  return [...groups.values()];
+}
+
+/** The answer that one side is right, for one question; null where that side has no value of its own. */
+export function sideAnswer(question: PositionQuestion, side: PositionTarget): PositionAnswer | null {
+  const option = question.options.find((o) => o.from.includes(side));
+  const target = side === "direction" ? "staging" : "direction";
+  return option && option.targets.includes(target) ? { choice: "value", value: option.value, target } : null;
+}
+
+const UNCHECKED_KEYS: Record<Exclude<PositionUnchecked["why"], "near" | "name" | "own_words" | "told_twice">, TranslationKey> = {
+  passing: "rc4_positions_unchecked_passing",
+  outside: "rc4_positions_unchecked_outside",
+  when_seen: "rc4_positions_unchecked_when_seen",
+  no_field: "rc4_positions_unchecked_threshold",
+  moving: "rc4_positions_unchecked_doorway_moving",
+  which_door: "rc4_positions_unchecked_which_door",
+  half_told: "rc4_positions_unchecked_half_told",
+  set_aside: "rc4_positions_unchecked_set_aside",
+};
+
+/** One line of the "not checked" list, in the page's words. */
+export function uncheckedText(t: Translate, item: PositionUnchecked, nameOf: (id: string) => string): string {
+  if (item.why === "name") return interpolate(t(item.what === "door" ? "rc4_positions_unchecked_door" : "rc4_positions_unchecked_place"), { name: item.name });
+  const who = item.what === "door" ? item.label : item.who.map(nameOf).join(", ");
+  if (item.why === "near") return interpolate(t("rc4_positions_unchecked_near"), { who, said: positionText(t, item.what, item.said), staging: positionText(t, item.what, item.staging) });
+  if (item.why === "moving" && item.what === "door") return interpolate(t("rc4_positions_unchecked_moving"), { who, staging: positionText(t, "door", item.staging) });
+  if (item.why === "own_words") return interpolate(t("rc4_positions_unchecked_words"), { who, said: item.said ?? "", staging: positionText(t, item.what, item.staging) });
+  if (item.why === "told_twice") return interpolate(t("rc4_positions_unchecked_twice"), { who });
+  return interpolate(t(UNCHECKED_KEYS[item.why]), { who });
 }
 
 export const QUESTION_KEYS: Record<PositionKind, TranslationKey> = {

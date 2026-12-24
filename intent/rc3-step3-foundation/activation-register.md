@@ -2859,3 +2859,28 @@ Before it is turned on: (1) `rc4_direction_positions_enabled` has to be on, or t
 that asks for a correction cannot be carried out, and the approval stays held. (3) Places and doors have the names the staging or the place plan
 gave them, often English in a Korean page. (4) An approval does not say which decisions its approver had seen: somebody else's answer
 between opening the page and approving counts (Low, deferred: it is recorded who decided what).
+
+## Spatial ownership, stage 4A: fixes of the consistency audit (`rc4_position_names_enabled`)
+
+Built 2026-12-24, after an audit found that about half of the position questions were false and that whole kinds of contradiction were never
+found. Part of it changes the comparison behind `rc4_position_review_enabled` and needs no switch of its own: nothing else reads it. The rest
+changes a request and is behind the new `rc4_position_names_enabled`, **off in every environment and in no quality profile**.
+
+What the comparison does now: an action staging has under way in the first picture makes the state before and after it both true, of that
+person or door only; "fallen" agrees with sitting, kneeling and lying, never with standing; somebody "passing" is only who goes through a door
+or is outside where the scene is played; what cannot be decided is listed on the page and holds nothing; differences of one cause are asked
+together, and each keeps its own answer.
+
+What the switch adds, for scenes without a place plan: staging is sent the short names Direction's positions use for rooms and doors, never who
+is where, and says in the same reply which of its zones and openings each is. No extra call. A link is dropped where both names say otherwise, and
+a fault in it never costs the staging. The staging repair then also asks for nobody in a shot whom Direction's positions say it does not show.
+
+| Status | Consistency fixes |
+|---|---|
+| Free validation | 146 stored shots: 31 questions became 22; all 14 real ones stayed, 9 of 15 false ones went; of 2,388 planted errors none that was caught before is missed. Ten new scenes (5 Korean, 5 English, 50 shots): see the report. **Staging was played by Claude there, not by Gemini** |
+| Independently reviewed | 2026-12-24: first NOT READY (two High: one answer for a group could approve content that was not on the screen; a wrong room link hid a real contradiction). Both fixed; second round READY WITH CONDITIONS, no High. Its condition (a second group arrived already answered) and its two Mediums (somebody told in the room staging has them leave; data set aside without a word) are fixed and tested, and were not reviewed again. Deferred, Low: a room name linked to every zone of a scene is taken when it is the only such name (it is right for a scene in one room); `open` that arrives, with `enter` only in the next shot, is asked rather than listed |
+| Regression | Targeted only, 2026-12-24, uncommitted on `48202cf4f`: the position, presence, first-picture and closure files, the switch matrix 194 of 194, the page parts concerned 7,213. Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
+| Paid validation | None. The reply schema has never been sent to Gemini |
+
+Before it is turned on: (1) `rc4_direction_positions_enabled` and `rc4_position_review_enabled`. (2) **A small paid check with the owner's own
+yes**: whether Gemini takes the schema, and whether its links are right. (3) Stage 4B, as above.

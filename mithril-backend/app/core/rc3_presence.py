@@ -144,7 +144,8 @@ def _there(states: list[Any], ends: list[Any], index: int, cid: str) -> bool:
 
 
 def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None,
-          frames: Any = None, watchers: Any = None, first_picture: bool = False) -> dict[str, Any]:
+          frames: Any = None, watchers: Any = None, first_picture: bool = False,
+          unseen: dict[str, frozenset[str]] | None = None) -> dict[str, Any]:
     """``{skipped, findings}`` for one staged scene. ``scene`` is the script scene, ``shots`` the direction's shots of
     the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``ends``).
     Each finding is ``{shot, entity, reason, missing, actors, eventCount, beats}``: ``reason`` is acts or witness,
@@ -167,7 +168,11 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
     ``first_picture`` (``rc3_staging_first_picture_enabled``): a reply can say an act was over when the shot's picture is taken.
     Whom the walk has out of the whole shot because they had left by then, or are still outside the door they open, is no actor of it
     (``rc3_first_picture.gone``): asking for them would put somebody the story has away into the picture. Nor is anybody, actor or
-    witness, who is behind a shut door from all the shot frames (``rc3_first_picture.shut_away``). False: as before."""
+    witness, who is behind a shut door from all the shot frames (``rc3_first_picture.shut_away``). False: as before.
+
+    ``unseen`` (``rc4_position_names_enabled``): ``{shot_id: who}`` whom Direction's own positions say the shot does not show. The beat's
+    actor or not, asking for them would make the staging contradict the Direction it stages. They still act there, so others can
+    witness it. Whom of the beats' actors the reply does leave out for that reason is told as ``unseen``. None: as before."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
@@ -199,6 +204,7 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         return first_picture and rc3_first_picture.shut_away(_scene(reply), staged, states, ends, i, cid, acts_here)
 
     findings: list[dict[str, Any]] = []
+    left_out: list[dict[str, Any]] = []
     for shot in direction:
         shot_id = shot.get("shot_id")
         if shot_id not in index or not _ok_shot(shot_id):
@@ -206,6 +212,7 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         i = index[shot_id]
         # CD-104: the watchers this shot does not place are not in it: neither required nor counted as acting there.
         away = watchers.away(scene.get("scene_id"), beats, shot) if watchers else frozenset()
+        hidden = (unseen or {}).get(str(shot_id), frozenset())
         actors: dict[str, set[str]] = {}
         for beat_id in shot.get("primary_beat_ids") or []:
             beat = beats.get(beat_id) or {}
@@ -216,13 +223,14 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         if first_picture:
             actors = {cid: kinds for cid, kinds in actors.items()
                       if not rc3_first_picture.gone(states, ends, i, staged, cid) and not shut_away(i, cid, True)}
-        wanted: dict[str, str] = {cid: ACTS for cid in actors}
+        wanted: dict[str, str] = {cid: ACTS for cid in actors if cid not in hidden}
         if len(actors) >= 2:
             for cid in cast:
-                if cid not in wanted and cid not in away and _there(states, ends, i, cid) and nearby(i, cid) and not shut_away(i, cid, False):
+                if cid not in wanted and cid not in away and cid not in hidden and _there(states, ends, i, cid) and nearby(i, cid) and not shut_away(i, cid, False):
                     wanted[cid] = WITNESS
         kept = _kept(staged[i])
         events = len(_events(staged[i]))
+        left_out += [{"shot": shot_id, "entity": cid} for cid in actors if cid in hidden and cid not in kept["in_frame"]]
         witnesses = 0
         for cid, reason in wanted.items():
             missing = [part for part in parts if cid not in kept[part]]
@@ -237,7 +245,7 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
     position = {cid: n for n, cid in enumerate(cast)}
     order = {s.get("shot_id"): n for n, s in enumerate(direction)}
     findings.sort(key=lambda f: (order[f["shot"]], _ORDER[f["reason"]], position[f["entity"]]))
-    return {"skipped": None, "findings": findings}
+    return {"skipped": None, "findings": findings, **({"unseen": left_out} if left_out else {})}
 
 
 def _message(finding: dict[str, Any]) -> str:
@@ -482,4 +490,5 @@ def record(first: dict[str, Any], final: dict[str, Any], sent: int, accepted: bo
     else:
         status = "review"
     return {"version": VERSION, "status": status, "skipped": first.get("skipped"), "sent": sent,
-            "foundTotal": len(found), "found": _stored(found), "openTotal": len(still), "open": _stored(still)}
+            "foundTotal": len(found), "found": _stored(found), "openTotal": len(still), "open": _stored(still),
+            **({"unseen": _stored(final["unseen"])} if final.get("unseen") else {})}

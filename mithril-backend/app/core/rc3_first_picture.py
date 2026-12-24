@@ -774,3 +774,9 @@ def unanswered(first: dict[str, Any], result: dict[str, Any], shot_ids: list[Any
         else:
             why.append(f"{f.get('shot')}: the note {had.get('staged')!r} speaks against {who or 'the place'} {attribute}, and the repair does not change it")
     return why, told_
+
+
+def was_asked(scene: dict[str, Any]) -> bool:
+    """Whether this staging was asked when each action happens and who is in a doorway: it then always has ``burning``. Without it
+    an action has no time of its own, and that nobody is in a doorway says nothing."""
+    return isinstance((scene.get("entry") or {}).get(BURNING), list)

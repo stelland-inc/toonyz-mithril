@@ -131,6 +131,107 @@ describe('PositionReviewPanel', () => {
     expect(sent(1).words).toBeUndefined();
   });
 
+  const jun = (over: Partial<PositionQuestion> = {}) => question({ id: 'q2', basis: 'b2', who: 'C_JUN', group: 'q1', ...over });
+  const waiting = (q: PositionQuestion): PositionQuestion => ({ ...q, state: 'waiting', holds: false, decision: { decisionId: `d-${q.id}`, choice: 'value', value: DOORWAY, words: '', target: 'staging' } });
+
+  it('asks differences of one cause together, and gives each its own answer', async () => {
+    const [a, b] = [question({ group: 'q1' }), jun()];
+    replies({ body: review([a, b], { holding: 1 }) }, { body: review([waiting(a), b]) }, { body: review([waiting(a), waiting(b)], { holding: 0 }) });
+    show();
+    expect((await screen.findByTestId('position-group-q1')).textContent).toContain(interpolate(t('rc4_positions_group_title'), { count: '2' }));
+    expect(screen.getByTestId('positions-count').textContent).toBe(interpolate(t('rc4_positions_title'), { count: '1' }));
+    expect(screen.getByTestId('position-group-q1').querySelectorAll('input:checked')).toHaveLength(0);
+    const send = screen.getByTestId('position-group-send-q1') as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('position-group-q1-direction'));
+    fireEvent.click(send);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(sent(1)).toEqual({ ...IDS, directionDigest: 'dg', questionId: 'q1', basis: 'b1', supersedes: null, choice: 'value', value: DOORWAY, target: 'staging' });
+    expect(sent(2)).toMatchObject({ directionDigest: 'dg', questionId: 'q2', basis: 'b2', value: DOORWAY, target: 'staging' });
+    await waitFor(() => expect(screen.queryByTestId('position-group-send-q1')).toBeNull());
+  });
+
+  it.each([
+    ['its content', { basis: 'b2-new' }, {}],
+    ['an answer somebody else gave', { decision: { decisionId: 'x9', choice: 'later', value: null, words: '', target: null } }, {}],
+    ['the direction', {}, { directionDigest: 'dg2' }],
+  ])('never answers what was not on the screen: %s changed after the first answer', async (_what, member, whole) => {
+    const [a, b] = [question({ group: 'q1' }), jun()];
+    replies({ body: review([a, b], { holding: 1 }) }, { body: { ...review([waiting(a), { ...b, ...member } as typeof b], { holding: 1 }), ...whole } });
+    show();
+    fireEvent.click(await screen.findByTestId('position-group-q1-direction'));
+    fireEvent.click(screen.getByTestId('position-group-send-q1'));
+    expect((await screen.findByRole('alert')).textContent).toBe(t('rc4_positions_refused_changed'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('position-q1').dataset.state).toBe('waiting');
+  });
+
+  it('never picks an answer for a second person whose difference is the same', async () => {
+    const same = { basis: 'b-same' };
+    const [a, b, c, d] = [question({ group: 'q1', ...same }), jun(same), jun({ id: 'q3', group: 'q3', ...same }), jun({ id: 'q4', group: 'q3', ...same })];
+    replies({ body: review([a, b, c, d], { holding: 2 }) }, { body: review([waiting(a), b, c, d], { holding: 2 }) }, { body: review([waiting(a), waiting(b), c, d], { holding: 1 }) });
+    show();
+    fireEvent.click(await screen.findByTestId('position-group-q1-direction'));
+    fireEvent.click(screen.getByTestId('position-group-send-q1'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByTestId('position-group-send-q1')).toBeNull());
+    expect(screen.getByTestId('position-group-q3').querySelectorAll('input:checked')).toHaveLength(0);
+    expect((screen.getByTestId('position-group-send-q3') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps the answers of a group that were taken when a later one is refused, and skips those given before', async () => {
+    const [a, b, c] = [waiting(question({ group: 'q1' })), jun(), jun({ id: 'q3', basis: 'b3' })];
+    const open = { ...a, holds: true };
+    replies({ body: review([open, b, c], { holding: 1 }) }, { body: review([open, waiting(b), c], { holding: 1 }) }, { status: 403, body: {} });
+    show();
+    fireEvent.click(await screen.findByTestId('position-group-q1-staging'));
+    fireEvent.click(screen.getByTestId('position-group-send-q1'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect([sent(1).questionId, sent(2).questionId]).toEqual(['q2', 'q3']);
+    expect(sent(1)).toMatchObject({ value: INSIDE, target: 'direction' });
+    expect((await screen.findByTestId('position-q2')).dataset.state).toBe('waiting');
+  });
+
+  it('offers no answer for a whole group where one side has no value to take', async () => {
+    replies({ body: review([question({ group: 'q1' }), jun({ options: [{ id: 'o1', value: DOORWAY, from: ['direction'], targets: ['staging', 'direction'] }] })]) });
+    show();
+    await screen.findByTestId('position-group-q1');
+    expect(screen.queryByTestId('position-group-q1-staging')).toBeNull();
+    expect(screen.getByTestId('position-group-q1-direction')).toBeTruthy();
+  });
+
+  it('says which side stands alone, and what the direction says beside it', async () => {
+    replies({ body: review([question({ outOfLine: 'direction', nearby: [{ at: 'after', shotId: 'S03_SH01', when: 'end', value: INSIDE, said: HALL }] })]) });
+    show();
+    expect((await screen.findByTestId('position-alone-q1')).textContent).toBe(t('rc4_positions_alone_direction'));
+    expect(screen.getByTestId('position-q1').textContent).toContain(interpolate(t('rc4_positions_near_said'), { value: 'Corridor' }));
+  });
+
+  it('lists what could not be checked in plain words, also when nothing is asked', async () => {
+    const item = { who: ['C_MINA'], label: '', said: null, staging: null, shots: ['S03_SH01', 'S03_SH02'] };
+    replies({ body: review([], { unchecked: [
+      { ...item, what: 'place', why: 'name', name: '다락' }, { ...item, what: 'door', why: 'name', name: '뒷문' },
+      { ...item, what: 'present', why: 'passing', name: '' }, { ...item, what: 'place', why: 'no_field', name: '' },
+      { ...item, what: 'door', why: 'moving', name: '', label: '현관문', staging: 'closed' },
+      { ...item, what: 'posture', why: 'own_words', name: '', said: '쪼그려 앉음', staging: 'standing' }, { ...item, what: 'door', why: 'told_twice', name: '', label: '현관문' },
+      { ...item, what: 'screen_side', why: 'near', name: '', said: 'left', staging: 'center' }, { ...item, what: 'in_picture', why: 'when_seen', name: '', said: 'later', staging: 'yes' },
+      { ...item, what: 'present', why: 'outside', name: '' }, { ...item, what: 'place', why: 'moving', name: '' },
+      { ...item, what: 'place', why: 'which_door', name: '' }, { ...item, what: 'present', why: 'half_told', name: '' }, { ...item, what: 'present', why: 'set_aside', name: '' }] }) });
+    show();
+    const list = await screen.findByTestId('positions-unchecked');
+    const rows = [...list.querySelectorAll('li')].map((li) => li.textContent);
+    expect(rows).toHaveLength(14);
+    expect(rows[5]).toContain('쪼그려 앉음');
+    expect(rows[5]).toContain(t('rc4_positions_posture_standing'));
+    expect(rows[0]).toContain('다락');
+    expect(rows[1]).toContain('뒷문');
+    expect(rows[2]).toContain('미나');
+    expect(rows[4]).toContain('현관문');
+    expect(rows[7]).toContain(t('rc4_positions_side_center'));
+    expect(new Set(rows).size).toBe(14);
+    expect(list.textContent).not.toMatch(/C_MINA|S03_SH0|no_field|closed|own_words|standing|told_twice|center|when_seen/);
+  });
+
   it('never lets an older read replace a newer answer', async () => {
     replies({ body: review([question()]) });
     const page = show();

@@ -7,6 +7,13 @@ positions as data (stage 3): read out of sentences, 5 of 8 differences on a new 
 Direction says and its sentence, what the staging has, how the scene is just before and after, and the script's own lines.
 Nothing is suggested: neither side is the right one by itself.
 
+**One cause, one question** (``_grouped``). Differences that come from one thing are asked together: how one picture is framed, the same
+two sides swapped again in a later shot, a door and who stands in it. Each keeps its own values and its own decision, and each still
+holds the approval; ``group`` names the first of them. Nothing is left out. A question also carries what Direction says just before
+and after (``said`` in ``nearby``), and ``outOfLine``, the side that differs there from both: a sign where to look, never who is right.
+
+**What was not compared** (``unchecked``): both sides say something and it could not be decided, with why. Shown, and holds nothing.
+
 **The options** are the values somebody already told: Direction, the staging, the staging just before or after. Every option
 says where it comes from. Anything else is chosen from what the staging can record (``choices``), or told in the person's own
 words, which are kept as written and read by nobody here.
@@ -30,6 +37,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Iterator
 from typing import Any
 
 from app.core import (
@@ -39,6 +47,7 @@ from app.core import (
     rc3_step4_words,
     rc4_direction_positions,
     rc4_doorway_path,
+    rc4_position_names,
 )
 from app.core import rc3_scene_graph as sg
 from app.core import rc4_intent_mismatch as mismatch
@@ -111,7 +120,7 @@ def said_names(run: dict[str, Any] | None) -> dict[str, str]:
 class _Scene:
     """A staged scene: its shots, and the state at both ends of each."""
 
-    def __init__(self, graph: dict[str, Any]):
+    def __init__(self, graph: dict[str, Any], said_names: dict[str, Any] | None = None):
         self.scene = sg._scene(graph)
         self.shots = self.scene.get("shots") or []
         self.ids = [str(s.get("shot_id")) for s in self.shots]
@@ -120,6 +129,7 @@ class _Scene:
         self.zones, self.openings = sg._zones(self.scene), sg._openings(self.scene)
         self.names = {who: str(c.get("name") or "") for s in starts for who, c in (s.get("characters") or {}).items()}
         self.ways = {w.id: w for w in rc4_doorway_path.ways(self.openings)}
+        self.said_names = said_names  # which of them Direction's own names are (``rc4_position_names``)
 
     def place(self, zone: Any, doorway: Any = None) -> dict[str, Any]:
         way = self.ways.get(doorway)
@@ -153,7 +163,7 @@ class _Scene:
 def _directed(data: dict[str, Any], scene: _Scene, when: str, what: str, who: str) -> Any:
     """Direction's own value, in the words the staging uses for its own."""
     if what == DOOR:
-        return mismatch._told_doors(data[when]["doors"], scene.openings, data["plan"]).get(who)
+        return mismatch._told_doors(data[when]["doors"], scene.openings, data["plan"], scene.said_names).get(who)
     p = next((p for p in data[when]["people"] if p["who"] == who), None)
     if p is None:
         return None
@@ -167,7 +177,7 @@ def _directed(data: dict[str, Any], scene: _Scene, when: str, what: str, who: st
         said = str(p["posture"]).lower()
         return said if said in _VALUES[POSTURE] else next(
             (v for v in _VALUES[POSTURE] if rc3_scene_entry._STAGED.get(v) == rc3_scene_entry._STAGED.get(said)), said)
-    way = mismatch._way(p["doorway"], scene.openings, data["plan"]) if p["doorway"] else None
+    way = mismatch._way(p["doorway"], scene.openings, data["plan"], scene.said_names) if p["doorway"] else None
     # A room it names is no spot of the staging: it is told by its name until somebody picks the spot.
     said = p["doorway"] or p["place"]
     room = said
@@ -241,24 +251,44 @@ def _choices(what: str, scene: _Scene) -> list[Any]:
     return [scene.place(z) for z in scene.zones] + [scene.place(None, w.id) for w in scene.ways.values() if w.door]
 
 
+def _data(doc: dict[str, Any], shot_id: str) -> dict[str, Any] | None:
+    return rc4_direction_positions.of_shot(doc, shot_id)
+
+
+def _out_of_line(question: dict[str, Any]) -> str | None:
+    """The side that stands alone against what both have just before and just after; None where neither or both do, or where one of the
+    two pictures is not there to tell. Who is in the picture, and how near, is chosen anew for every picture: there it means nothing."""
+    what, told, staged = question["what"], question["direction"]["value"], question["staging"]["value"]
+    if what in (IN_PICTURE, DEPTH) or {n["at"] for n in question["nearby"]} != {"before", "after"}:
+        return None
+
+    def both(value: Any) -> bool:
+        return value is not None and all(n[key] is not None and _same(what, n[key], value)
+                                         for n in question["nearby"] for key in ("said", "value"))
+    return DIRECTION if both(staged) else STAGING if both(told) else None
+
+
 def _question(doc: dict[str, Any], run: dict[str, Any] | None, scene: _Scene, moments: list[tuple[int, str]],
               what: str, who: str, names: dict[str, str]) -> dict[str, Any]:
     index, when = moments[0]
     shot_ids = [scene.ids[i] for i, _ in moments]
     shots = [rc3_step4_words.shot_of(doc, s) for s in dict.fromkeys(shot_ids)]
     people = agreement.people_of(doc, shot_ids[0], names, scene.names)
-    data = rc4_direction_positions.of_shot(doc, shot_ids[0]) or {}
+    data = _data(doc, shot_ids[0]) or {}
     told, staged = _directed(data, scene, when, what, who), scene.staged(index, when, what, who)
+
+    def near(at: str, i: int, w: str) -> dict[str, Any]:
+        beside = _data(doc, scene.ids[i])
+        return {"at": at, "shotId": scene.ids[i], "when": w, "value": scene.staged(i, w, what, who),
+                "said": _directed(beside, scene, w, what, who) if beside else None}
     nearby = []
     for at, i, w in scene.beside(index, when, what):
-        value = scene.staged(i, w, what, who)
         if at == "after" and (i, w) in moments:  # after the last picture it is about
             continue
-        nearby.append({"at": at, "shotId": scene.ids[i], "when": w, "value": value})
+        nearby.append(near(at, i, w))
     if len(moments) > 1:
         i, w = moments[-1]
-        nearby += [{"at": at, "shotId": scene.ids[k], "when": x, "value": scene.staged(k, x, what, who)}
-                   for at, k, x in scene.beside(i, w, what) if at == "after"]
+        nearby += [near(at, k, x) for at, k, x in scene.beside(i, w, what) if at == "after"]
     out = {
         "id": _digest([shot_ids[0], when, what, who]), "sceneId": str(shots[0].get("scene_id") or ""), "shotId": shot_ids[0],
         "when": when, "what": what, "who": who, "category": "conflict",
@@ -267,11 +297,126 @@ def _question(doc: dict[str, Any], run: dict[str, Any] | None, scene: _Scene, mo
         "direction": {"value": told, "words": _sentences(shots[0], when, what, who, people)},
         "staging": {"value": staged}, "nearby": nearby, "script": _script_lines(run, shots, what, who, people),
     }
+    out["outOfLine"] = _out_of_line(out)
     out["options"] = [{**o, "targets": targets(out, VALUE, o["value"])} for o in _options(out)]
     out["choices"] = _choices(what, scene)
     out["basis"] = _digest([told, staged, [[s.get("shot_id"), rc4_direction_positions.words_digest(s)] for s in shots],
                             out["moments"]])
     return out
+
+
+def _grouped(asked: list[dict[str, Any]], doors: dict[str, set[str]]) -> None:
+    """Give each question the ``group`` it is asked in: the ID of its first one. ``doors``: the doorways each place question is about.
+    One rule after the other, and a question a rule has put into a group is in no other rule's: two rules that share one question
+    would join things that have nothing to do with each other."""
+    first = {q["id"]: q["id"] for q in asked}
+
+    def root(k: str) -> str:
+        while first[k] != k:
+            k = first[k]
+        return k
+
+    def at_once(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        return (a["shotId"], a["when"]) == (b["shotId"], b["when"])
+
+    def sides(a: dict[str, Any], b: dict[str, Any]) -> bool:  # people who stand the other way round
+        return at_once(a, b) and a["what"] == b["what"] == SIDE
+
+    def door(a: dict[str, Any], b: dict[str, Any]) -> bool:  # a door, and who is in it
+        return at_once(a, b) and a["what"] == PLACE and b["what"] == DOOR and b["who"] in doors.get(a["id"], set())
+
+    def person(a: dict[str, Any], b: dict[str, Any]) -> bool:  # not there, so not in the picture
+        kinds = {a["what"], b["what"]}
+        return at_once(a, b) and a["who"] == b["who"] and (kinds <= _OF_ONE_PICTURE or kinds == {IN_PICTURE, PRESENT})
+
+    def join(one: list[dict[str, Any]], other: list[dict[str, Any]]) -> None:
+        if root(one[0]["id"]) != root(other[0]["id"]):
+            first[root(other[0]["id"])] = root(one[0]["id"])
+
+    def groups() -> list[list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for q in asked:
+            out.setdefault(root(q["id"]), []).append(q)
+        return list(out.values())
+
+    def swapped(group: list[dict[str, Any]]) -> Any:  # who stands on whose side
+        return {(q["sceneId"], q["who"], q["direction"]["value"], q["staging"]["value"]) for q in group}
+
+    def pairs(of: list[list[dict[str, Any]]]) -> Iterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
+        return ((a, b) for k, a in enumerate(of) for b in of[k + 1:])
+    for a, b in pairs([[q] for q in asked]):
+        if sides(a[0], b[0]):
+            join(a, b)
+    for a, b in pairs([g for g in groups() if all(q["what"] == SIDE for q in g)]):  # the same swap in a later picture
+        if swapped(a) == swapped(b):
+            join(a, b)
+    for rule in (door, person):
+        for a, b in pairs([g for g in groups() if len(g) == 1]):
+            if rule(a[0], b[0]) or rule(b[0], a[0]):
+                join(a, b)
+    for q in asked:
+        q["group"] = root(q["id"])
+
+
+def _called(data: dict[str, Any], when: str, what: str, who: str, said: str | None) -> str:
+    """The name nobody could tie to the staging, as a person reads it: a door of the place plan by its name there, and a doorway with
+    the room it is told from, which is then not compared either."""
+    plan = data["plan"] or {}
+    if what == DOOR:
+        return (plan.get("doors") or {}).get(who) or who
+    p = next((p for p in data[when]["people"] if p["who"] == who), None) or {}
+    room = p.get("place") if p.get("doorway") else None
+    return ", ".join(x for x in (said, (plan.get("names") or {}).get(room) or room) if x)
+
+
+#: what of Direction's own data was set aside when it was kept, and leaves something of somebody or of a door untold
+_SET_ASIDE = frozenset({rc4_direction_positions.TWICE, rc4_direction_positions.NOT_THERE, rc4_direction_positions.SHUT_DOOR, rc4_direction_positions.NO_VALUE,
+                        rc4_direction_positions.UNKNOWN_ROOM, rc4_direction_positions.UNKNOWN_DOOR})
+SET_ASIDE = "set_aside"
+
+
+def _put_aside(scene: _Scene, doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Of whom or of which door something Direction wrote as data was not used, for it contradicts itself or means nothing here."""
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for d in (doc.get(rc4_direction_positions.KEY) or {}).get("dropped") or []:
+        shot_id, of = str(d.get("shot")), str(d.get("of"))
+        data = _data(doc, shot_id) if shot_id in scene.ids and d.get("why") in _SET_ASIDE else None
+        if not data:
+            continue
+        person = any(p["who"] == of for when in (START, END) for p in data[when]["people"])
+        entry = out.setdefault((PRESENT if person else DOOR, of), {
+            "sceneId": str(scene.scene.get("scene_id") or ""), "what": PRESENT if person else DOOR, "why": SET_ASIDE, "name": "", "who": [of] if person else [],
+            "said": None, "label": "" if person else ((data["plan"] or {}).get("doors") or {}).get(of) or of, "staging": None, "shots": []})
+        if shot_id not in entry["shots"]:
+            entry["shots"].append(shot_id)
+    return list(out.values())
+
+
+def _unchecked(scene: _Scene, found: dict[str, list[dict[str, Any]] | None], doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """What both sides speak of and nobody could decide, once for each thing: a name that is tied to nothing here is told once
+    for all it is said of."""
+    out: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for i, shot_id in enumerate(scene.ids):
+        data = _data(doc, shot_id)
+        for f in found.get(shot_id) or [] if data else []:
+            if f["status"] != mismatch.UNKNOWN or f.get("why") not in mismatch.OPEN_ENDS:
+                continue
+            what, who, when = f["what"], str(f["who"]), f["when"]
+            told = _directed(data, scene, when, what, who)
+            said = (told or {}).get("label") if what == PLACE else told
+            by_name = f["why"] == mismatch.NAME
+            name = _called(data, when, what, who, said) if by_name else ""
+            staged = scene.staged(i, when, what, who) if not by_name else None
+            staged = staged["label"] if isinstance(staged, dict) else staged
+            key = (what, f["why"], name) if by_name else (what, f["why"], who, said, staged)
+            entry = out.setdefault(key, {
+                "sceneId": str(scene.scene.get("scene_id") or ""), "what": what, "why": f["why"], "name": name, "who": [], "said": said,
+                "label": scene.ways[who].name if what == DOOR and who in scene.ways else "", "staging": staged, "shots": []})
+            if what != DOOR and who not in entry["who"]:
+                entry["who"].append(who)
+            if shot_id not in entry["shots"]:
+                entry["shots"].append(shot_id)
+    return list(out.values())
 
 
 def _notes(shot_id: str, shot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -281,11 +426,11 @@ def _notes(shot_id: str, shot: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def questions(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[str, Any]:
-    """``{questions, notes, compared: [shot], notCompared: [shot], unsure: [shot]}`` of a Direction, in its order. A shot without
+    """``{questions, unchecked, notes, compared: [shot], notCompared: [shot], unsure: [shot]}`` of a Direction, in its order. A shot without
     data of its words or without staging anybody can read is not compared: that is said. ``unsure``: those of them that have both
     the data and a staging, so that a difference may be hidden there."""
     names = said_names(run)
-    out: dict[str, Any] = {"questions": [], "notes": [], "compared": [], "notCompared": [], "unsure": []}
+    out: dict[str, Any] = {"questions": [], "unchecked": [], "notes": [], "compared": [], "notCompared": [], "unsure": []}
     ids = [str(s.get("shot_id") or "") for s in (doc.get("direction") or {}).get("shots") or []]
     seen: set[str] = set()
     compared: set[str] = set()
@@ -299,7 +444,7 @@ def questions(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[st
         if not any(rc4_direction_positions.of_shot(doc, str(s.get("shot_id"))) for s in staged):
             continue
         try:
-            scene = _Scene(graph)
+            scene = _Scene(graph, rc4_position_names.of_graph(doc, graph))
             found = {s: mismatch.of_shot(doc, s, names) for s in scene.ids if rc4_direction_positions.of_shot(doc, s)}
         except Exception:  # noqa: BLE001 - every reader of this scene goes without it too (``rc4_staging_versions``)
             logger.warning("[RC4-POSITIONS] a staged scene could not be read to compare it with Direction", exc_info=True)
@@ -322,7 +467,11 @@ def questions(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[st
                         same[4].append((i, when))
                     else:
                         runs.append((what, who, told, staged, [(i, when)]))
-        out["questions"] += [_question(doc, run, scene, moments, what, who, names) for what, who, _, _, moments in runs]
+        asked = [_question(doc, run, scene, moments, what, who, names) for what, who, _, _, moments in runs]
+        _grouped(asked, {q["id"]: {v["doorway"] for v in (q["direction"]["value"], q["staging"]["value"]) if v and v["doorway"]}
+                         for q in asked if q["what"] == PLACE})
+        out["questions"] += asked
+        out["unchecked"] += _unchecked(scene, found, doc) + _put_aside(scene, doc)
     for shot_id in ids:
         out["compared" if shot_id in compared else "notCompared"].append(shot_id)
     kept = doc.get(rc4_direction_positions.KEY) or {}
@@ -361,14 +510,18 @@ def review(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[str, 
         asked.append({**q, "state": state, "holds": state in HOLDS, "decision": tip})
     here = {q["id"] for q in asked}
     return {**found, "schema": SCHEMA, "directionDigest": doc.get("directionDigest"), "questions": asked,
-            "holding": sum(q["holds"] for q in asked), "closed": [{"id": k, **t} for k, t in tips.items() if k not in here and t["choice"] != LATER]}
+            "holding": len({q["group"] for q in asked if q["holds"]}), "closed": [{"id": k, **t} for k, t in tips.items() if k not in here and t["choice"] != LATER]}
 
 
 def refusal(doc: dict[str, Any]) -> tuple[str, str, list[str]] | None:
     """Why this Direction cannot be approved now: ``(code, message, the questions or shots)``, or None."""
     found = review(doc)
-    if held := [q["id"] for q in found["questions"] if q["holds"]]:
-        return REFUSED, REFUSED_MESSAGE.format(n=len(held)), held
+    held: dict[str, str] = {}  # one for each group, as the page counts them
+    for q in found["questions"]:
+        if q["holds"]:
+            held.setdefault(q["group"], q["id"])
+    if held:
+        return REFUSED, REFUSED_MESSAGE.format(n=found["holding"]), list(held.values())
     if found["unsure"]:
         return UNSURE, UNSURE_MESSAGE.format(n=len(found["unsure"])), found["unsure"]
     return None
