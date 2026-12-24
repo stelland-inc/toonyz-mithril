@@ -643,6 +643,13 @@ class Settings(BaseSettings):
     # Of no use without ``rc4_direction_positions_enabled``. On, the repair of a staging also asks for nobody in a shot whom those
     # positions say it does not show, and for nobody as a witness whom Direction does not have in the shot (``rc3_presence.check``).
     rc4_position_names_enabled: bool = False
+    # Spatial ownership, stage 4B (2026-12-25, ``app/core/rc4_scene_restage.py``): a person has one scene staged again with what they
+    # decided (stage 4A). They see the price first; one call at most is made for it, and never again by itself. Of the reply only what
+    # a decision is about is taken, the whole chain of scenes is worked out again, and nothing is used before they approve it; it can be
+    # undone. A PAID call of a form the provider has never been sent: turning it on anywhere needs the owner's paid check first. Works
+    # only with ``rc4_position_review_enabled``, ``rc4_staging_versions_enabled`` and the v4 staging with its readers. OFF everywhere and
+    # in no quality profile. Off, its addresses answer 404 and nothing else changes (tests/test_rc4_scene_restage.py).
+    rc4_scene_restage_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

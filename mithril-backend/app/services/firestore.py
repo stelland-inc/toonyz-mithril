@@ -7166,6 +7166,55 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    async def scene_restaging(self, project_id: str, run_id: str, direction_id: str, restaging_id: str | None, decide: Any) -> dict | None:
+        """Stage 4B: one step of a scene staged again, in one transaction. ``decide(rc4_scene_restage.Moment)`` returns None (nothing
+        is written) or ``{attempt, fields?}``: the attempt's whole document (``sceneRestagings/{id}``), which the Direction then names as
+        its latest unless a later one has taken its place, and, for an approval or an undo, the Direction's fields with their scene
+        versions, as ``rc4_staging_versions.versioned`` gives them. Never ``approval``: it stops standing by itself."""
+        from app.core import rc4_scene_restage as core
+        from app.services.rc4_scene_restage import Moment
+
+        run_ref, ref = self._doc_ref(project_id, run_id), self._direction_ref(project_id, run_id, direction_id)
+        attempts = ref.collection(core.COLLECTION)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            snapshot, run_snapshot = await ref.get(transaction=transaction), await run_ref.get(transaction=transaction)
+            if not snapshot.exists or not run_snapshot.exists:
+                raise core.SceneRestageError("not_found", "The Direction is gone", 404)
+            doc = snapshot.to_dict() or {}
+            created = doc.get("createdAt")
+            newer = [] if created is None else await (
+                run_ref.collection("directions").where("createdAt", ">", created).select(["createdAt"]).limit(1).get(transaction=transaction))
+            answers = [s.to_dict() or {} for s in await ref.collection("stateAnswers").get(transaction=transaction)]
+            named = (doc.get(core.FIELD) or {}).get("id")
+            read = {i: (await attempts.document(i).get(transaction=transaction)).to_dict() for i in {restaging_id, named} - {None}}
+            done = decide(Moment(doc, run_snapshot.to_dict() or {}, answers, created is None or bool(newer), read.get(restaging_id), read.get(named)))
+            if done is None:
+                return None
+            attempt, fields = done["attempt"], dict(done.get("fields") or {})
+            if attempt["id"] != restaging_id or "approval" in fields or (
+                    fields and not {"sceneGraphs", "stagingRecord", "sceneVersions"} <= set(fields)):
+                raise ValueError("A scene staged again is written whole, with its versions, and never with an approval")
+            fields, versions = await self._new_scene_versions(transaction, ref, fields)
+            for version_ref, version in versions:
+                transaction.create(version_ref, version)
+            transaction.set(attempts.document(restaging_id), attempt)
+            if read.get(restaging_id) is None or named == restaging_id:
+                fields[core.FIELD] = {k: attempt[k] for k in ("id", "sceneId", "status", "startedAt")}
+            if fields:
+                transaction.update(ref, fields)
+            return done
+
+        return await _txn(self.db.transaction())
+
+    async def get_scene_restaging(self, project_id: str, run_id: str, direction_id: str, restaging_id: str) -> dict | None:
+        """Stage 4B: one attempt, or None."""
+        from app.core import rc4_scene_restage as core
+
+        snapshot = await self._direction_ref(project_id, run_id, direction_id).collection(core.COLLECTION).document(restaging_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
     async def put_scene_state(
         self, project_id: str, run_id: str, direction_id: str, scenes: dict[str, dict]
     ) -> None:

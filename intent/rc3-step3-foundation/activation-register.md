@@ -2895,3 +2895,41 @@ again. None is stored but in test folders.
 
 Before it is turned on: (1) `rc4_direction_positions_enabled` and `rc4_position_review_enabled`. (2) Done 2026-12-25: the small
 paid check of the links. (3) Stage 4B, as above.
+
+## Spatial ownership, stage 4B: one scene staged again with what was decided (`rc4_scene_restage_enabled`)
+
+Built 2026-12-25 behind `rc4_scene_restage_enabled`, **off in every environment and in no quality profile**. It does nothing unless
+`rc4_staging_versions_enabled`, `rc4_position_review_enabled`, `rc3_constrained_staging_v4_enabled` and `rc3_state_v2_readers_enabled` are on too.
+With it on, the tab of stage 4A offers each scene whose decisions wait for the staging: the price is shown, a person agrees, the scene is asked
+for again **once**, and what comes back is shown beside what was there. Nothing changes before the person approves it, and an approved one can be
+put back exactly while nothing else has changed.
+
+How it is held:
+
+- **One paid call at most for each press.** No retry of any kind, no repair, no second provider call for a reply that is not JSON. The server
+  compares the most it can cost with the maximum the person was shown, and limits the length of the reply to match. A task delivered twice is taken once.
+- **Other shots cannot change.** The reply is not trusted about it: only the rows of the people and doors that were decided about, in the shots that
+  were, are taken from it; the rest is what was stored. A result in which anybody else would still be otherwise in another shot, of this scene or
+  a later one, is refused. **Not so with own words among the decisions**: code cannot know whom they mean, so that whole shot is taken, and the
+  other shots where somebody else changes are named for the person to look at. What follows for the corrected person is shown, never refused.
+- **The engine decides, not the reply.** The whole chain is evaluated again with the scene in place, and each decision is read from the states it
+  gives. A decision that is not so in the result is never offered for approval.
+- **Never late.** The basis (staging, words, decisions) is named at the preview and compared at the start, when the reply is judged and at the
+  approval, which is one transaction. Changed meanwhile: not used, and said so.
+
+| Status | Stage 4B |
+|---|---|
+| Free validation | Six stagings Gemini made earlier, played again with invented replies: 350 right corrections: 310 read as done, 40 refused, see (2) below; 350 replies that corrected nothing, none read as done; the same corrections among changes nobody asked for gave the same result, and none of those reached a locked shot |
+| Tests | Unit, page, switch matrix (195 of 195, no driven request changes) and closure files, on the final code; the backend parts concerned have one failure, which the base has too; emulator 7 of 7 (two starts at once, one task delivered twice, an approval and another change at once). Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
+| Independently reviewed | 2026-12-25, by one reviewer who did not write it. First NOT READY (three High: a result that had lost the chosen person was offered as "cannot be told"; somebody to be seen from the start could never be put there, and was charged each time; somebody else could change the whole next scene). Second round NOT READY (High: a right correction was refused when the person wore a bag with something in it). Third, narrow: READY WITH CONDITIONS, no High. Its condition (a change to what the corrected person carries was not said) is fixed and tested, and was not reviewed again. Accepted, Low: number (3) below |
+| Paid validation | **None yet.** Whether Gemini corrects what it is asked to is not known; the invented replies only show what is done with an answer |
+
+Before it is turned on: (1) a small paid check on real scenes, with its own permission. (2) A correction that makes a later, locked shot impossible
+(somebody moved out of the room whose door they open next) is refused **after** the call was paid for: the page says so, and another answer or an
+edit of the Direction is needed. (3) What the comparison of stage 4A leaves undecided (a room by a word its description does not
+settle, ajar for open, the center of the picture for a side) is offered with "please check yourself" and both values, not refused; whether it
+should be refused is the owner's to say. A storyboard made before the change still counts as current, as it does after an answer of the state review;
+drawings and clips go stale (`rc4_staging_versions_enabled`), the approval of the Direction lapses. (4) A scene that was sent the injuries of an
+earlier one cannot be made again alone once those have changed. (5) That the reply's length limit counts the model's thinking, on which the
+maximum price rests, is to be confirmed in the paid check. (6) A Direction staged before the switches it
+needs, or whose stored scenes today's engine no longer reproduces, cannot have one scene made again: the page says the whole Direction has to be.

@@ -122,3 +122,22 @@ def test_importing_app_pins_the_genai_api_version():
 def test_an_explicit_api_version_wins():
     env = {**os.environ, "GOOGLE_GENAI_API_VERSION": "v1alpha"}
     assert _api_version_after_import(env) == "v1alpha"
+
+
+@pytest.mark.parametrize("reply", [_reply("", finish="OTHER"), _reply("not json {"), _reply('{"a": "x"}')])
+def test_once_sends_one_request_whatever_comes_back(reply):
+    client = _ScriptedClient([reply, _reply('{"a": "second"}')])
+    try:
+        result, _ = asyncio.run(generate_structured_with_client(
+            client, "gemini-2.5-pro", "p", SCHEMA, max_retries=1, initial_delay_ms=0, once=True, meta={"stage": "t"}))
+        assert result == {"a": "x"}
+    except ValueError:
+        assert reply.text != '{"a": "x"}'
+    assert client.calls == 1
+
+
+def test_a_reply_that_is_not_json_keeps_what_it_cost():
+    client = _ScriptedClient([_reply("not json {")])
+    with pytest.raises(ValueError, match="not JSON") as raised:
+        asyncio.run(generate_structured_with_client(client, "gemini-2.5-pro", "p", SCHEMA, max_retries=1, once=True, meta={"stage": "t"}))
+    assert raised.value.usage.input_tokens == 1

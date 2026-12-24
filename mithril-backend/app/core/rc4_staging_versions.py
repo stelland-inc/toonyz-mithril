@@ -184,6 +184,12 @@ def _versions(scenes: dict[str, Any]) -> dict[str, str]:
     return {sid: version_id(sid, record) for sid, record in scenes.items()}
 
 
+def digest_now(direction_doc: dict[str, Any] | None) -> str:
+    """Names all the scenes as they are stored now, whether or not the Direction keeps a record: what a change is made for
+    (``versioned``'s ``base``)."""
+    return staging_digest(_versions((direction_doc or {}).get("sceneGraphs") or {}))
+
+
 def known(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
     """The Direction's stored record, or None (never written, or of another schema)."""
     record = (direction_doc or {}).get(FIELD)
@@ -260,7 +266,7 @@ def versioned(direction_doc: dict[str, Any], fields: dict[str, Any], *, at: str,
     ``base``: the record's ``digest`` the change was made for; another Staging now raises ``StagingChangedError``. The approval is
     never written here: it names the Staging it approved, so it stops standing by itself."""
     scenes = fields.get("sceneGraphs")
-    if base is not None and base != staging_digest(_versions(direction_doc.get("sceneGraphs") or {})):
+    if base is not None and base != digest_now(direction_doc):
         raise StagingChangedError()
     if scenes is None or not tracked(direction_doc):
         return fields

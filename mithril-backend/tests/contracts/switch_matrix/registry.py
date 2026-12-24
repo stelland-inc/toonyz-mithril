@@ -313,6 +313,10 @@ SWITCHES: tuple[S, ...] = (
     # Spatial ownership, stage 4A (2026-12-24): no request to a model changes. Off and on: tests/test_rc4_position_review.py.
     S("rc4_position_review_enabled", "E", "where Direction's positions and the staging differ, Step 4 asks a person, and a question "
       "nobody settled holds the approval"),
+    # Spatial ownership, stage 4B (2026-12-25): off and on, tests/test_rc4_scene_restage.py. Never turned on anywhere before the owner's
+    # paid check.
+    S("rc4_scene_restage_enabled", "E", "a person has one scene staged again with what they decided, sees the price first, and "
+      "approves what comes back or not"),
     # Consistency audit (2026-12-24): off and on, tests/test_rc4_position_names.py. Never turned on anywhere before the owner's paid
     # check.
     S("rc4_position_names_enabled", "E", "v4 staging also says which of its zones and openings the room and door names in Direction's "
@@ -777,6 +781,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_staging_versions_enabled",
     # Asks a person and holds an approval: no request to a model.
     "rc4_position_review_enabled",
+    # Its one request is made by its own task, on a person's press, which the matrix does not drive: tests/test_rc4_scene_restage.py.
+    "rc4_scene_restage_enabled",
     # Spatial ownership, stage 3: read by the 03 handler, which the matrix does not drive. Its off and on requests are
     # tests/test_rc4_direction_positions.py.
     "rc4_direction_positions_enabled",

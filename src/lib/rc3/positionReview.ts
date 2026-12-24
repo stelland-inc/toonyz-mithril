@@ -78,6 +78,57 @@ export interface PositionReview {
   unsure: string[];
   /** How many causes: questions that go together count once. */
   holding: number;
+  /** Stage 4B, only while it is on: how many decisions of each scene wait for its blocking, and the latest scene made again. */
+  restage?: { waiting: Record<string, number>; latest: SceneRestaging | null };
+}
+
+export type RestagingStatus = "running" | "ready" | "unmet" | "failed" | "outdated" | "approved" | "rejected" | "undone";
+export interface RestagedCorrection {
+  questionId: string;
+  result: "met" | "unmet" | "unsure" | "own_words";
+  /** Done, as the end of an action that goes on in the first picture: what is there at that moment is still the earlier value. */
+  underWay?: boolean;
+  shotId: string;
+  when: "start" | "end";
+  what: PositionKind;
+  who: string;
+  label: string;
+  words: string;
+  value: PositionValue | null;
+  before: PositionValue | null;
+  now: PositionValue | null;
+}
+export interface SceneRestaging {
+  id: string;
+  sceneId: string;
+  status: RestagingStatus;
+  why: string | null;
+  startedAt: string;
+  costUsd: number | null;
+  /** It cost nothing for certain; otherwise, without `costUsd`, nobody knows. */
+  free: boolean;
+  /** Approved, and nothing changed since: the scene can be put back as it was. */
+  undo: boolean;
+  result: {
+    corrections: RestagedCorrection[];
+    othersIn: string[];
+    alsoChanged: Array<{ shotId: string; when: "start" | "end"; what: PositionKind; who: string; label: string; before: PositionValue | null; after: PositionValue | null }>;
+    /** What the people decided about carry that is otherwise afterwards; `thing` is the staging's own words for it. */
+    things: Array<{ who: string; thing: string; shots: string[] }>;
+    rewritten: string[];
+    newQuestions: Array<{ shotId: string; when: "start" | "end"; what: PositionKind; who: string; label: string }>;
+    newItems: unknown[];
+    scenes: string[];
+  } | null;
+}
+export interface RestagePreview {
+  sceneId: string;
+  basis: Record<string, unknown>;
+  shots: string[];
+  decisions: number;
+  scenesAfter: string[];
+  estimateUsd: number;
+  maxUsd: number;
 }
 
 /** The questions in their order, those of one group together. */
@@ -194,16 +245,65 @@ export function positionRefusalKey(error: unknown): TranslationKey {
   return "rc3_state_review_refused_other";
 }
 
-async function post(path: string, body: object): Promise<PositionReview> {
-  const response = await fetch(`/api/rc3-approvals/direction/position-review${path}`, {
+async function call<T>(path: string, body: object): Promise<T> {
+  const response = await fetch(`/api/rc3-approvals/direction/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) throw new PositionReviewRefused(response.status, data.code as string | undefined);
-  return data as unknown as PositionReview;
+  return data as unknown as T;
 }
+const post = (path: string, body: object) => call<PositionReview>(`position-review${path}`, body);
+
+/** Stage 4B. The preview is free; the start is one paid call, which the page's own dialog asks about first (`paidActions`). */
+export const previewRestage = (ids: PositionIds, sceneId: string) => call<RestagePreview>("scene-restaging/preview", { ...ids, sceneId });
+export const startRestage = (ids: PositionIds, shown: RestagePreview) =>
+  call<PositionReview>("scene-restaging/start", { ...ids, sceneId: shown.sceneId, basis: shown.basis, maxUsd: shown.maxUsd, estimateUsd: shown.estimateUsd });
+export const decideRestage = (ids: PositionIds, restagingId: string, action: "approve" | "reject" | "undo") =>
+  call<PositionReview>("scene-restaging/decision", { ...ids, restagingId, action });
+
+const REFUSED: Record<string, TranslationKey> = {
+  changed: "rc4_restage_refused_changed",
+  price_changed: "rc4_restage_refused_changed",
+  nothing_to_correct: "rc4_restage_refused_changed",
+  already_running: "rc4_restage_refused_running",
+  undecided: "rc4_restage_refused_undecided",
+  queue_failed: "rc4_restage_why_not_started",
+  direction_replaced: "rc4_restage_refused_replaced",
+  no_credits: "paid_low_balance",
+  balance_too_low: "paid_low_balance",
+};
+/** Only the whole direction made again helps. */
+const WHOLE = new Set([
+  "no_request", "no_price", "not_v4", "rerun_required", "state_mismatch", "inputs_changed", "derived_mismatch", "derived_unavailable",
+  "inherits_other", "script_changed",
+]);
+
+export function restageRefusalKey(error: unknown): TranslationKey {
+  if (error instanceof PositionReviewRefused) {
+    if (error.status === 403) return "rc3_state_review_refused_owner";
+    if (error.status < 500 && error.code && WHOLE.has(error.code)) return "rc4_restage_refused_whole";
+    if (error.code && REFUSED[error.code]) return REFUSED[error.code];
+  }
+  return "rc4_restage_refused_other";
+}
+
+const WHY: Record<string, TranslationKey> = {
+  not_as_chosen: "rc4_restage_why_not_as_chosen",
+  others_changed: "rc4_restage_why_others",
+  impossible_state: "rc4_restage_why_impossible",
+  no_reply: "rc4_restage_why_unusable",
+  not_usable: "rc4_restage_why_unusable",
+  too_slow: "rc4_restage_why_unusable",
+  changed: "rc4_restage_why_changed",
+  queue_failed: "rc4_restage_why_not_started",
+  direction_replaced: "rc4_restage_refused_replaced",
+};
+/** Why a scene made again is not used, in the page's words. */
+export const restageWhyKey = (why: string | null): TranslationKey =>
+  (why && (WHY[why] ?? (WHOLE.has(why) ? "rc4_restage_refused_whole" : undefined))) || "rc4_restage_why_other";
 
 export const readPositionReview = (ids: PositionIds) => post("", ids);
 

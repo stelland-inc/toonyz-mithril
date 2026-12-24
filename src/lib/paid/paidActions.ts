@@ -33,7 +33,8 @@ export type PaidKind =
   | 'place_pictures'
   | 'story_guide'
   | 'final_export'
-  | 'first_viewer';
+  | 'first_viewer'
+  | 'scene_restage';
 
 /** Backend p90 estimates in USD (credit_limit.py). Keep in step with that file. */
 export const PAID_ESTIMATE_USD = {
@@ -139,6 +140,13 @@ const RULES: Rule[] = [
   // cost); sounds made before are reused. The cost is not known before it runs.
   { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
   { kind: 'first_viewer', path: /^\/api\/rc3-cut\/orchestrator\/first-viewer$/, estimate: (b) => firstViewerUsd(num(b.durationSec)) },
+  // Stage 4B: the server's own price for this scene, as its free preview gave it.
+  {
+    kind: 'scene_restage',
+    path: /^\/api\/rc3-approvals\/direction\/scene-restaging\/start$/,
+    estimate: (b) => num(b.estimateUsd),
+    estimateMax: (b) => num(b.maxUsd),
+  },
   { kind: 'voice_design', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'design' },
   { kind: 'voice_sample', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'reference' },
   { kind: 'voice_sample', path: /^\/api\/audio\/tts\/synthesize$/ },

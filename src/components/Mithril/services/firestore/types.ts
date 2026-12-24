@@ -3804,6 +3804,8 @@ export interface Rc3Direction {
   stagingRecord?: { schema?: string; digest?: string; changedAt?: string } | null;
   /** Stage 4A: the answers to the position questions (backend `rc4_position_review`); `digest` names all that was decided. */
   positionReview?: { schema?: string; digest?: string | null } | null;
+  /** Stage 4B: the latest scene staged again (backend `rc4_scene_restage`); the review says the rest. */
+  sceneRestaging?: { id: string; sceneId: string; status: string; startedAt?: string } | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
   /** One truth per shot (backend `rc4_shot_agreement`): what is still open, as its `AGREE:` check errors say. */

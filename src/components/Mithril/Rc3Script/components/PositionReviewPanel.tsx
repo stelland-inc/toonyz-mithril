@@ -24,6 +24,7 @@ import {
 } from "@/lib/rc3/positionReview";
 import type { PositionReviewRead } from "../hooks/usePositionReview";
 import { shotLabel } from "../utils/shotLabels";
+import { SceneRestageSection } from "./SceneRestageSection";
 
 const SOURCE_KEYS: Record<PositionSource, TranslationKey> = {
   direction: "rc4_positions_from_direction",
@@ -350,7 +351,8 @@ function GroupCard({ questions, nameOf, onSendAll, children }: {
 
 /**
  * Stage 4A: where the direction and the scene blocking place people and doors differently, one card per thing. A card shows what
- * each side says and the script's own lines; the producer says what is right. An answer is kept and corrects nothing yet.
+ * each side says and the script's own lines; the producer says what is right. An answer is kept and corrects nothing by itself:
+ * with stage 4B on, the scenes it is waiting for can be made again from here.
  */
 export function PositionReviewPanel({ ids, read, nameOf, onOpenShot }: {
   ids: PositionIds;
@@ -448,6 +450,7 @@ export function PositionReviewPanel({ ids, read, nameOf, onOpenShot }: {
           {interpolate(t("rc4_positions_unsure"), { shots: review.unsure.map((id) => shotLabel(t, id)).join(", ") })}
         </p>
       )}
+      {review.restage && <SceneRestageSection key={review.restage.latest?.id ?? ""} ids={ids} restage={review.restage} nameOf={nameOf} onReview={setReview} onReload={reload} />}
       {holding.length > 0 && <ul className="space-y-4">{cards(holding)}</ul>}
       {settled.length > 0 && (
         <div className="space-y-2.5">
