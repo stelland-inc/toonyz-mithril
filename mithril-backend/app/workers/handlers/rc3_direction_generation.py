@@ -18,6 +18,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from app.api.deps import CurrentUser
@@ -46,6 +47,7 @@ from app.core import (
     rc3_step3_people,
     rc3_step3_planning,
     rc3_watchers,
+    rc4_direction_positions,
     rc4_shot_agreement,
     rc4_staging_versions,
     story_abilities,
@@ -64,6 +66,7 @@ from app.prompts import rc3_place_plan_blocks as place_plan_blocks
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_beat_plan as beat_plan_prompts
 from app.prompts import rc4_direction_facts as facts_prompts
+from app.prompts import rc4_direction_positions as positions_prompts
 from app.prompts import rc4_start_state as start_prompts
 from app.prompts.rc3_direction_editor import extend_editor_schema
 from app.prompts.rc3_direction_reading import (
@@ -75,9 +78,8 @@ from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, budget_rep
 from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
-from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
+from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT, with_watchers
 from app.prompts.rc4_story_reasoning import request_schema as story_review_schema
-from app.prompts.rc4_story_reasoning import with_watchers
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
@@ -545,6 +547,7 @@ async def _editor_pass(
     narrative: dict[str, Any] | None = None,
     story_facts: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None,
     found: list[dict[str, Any]] | None = None,
+    place_view: list[dict[str, Any]] | None = None,
 ) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
     """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
 
@@ -555,8 +558,11 @@ async def _editor_pass(
     sent, sent to the editor too with their blocks; None or empty: the editor's request is exactly as before.
     ``story_facts`` (G6): what the continuity check finds in a direction, measured on the draft and the edit alike.
     ``found`` (G6's repair round): what the story review found in this direction, told to the editor with the measured
-    facts but never counted (code cannot measure it again).
+    facts but never counted (code cannot measure it again). ``place_view`` (stage 3): the place plan 03 was sent, only when
+    the draft has positions: the editor's reply then has them too, and is told the IDs and names of rooms and doors.
     """
+    positions = split is not None and split.positions is not None
+    placed = positions_prompts.names_only(place_view) if positions and place_view else None
     seeing = {"watchers": watchers} if watchers else {}
     if await _writes_english(recorder):  # the facts are told in the language of the rest of the request
         seeing["english"] = True
@@ -584,6 +590,12 @@ async def _editor_pass(
             (facts_prompts.with_facts(direction_editor_template(split is not None))
              if approved_facts is not None else direction_editor_template(split is not None)),
             narrative or {})
+        if one_truth:
+            editor_template = start_prompts.with_start(editor_template)
+        editor_schema = add_takes(package_schema) if split is not None else package_schema
+        if positions:
+            editor_template = positions_prompts.with_positions(editor_template)
+            editor_schema = positions_prompts.with_field(editor_schema)
         editor_recorder = CallRecorder(recorder.s3_prefix, keep_status, job=recorder.job)
         editor_recorder.calls = recorder.calls  # one list: the direction's calls, in order
         edited_reply = await asyncio.wait_for(
@@ -593,7 +605,7 @@ async def _editor_pass(
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=start_prompts.with_start(editor_template) if one_truth else editor_template,
+                template=editor_template,
                 stage="rc3_direction_editor",
                 schema_name="direction",
                 file_name="03_direction_editor.json" if found is None else "03_direction_repair.json",
@@ -601,16 +613,18 @@ async def _editor_pass(
                     # Slice 3 (D2): the editor reads the same approved facts as 03; none sent, as before.
                     {**({**rc3_direction.direction_payload(run), facts_prompts.FIELD: approved_facts}
                         if approved_facts is not None else rc3_direction.direction_payload(run)),
-                     **(narrative or {})},
+                     **(narrative or {}), **({rc3_place_names.FIELD: placed} if placed else {})},
                     reply["payload"], [*facts, *(found or [])], reading
                 ),
-                schema=extend_editor_schema(add_takes(package_schema) if split is not None else package_schema),
-                validator=rc3_direction_editor.package_schema_errors,
+                schema=extend_editor_schema(editor_schema),
+                validator=partial(rc3_direction_editor.package_schema_errors, positions=True) if positions
+                else rc3_direction_editor.package_schema_errors,
             ),
             timeout=rc3_direction_editor.TIMEOUT_SEC,
         )
         package, review = rc3_direction_editor.split_review(edited_reply)
-        edited_split, renamed = rc3_direction_reading.canonical_split(rc3_direction_reading.split_reply(package), script)
+        edited_split, renamed = rc3_direction_reading.canonical_split(
+            rc3_direction_reading.split_reply(package, positions), script)
         review = [{**item, "shot_id": renamed.get(item.get("shot_id"), item.get("shot_id"))} for item in review]
         payload = edited_split.reply.get("payload")
         edited_direction, edited_errors = (None, None)
@@ -637,7 +651,7 @@ async def _editor_pass(
         record.update({"review": review, "factsAfter": edited_facts})
         edited = edited_split.reply
         return edited, (
-            rc3_direction_reading.SplitReply(edited, split.reading, edited_split.notes) if split is not None else None
+            rc3_direction_reading.SplitReply(edited, split.reading, edited_split.notes, edited_split.positions) if split is not None else None
         ), {"editorPass": record}
     except RunStoppedError as stop:
         logger.warning(f"[RC3-DIRECTION] the editor pass failed; the draft is kept: {stop}")
@@ -1420,6 +1434,11 @@ async def process_rc3_direction(job_id: str) -> dict:
             if reading_on
             else {}
         )
+        # Spatial ownership, stage 3: where people and doors are, as data at the end of each shot. Off: nothing changes.
+        positions_on = reading_on and settings.rc4_direction_positions_enabled
+        if positions_on:
+            reading_call = {"schema": positions_prompts.with_field(reading_call["schema"]),
+                            "validator": partial(rc3_direction_reading.package_schema_errors, positions=True)}
         template = direction_template(True, True, reading_on, source=source_block is not None)
         if step3_people is not None:
             template = planning_prompts.direction(template)  # E-04: the step3_people block, last
@@ -1430,6 +1449,8 @@ async def process_rc3_direction(job_id: str) -> dict:
         template = beat_plan_prompts.extend(template, narrative_extra)  # Stream C: its blocks last; none, unchanged
         if rc4_shot_agreement.enabled(settings):
             template = start_prompts.with_start(template)
+        if positions_on:
+            template = positions_prompts.with_positions(template)
         try:
             reply = await call_stage(
                 recorder,
@@ -1448,7 +1469,7 @@ async def process_rc3_direction(job_id: str) -> dict:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
             return {"job_id": job_id, "status": "failed", "error": str(stop)}
 
-        split = rc3_direction_reading.split_reply(reply) if reading_on else None
+        split = rc3_direction_reading.split_reply(reply, positions_on) if reading_on else None
         if shot_rules:
             # A Step 4 direction names its shots as the page reads them; the model's own forms vary from run to run.
             named, _ = rc3_direction_reading.canonical_split(
@@ -1512,6 +1533,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 **({"approved_facts": approved_facts} if approved_facts is not None else {}),
                 **({"narrative": narrative_extra} if narrative_extra else {}),
                 **({"story_facts": story_facts} if continuity_reader is not None else {}),
+                **({"place_view": place_view} if positions_on and place_view else {}),
             )
             issues = reply["issues"]
         direction, acting_repairs, check_errors = checked(reply["payload"])
@@ -1536,6 +1558,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                     **({"approved_facts": approved_facts} if approved_facts is not None else {}),
                     **({"narrative": narrative_extra} if narrative_extra else {}),
                     **({"story_facts": story_facts} if continuity_reader is not None else {}),
+                    **({"place_view": place_view} if positions_on and place_view else {}),
                 )
                 editor_fields["storyRepair"] = {**repaired["editorPass"], "found": found}
                 issues = reply["issues"]
@@ -1687,6 +1710,12 @@ async def process_rc3_direction(job_id: str) -> dict:
                 if fingerprint is not None:
                     staging_fields["derivedInputs"] = fingerprint
         status = reply["status"]
+        if positions_on:
+            try:
+                staging_fields[rc4_direction_positions.KEY] = rc4_direction_positions.record(
+                    direction, split.positions, run["script"], places_planned, run.get("storyPack"))
+            except Exception:  # noqa: BLE001 - it says again what the words say; it never costs the paid direction
+                logger.warning(f"[RC3-DIRECTION] {job_id}: the positions could not be read; stored without them", exc_info=True)
         if unavailable:
             # RC4 SA-P4 P4-C-6 (QPC6-1, QPC6-2): the direction and its paid staging are kept, but go to review with
             # one blocking check error per field left out. Review is never approved or edited, and the review

@@ -10,6 +10,10 @@ for sure (two people may be meant, two doors, two states). It is never counted a
 (``up_to_shot``). Not compared: which way somebody faces, what they hold, how two people stand to each other, and who has
 left by the end.
 
+A Direction that wrote its positions as data (``rc4_direction_positions``, stage 3) is compared by those, not by its sentences: whose
+they are, when and where need not be guessed. What the data leaves empty is ``unknown``; the sentences are then not asked
+instead. Three kinds are compared only so: ``present`` (in the scene at all), ``depth`` and the room by the place plan's IDs.
+
 Pure: no I/O, no settings, no model call.
 """
 
@@ -24,16 +28,20 @@ from app.core import (
     rc3_handoff_carry,
     rc3_scene_entry,
     rc3_step4_words,
+    rc4_direction_positions,
     rc4_doorway_path,
     rc4_shot_agreement,
 )
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_step45_consistency as gate
 from app.core import rc4_doorway_words as words
+from app.prompts.rc4_direction_positions import DEPTHS, SIDES
 
 SCHEMA = "rc4.intent_mismatch.v1"
 AGREE, DIFFER, UNKNOWN = "agree", "differ", "unknown"
 IN_PICTURE, SIDE, PLACE, POSTURE, DOOR = "in_picture", "screen_side", "place", "posture", "door"
+PRESENT, DEPTH = "present", "depth"  # compared only where Direction wrote its positions as data
+WORDS, DATA = "words", "data"
 START, END = "start", "end"
 
 _SENTENCE = re.compile(r"[.;!?。\n]+")
@@ -213,8 +221,138 @@ def _doors(text: str, state: dict[str, Any], openings: dict[str, Any], when: str
     return out
 
 
+# --- by Direction's own data (stage 3) -----------------------------------------------------------------------------------------
+
+
+def _compared(what: str, when: str, said: Any, staged: Any, who: str) -> dict[str, Any]:
+    return _fact(what, when, UNKNOWN if said is None or staged is None else AGREE if said == staged else DIFFER, said, staged, who)
+
+
+def _apart(what: str, order: tuple[str, ...], said: Any, staged: Any, who: str) -> dict[str, Any]:
+    """Two steps apart is another place in the picture; one step is not told apart: two people who hug are both in its center."""
+    fact = _compared(what, START, said, staged, who)
+    near = said in order and staged in order and abs(order.index(said) - order.index(staged)) == 1
+    return {**fact, "status": UNKNOWN} if near else fact
+
+
+def _there(p: dict[str, Any], when: str, states: dict[str, dict[str, Any]], zones: dict[str, Any]) -> dict[str, Any]:
+    """On their way in at the start, or on their way out at the end, somebody may be called there or not; so may one whom
+    staging has out in the corridor."""
+    who, now, then = p["who"], _present(states[when]), _present(states[END if when == START else START])
+    fact = _compared(PRESENT, when, p["here"], who in now, who)
+    if fact["status"] != DIFFER:
+        return fact
+    if p["here"]:
+        passing = who in then
+    else:
+        zone = now[who]["zone"]
+        passing = (who in then and then[who]["zone"] != zone) or words.kind_of(rc3_handoff_carry.described(zones, zone) or "") == words.OUTSIDE
+    return {**fact, "status": UNKNOWN} if passing else fact
+
+
+def _seen(p: dict[str, Any], framed: dict[str, Any] | None, there: bool) -> dict[str, Any]:
+    """``in_frame`` holds whoever is seen at any time of the shot; somebody in it who is not there yet comes in later, and of
+    somebody already there it does not say from when on they are seen."""
+    said = p["seen"]
+    staged = "not in the picture" if framed is None else "in the picture" if there else "comes in during the shot"
+    if said is None or (said == "later" and framed is not None and there):
+        status = UNKNOWN
+    elif said == "later":
+        status = DIFFER if framed is None else AGREE
+    elif said == "no":
+        status = AGREE if framed is None else DIFFER
+    else:
+        status = AGREE if framed is not None and there else DIFFER
+    return _fact(IN_PICTURE, START, status, said, staged, p["who"])
+
+
+def _way(said: str, openings: dict[str, Any], plan: dict[str, Any] | None) -> Any:
+    """The scene's opening a door of the data is: by its ID, else the only one its name can mean. Where staging names its
+    openings by the plan too, a door of the plan it does not list is not one of those it lists."""
+    ways = rc4_doorway_path.ways(openings)
+    same = next((w for w in ways if w.id == said), None)
+    planned = (plan or {}).get("doors") or {}
+    if same or (said in planned and any(w.id in planned for w in ways)):
+        return same
+    kinds = words.kinds(planned.get(said) or said)
+    could = [w for w in ways if w.door and words.means(kinds, w.name)]
+    return could[0] if len(could) == 1 else None
+
+
+def _where(p: dict[str, Any], c: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any], plan: dict[str, Any] | None,
+           when: str, moving: set[str]) -> dict[str, Any]:
+    zone, said = c["zone"], p["place"]
+    about = rc3_handoff_carry.described(zones, zone) or str(zone)
+    room = UNKNOWN
+    if said is not None and plan is not None:
+        here = plan["rooms"].get(str(zone))
+        room = UNKNOWN if here is None else AGREE if here == said else DIFFER
+    elif said is not None:
+        kind = words.kind_of(said) or next(iter(words.rooms(said)), None)
+        ways, own = rc4_doorway_path.ways(openings), words.kind_of(about)
+        if kind and kind == own and kind not in (words.OUTSIDE, words.INSIDE):
+            room = AGREE
+        elif kind and any(w.door for w in ways) and words.OUTSIDE in (kind, own):
+            # Without the plan only in and out of a door are two places for sure: a dining area is in the kitchen, and a
+            # street and a corridor are both outside.
+            read = rc4_doorway_path.Doorways(ways=ways, zones=zones, camera=None, states={}, staged={}, said=[],
+                                             threshold=[], places=[(frozenset({p["who"]}), kind)], widths={})
+            room = DIFFER if read._put_elsewhere(p["who"], zone) else UNKNOWN
+    if p["doorway"] is None:
+        return _fact(PLACE, when, room, said, about, p["who"])
+    door, stands = _way(p["doorway"], openings, plan), c.get(rc3_first_picture.DOORWAY)
+    told = f"in the doorway of {p['doorway']}" + (f", from {said}" if said else "")
+    if (stands and door and stands == door.id) or (not stands and _THRESHOLD.search(about)):
+        status = AGREE  # which of its two rooms somebody in a doorway is counted to is no difference
+    else:
+        status = UNKNOWN if door is None or p["doorway"] in moving else DIFFER
+    return _fact(PLACE, when, status, told, about, p["who"])
+
+
+def _by_data(data: dict[str, Any], staged: dict[str, Any], states: dict[str, dict[str, Any]], zones: dict[str, Any],
+             openings: dict[str, Any]) -> list[dict[str, Any]]:
+    out, framed, plan = [], {str(i.get("entity_id")): i for i in staged.get("in_frame") or []}, data["plan"]
+    for who, i in framed.items():
+        if who not in {p["who"] for p in data[START]["people"]} and who in (states[START].get("characters") or {}):
+            out.append(_fact(IN_PICTURE, START, UNKNOWN, None, "in the picture", who))
+    for when in (START, END):
+        there, state = _present(states[when]), states[when]
+        moving = {d["door"] for d in data[when]["doors"] if d["state"] == "moving"}
+        for p in data[when]["people"]:
+            who, c = p["who"], there.get(p["who"])
+            if who not in (state.get("characters") or {}) and who not in framed:
+                if p["here"]:  # staging does not know them at all
+                    out.append(_fact(PRESENT, when, DIFFER, True, False, who))
+                continue
+            pictured = _seen(p, framed.get(who), c is not None) if when == START else None
+            if pictured:
+                out.append(pictured)
+                if pictured["status"] == AGREE and p["seen"] in ("yes", "partly"):
+                    i = framed[who]
+                    out.append(_apart(SIDE, SIDES, p["side"], i.get("screen"), who))
+                    out.append(_apart(DEPTH, DEPTHS, p["depth"], i.get("depth"), who))
+            if not (pictured and pictured["status"] == DIFFER and c is None and p["here"]):  # told already
+                out.append(_there(p, when, states, zones))
+            if c is None or not p["here"]:
+                continue
+            out.append(_where(p, c, zones, openings, plan, when, moving))
+            said = rc3_scene_entry._STAGED.get(str(p["posture"]).lower())  # its own words for another one are not read
+            posture = _compared(POSTURE, when, said, rc3_scene_entry._STAGED.get(str(c.get("posture"))), who)
+            out.append({**posture, "direction": p["posture"], "staging": c.get("posture")})
+        now = {k: str(v or "") for k, v in (state.get("openings") or {}).items()}
+        for d in data[when]["doors"]:
+            way = _way(d["door"], openings, plan)
+            is_now = now.get(way.id) if way else None
+            told = d["state"]
+            # open and ajar are not told apart; a door on its way fits either
+            status = AGREE if told == is_now else UNKNOWN if not is_now or told == "moving" or "closed" not in (told, is_now) else DIFFER
+            out.append(_fact(DOOR, when, status, told, is_now or None, way.id if way else d["door"]))
+    return out
+
+
 def of_shot(direction_doc: dict[str, Any], shot_id: str, said_names: dict[str, str] | None = None) -> list[dict[str, Any]] | None:
-    """Every fact compared in one shot; None where the shot has no words or no staging of its own."""
+    """Every fact compared in one shot, by Direction's own data where the shot has it, else by its words; None where the
+    shot has no words or no staging of its own."""
     shot = rc3_step4_words.shot_of(direction_doc, shot_id)
     graph = sg._current_graph_with(direction_doc, shot_id)
     if graph is None or not rc3_step4_words.has_words(shot):
@@ -224,6 +362,8 @@ def of_shot(direction_doc: dict[str, Any], shot_id: str, said_names: dict[str, s
     if index is None:
         return None
     states = sg.walk(sg.up_to_shot(graph, index))[0]
+    if data := rc4_direction_positions.of_shot(direction_doc, shot_id):
+        return _by_data(data, scene["shots"][index], {START: states[index], END: states[index + 1]}, sg._zones(scene), sg._openings(scene))
     people = rc4_shot_agreement.people_of(direction_doc, shot_id, said_names)
     people = rc4_shot_agreement._settled(rc4_shot_agreement._all_words(shot), people)
     zones, openings = sg._zones(scene), sg._openings(scene)
@@ -241,6 +381,7 @@ def report(direction_doc: dict[str, Any], said_names: dict[str, str] | None = No
     """``{schema, directionDigest, shots: {shot_id: facts}, unread: [shot_id], counts}`` in the Direction's order."""
     shots: dict[str, list[dict[str, Any]]] = {}
     unread: list[str] = []
+    read = {}
     for shot in (direction_doc.get("direction") or {}).get("shots") or []:
         shot_id = str(shot.get("shot_id") or "")
         facts = of_shot(direction_doc, shot_id, said_names)
@@ -248,6 +389,7 @@ def report(direction_doc: dict[str, Any], said_names: dict[str, str] | None = No
             unread.append(shot_id)
         else:
             shots[shot_id] = facts
-    return {"schema": SCHEMA, "directionDigest": direction_doc.get("directionDigest"), "shots": shots, "unread": unread,
+            read[shot_id] = DATA if rc4_direction_positions.of_shot(direction_doc, shot_id) else WORDS
+    return {"schema": SCHEMA, "directionDigest": direction_doc.get("directionDigest"), "shots": shots, "unread": unread, "readFrom": read,
             "counts": {"shots": len(shots), "shotsThatDiffer": sum(any(f["status"] == DIFFER for f in s) for s in shots.values()),
                        **Counter(f["status"] for s in shots.values() for f in s)}}

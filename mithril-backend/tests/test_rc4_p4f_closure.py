@@ -370,6 +370,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # Spatial ownership, stage 1: the report of where the words and staging differ, called by nothing.
     C + "rc4_intent_mismatch.py::report": (CONSUMER, None, "of_shot for every shot"),
     C + "rc4_intent_mismatch.py::of_shot": (CONSUMER, None, "walk, dispatched: the state at the shot's start and own end"),
+    C + "rc4_intent_mismatch.py::_by_data": (CONSUMER, None, "Direction's own positions against the walked states it is given (stage 3)"),
     C + "rc4_intent_mismatch.py::_pictures": (CONSUMER, None, "the staged frame and the walked first frame it is given"),
     C + "rc4_shot_record_compare.py::clip_face": (STRUCTURAL, None, "HIDDEN_FACE_CUE: a constant, matched in request text"),
     C + "rc4_shot_record_compare.py::clip": (STRUCTURAL, None, "clip_face"),

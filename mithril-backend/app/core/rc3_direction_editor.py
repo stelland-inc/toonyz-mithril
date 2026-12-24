@@ -186,10 +186,10 @@ def split_review(reply: Any) -> tuple[Any, list[dict[str, Any]]]:
     return package, copy.deepcopy(review) if isinstance(review, list) else []
 
 
-def package_schema_errors(reply: Any) -> list[str]:
+def package_schema_errors(reply: Any, positions: bool = False) -> list[str]:
     """The ``call_stage`` validator for an editor reply: the package schema on what is left without ``review`` and the
     shots' takes."""
-    return contracts.schema_errors("direction", reading_rules.split_reply(split_review(reply)[0]).reply)
+    return contracts.schema_errors("direction", reading_rules.split_reply(split_review(reply)[0], positions).reply)
 
 
 def shots_without_take(direction: dict[str, Any] | None, notes: list[dict[str, Any]] | None) -> int:

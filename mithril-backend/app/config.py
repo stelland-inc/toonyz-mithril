@@ -621,6 +621,14 @@ class Settings(BaseSettings):
     # changes, no paid call is added. OFF everywhere and in no quality profile; off, nothing is read, written or refused anew
     # (tests/test_rc4_staging_versions.py), except that a Direction which already has the record keeps it true.
     rc4_staging_versions_enabled: bool = False
+    # Spatial ownership, stage 3 (2026-12-24, ``app/prompts/rc4_direction_positions.py``, ``app/core/rc4_direction_positions.py``): 03 and
+    # its editor also write, at the end of each shot, who is where and how the doors are in its first picture and at its end, as
+    # data (``directionPositions``), so that where Direction wants somebody need not be read out of sentences. Only a direction made
+    # with the reading. Nothing reads it but the comparison with staging, which nothing calls yet. No extra call, but longer
+    # replies, and a schema the provider has never been sent: turning it on anywhere needs the owner's paid check first. OFF
+    # everywhere and in no quality profile. Off, every request and every stored field is byte-identical
+    # (tests/test_rc4_direction_positions.py).
+    rc4_direction_positions_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
