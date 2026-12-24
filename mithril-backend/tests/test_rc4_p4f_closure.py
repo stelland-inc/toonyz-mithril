@@ -462,6 +462,18 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
     # Spatial ownership, stage 2 (rc3_staging_first_picture_enabled): the reply, before the engine evaluates it.
+    # Spatial ownership, stage 2F (rc4_staging_versions_enabled): the digests stored beside the scenes when staging is written. A
+    # stamped scene is walked by its own engine directly (the answer route has no readers registered); one that cannot be
+    # walked is written as not staged, as every reader goes without it. Nothing here gives anybody a state.
+    C + "rc4_staging_versions.py::_view": (ORCHESTRATION, None, "who is where and what the camera sees, from what _walked gives"),
+    C + "rc4_staging_versions.py::_shots_of": (ORCHESTRATION, None, "the scene's shots, no state read"),
+    C + "rc4_staging_versions.py::_walked": (ORCHESTRATION, None, "walk_v2 for a stamped scene, walk for another, for a digest"),
+    C + "rc4_staging_versions.py::scene_shots": (ORCHESTRATION, None, "each shot's digest, from what _walked gives"),
+    C + "rc4_staging_versions.py::shots_of": (ORCHESTRATION, None, "each shot's digest with those of the shots it is planned from"),
+    C + "rc4_staging_versions.py::record_for": (ORCHESTRATION, None, "the record of all scenes, from shots_of"),
+    C + "rc4_staging_versions.py::version_docs": (ORCHESTRATION, None, "the scenes copied whole into their versions"),
+    C + "rc4_staging_versions.py::versioned": (ORCHESTRATION, None, "the record and the versions of a write of the scenes"),
+    W + "rc3_direction_generation.py::_staging_versions": (ORCHESTRATION, None, "the same, when a Direction is first staged"),
     C + "rc3_first_picture.py::settled": (ORCHESTRATION, None, "the staging reply's own added fields, no state read"),
     C + "rc3_first_picture.py::_conditions": (ORCHESTRATION, None, "settled and as_asked: the reply's own paragraphs of an injury, no state read"),
     C + "rc3_first_picture.py::injured_here": (ORCHESTRATION, None, "the reply's own injure events by person, no state read"),

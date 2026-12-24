@@ -1,0 +1,95 @@
+[
+ {
+  "name": "no record of the Staging",
+  "record": null,
+  "approval": {
+   "approvedAt": "2026-12-23T10:00:00+00:00"
+  },
+  "stands": true
+ },
+ {
+  "name": "a record of another schema",
+  "record": {
+   "schema": "rc4.staging_versions.v0",
+   "digest": "b",
+   "changedAt": "2026-12-23T11:00:00.500000+00:00"
+  },
+  "approval": {
+   "approvedAt": "2026-12-23T10:00:00+00:00"
+  },
+  "stands": true
+ },
+ {
+  "name": "the same Staging",
+  "record": {
+   "schema": "rc4.staging_versions.v1",
+   "digest": "a",
+   "changedAt": "2026-12-23T11:00:00.500000+00:00"
+  },
+  "approval": {
+   "approvedAt": "2026-12-23T10:00:00+00:00",
+   "stagingDigest": "a"
+  },
+  "stands": true
+ },
+ {
+  "name": "other Staging",
+  "record": {
+   "schema": "rc4.staging_versions.v1",
+   "digest": "b",
+   "changedAt": "2026-12-23T11:00:00.500000+00:00"
+  },
+  "approval": {
+   "approvedAt": "2026-12-23T12:00:00+00:00",
+   "stagingDigest": "a"
+  },
+  "stands": false
+ },
+ {
+  "name": "names none, nothing changed",
+  "record": {
+   "schema": "rc4.staging_versions.v1",
+   "digest": "a"
+  },
+  "approval": {
+   "approvedAt": "2026-12-23T10:00:00+00:00"
+  },
+  "stands": true
+ },
+ {
+  "name": "names none, changed later",
+  "record": {
+   "schema": "rc4.staging_versions.v1",
+   "digest": "b",
+   "changedAt": "2026-12-23T11:00:00.500000+00:00"
+  },
+  "approval": {
+   "approvedAt": "2026-12-23T10:00:00+00:00"
+  },
+  "stands": false
+ },
+ {
+  "name": "names none, changed earlier",
+  "record": {
+   "schema": "rc4.staging_versions.v1",
+   "digest": "b",
+   "changedAt": "2026-12-23T10:00:00+00:00"
+  },
+  "approval": {
+   "approvedAt": "2026-12-23T11:00:00.500000+00:00"
+  },
+  "stands": true
+ },
+ {
+  "name": "names none, no readable time",
+  "record": {
+   "schema": "rc4.staging_versions.v1",
+   "digest": "b",
+   "changedAt": "2026-12-23T10:00:00+00:00"
+  },
+  "approval": {
+   "approvedAt": null
+  },
+  "stands": false
+ }
+]

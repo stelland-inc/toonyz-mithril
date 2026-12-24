@@ -23,6 +23,7 @@ from app.core import (
     rc3_script,
     rc3_video,
     rc3_voices,
+    rc4_staging_versions,
 )
 from app.core import rc3_source_version as sv
 from app.core.rc3_workflow import sheets_unreadable_refusal
@@ -81,7 +82,8 @@ def _approved_script(run: dict[str, Any]) -> bool:
 def _approved_direction(direction: dict[str, Any]) -> bool:
     approval = direction.get("approval")
     digest = direction.get("directionDigest")
-    return bool(approval and digest and approval.get("directionDigest") == digest)
+    return bool(approval and digest and approval.get("directionDigest") == digest
+                and rc4_staging_versions.approval_stands(direction))
 
 
 async def source_current(project_id: str, run: dict[str, Any]) -> str:
@@ -144,12 +146,13 @@ async def read_chain(
     # read as the other gate callers read it (rc3_calls.py clip carry-over), or a frame the page shows fine is held.
     doubles_only = await rc3_places.doubles_only_images(runs, project_id, frames.values())
 
+    staged = rc4_staging_versions.staged(direction)  # stage 2F; None: nothing more is compared
     frame_now: dict[str, dict[str, Any]] = {}
     for shot, frame in frames.items():
         frame_now[shot] = {
             "imageKey": frame.get("imageKey"),
             "approved": bool(
-                rc3_video.frame_approved(frame, storyboard, sources, scene_texts, doubles_only=doubles_only)
+                rc3_video.frame_approved(frame, storyboard, sources, scene_texts, doubles_only=doubles_only, staged=staged)
             ),
         }
 
@@ -168,8 +171,8 @@ async def read_chain(
         if not rc3_video.clip_is_current(
             clip, frame, storyboard, plan, sources, direction_body, script,
             voices=live_voices(clip), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
-            clips=list(clips.values()),
-        ):
+            clips=list(clips.values()), staged=staged,
+        ) or rc4_staging_versions.draw_stale({**clip, "shotId": shot}, used_draws[shot], staged):  # the take the cut uses
             stale.append(shot)
 
     match = await source_current(project_id, run)

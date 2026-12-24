@@ -11,8 +11,11 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { POST } from "./route";
 
 const BODY = { projectId: "p1", runId: "r1", directionId: "d1", directionDigest: "dg" };
-const post = () =>
-  new NextRequest("http://localhost/api/rc3-approvals/direction", { method: "POST", body: JSON.stringify(BODY) });
+const post = (more: Record<string, string> = {}) =>
+  new NextRequest("http://localhost/api/rc3-approvals/direction", {
+    method: "POST",
+    body: JSON.stringify({ ...BODY, ...more }),
+  });
 
 function backendReturns(data: unknown, status: number) {
   mockFetch.mockResolvedValue({ ok: status < 400, status, text: async () => JSON.stringify(data) });
@@ -63,5 +66,14 @@ describe("S3-007 R-M1: the direction approval proxy passes the server's sheet re
     const body = await (await POST(post())).json();
     expect(body).toEqual({ error: "changed", code: "direction_changed", errors: [], repairs: {} });
     expect("sheets" in body).toBe(false);
+  });
+
+  it("stage 2F: passes on the Staging the page showed, and adds nothing without one", async () => {
+    backendReturns({ approval: {} }, 200);
+    await POST(post({ stagingDigest: "st" }));
+    await POST(post());
+    const sent = mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(sent[0].staging_digest).toBe("st");
+    expect("staging_digest" in sent[1]).toBe(false);
   });
 });

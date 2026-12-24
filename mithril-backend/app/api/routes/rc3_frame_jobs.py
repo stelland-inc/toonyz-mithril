@@ -79,6 +79,7 @@ def _draw_error(refused: Rc3StoryboardRefused) -> HTTPException:
             "script_changed",
             "sheets_changed",
             "step3_changed",  # CC-3
+            "staging_not_approved",  # stage 2F
             "direction_changed",
             # R0.2 / R0.3: the draw would lose its staging, or use the wrong background.
             "staging_stale",
@@ -194,6 +195,7 @@ _RESTORE_STATUS = {
     "script_changed": status.HTTP_409_CONFLICT,
     "sheets_changed": status.HTTP_409_CONFLICT,
     "step3_changed": status.HTTP_409_CONFLICT,  # CC-3
+    "staging_not_approved": status.HTTP_409_CONFLICT,  # stage 2F
     "direction_changed": status.HTTP_409_CONFLICT,
     "frame_busy": status.HTTP_409_CONFLICT,
     "frame_changed": status.HTTP_409_CONFLICT,

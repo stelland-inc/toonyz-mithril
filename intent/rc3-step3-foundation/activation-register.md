@@ -2768,3 +2768,42 @@ request is byte-identical (`tests/test_rc3_sc2_staging_off_baseline.py`).
 Turning it on anywhere is the owner's decision; the paid validation, the independent review and the phase-end regression above are
 done. Not covered by them: a scene with a room of its own, several scenes in a row, and any picture. Until stage 5, no picture or clip request reads `doorway`
 or `timing`; `at_cut`, `contacts` and `action` do change them.
+
+## Spatial ownership, stage 2F: versions of the Staging (`rc4_staging_versions_enabled`)
+
+Built 2026-12-23 behind `rc4_staging_versions_enabled`, **off in every environment and in no quality profile**, on the owner's yes for the
+free stage that comes before the review screen (stage 4). No model is called and no screen is added. With it on:
+
+- A Direction keeps a `stagingRecord`: one digest of its whole Staging, one of each shot (that shot's own entry, who is where as it
+  starts and ends, the place, the light, and the same of the shots its picture is planned from: the one before it, on into the next scene at
+  the same place, and those whose view it may come back to) and the version of each scene. Each scene as it was once staged
+  is kept in `directions/{d}/sceneVersions/{sceneId}.{digest}` and never written over; the same content has the same ID, so going back to an
+  earlier version makes its pictures current again.
+- The approval of the Direction names the Staging it is of (`stagingDigest`). When the Staging changes, the approval stops standing by itself; it is
+  never deleted. Storyboard, picture, plan and clip jobs are then refused (`staging_not_approved`) in the route and again in the
+  job before anything is paid. Approving sends the Staging the page showed; another one now is refused (`staging_changed`).
+- Each picture and clip records the digest of its shot (`stagingShot`). One made from other positions than its shot has now stops
+  counting as approved or current; those of other shots are left alone. A paid render already running is finished and kept, whatever the
+  fact gate says of the changed positions, and is stale by itself (`stagingAsked`); no further render is paid for it. The final approval compares the
+  take the cut uses, also one from the clip's history.
+- `change_staging` is the one way a stored scene gets other Staging, in one transaction; a change made for an older Staging is refused.
+  Nothing calls it yet (stage 4). A state-review answer writes its record and versions in its own transaction.
+
+Unknown is never called stale: a picture without a record is stale only when it is known to be older than its shot's change. A Direction that
+has a record keeps it true with the switch off too, so switching off and on again loses nothing.
+
+| Status | Stage 2F |
+|---|---|
+| Free validation | 876 small changes on the 54 stored shots, against the texts of the picture and clip requests and all a shot is planned from: no shot whose request changes is left unmarked. A first measure (487 changes) said so too and was wrong: it changed camera fields nobody reads and left the planning out; the review found it. The rule for shots that may come back to a view was also compared with the real one on 9,269 such pairs of these scenes: none missed; a reviewer's 1,500 made-up Directions found two rare cases (a door that hides somebody), fixed, then none. Two changes at once on a Firestore emulator: one kept whole, the others refused |
+| Independently reviewed | 2026-12-23, by one reviewer who did not write it: NOT READY (two High, three Medium, one Low). A second round found the first two again by other ways, and they were fixed too; the third said READY, and its two Medium and one Low are fixed. Fixed: a paid render thrown away by the fact gate or the story check (and, found here, its video kept for reuse as what the new positions make), shots planned from a changed one left unmarked, an earlier take in the final approval, an approval of positions nobody saw, a further paid render after the change. Left as a condition: the words (5) |
+| Phase-end regression | On `763474b16` against `887761f9a` (2026-12-24): seeds 0, 1 and 12345 and Python 3.11, no new failure (the base fails 32 at each seed; Python 3.11 is compared with the base's 3.12 failures); `test_rc3_switch_matrix.py` ran alone with 4 GB on 3.11. Emulator: 355 passed, 2 failed, and both fail on `395a64ec1` too: `test_the_deployed_rules_protect_identity` (CD-25, the rules of the Sandbox) and `test_two_records_put_at_once_leave_the_one_read_last` (stage 1, now and then: three writers wait for each other's lock). Mutation was not run: the switch is off. Evidence: `docs/audit/interactive-review/stage-2f-phase-end-763474b16/` (local) |
+| Paid validation | None needed; no model is called |
+
+Before it is turned on: (1) the page shows an approval that fell (`isRc3DirectionApproved`), but not yet which pictures and clips are stale: the
+backend refuses with the shots' names, the page still shows them as approved. That comes with the stage 4 screen. (2) The refusal
+`staging_not_approved` is shown in the backend's words, in English. (3) Turned off after it was on, the page (which reads the record, not the
+switch) may ask for one more approval than the backend. (4) A shot may be marked though its request is the same (883 of 2,958 marks in the
+check above): the mark is of the data, not of the words sent. (5) **Before stage 4:** the storyboard's and the clip plan's words were written from the
+Staging of their time and are not compared, so a shot staged again would be drawn from its new positions with the old words, and be
+called current. Stage 4 must write the words of the changed shots again, or refuse to draw them. (6) A cut may still be made and downloaded
+from a stale clip; the final approval asks for a reason (`clips_stale`).

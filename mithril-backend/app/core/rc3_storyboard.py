@@ -431,12 +431,16 @@ def history_entry(previous: dict[str, Any], cast: bool = False) -> dict[str, Any
             entry[field] = previous[field]
     if previous.get(LEFT_FOR_LATER) is not None:
         entry[LEFT_FOR_LATER] = previous[LEFT_FOR_LATER]
+    if previous.get(STAGING_SHOT) is not None:
+        entry[STAGING_SHOT] = previous[STAGING_SHOT]
     return entry
 
 
 # Step 6 story audit (``rc4_clip_story.DRAWN_WITHOUT``): who and what a picture was asked to leave for later. It names its
 # picture, so it travels with it whatever the switches.
 LEFT_FOR_LATER = "notYetInPicture"
+# Stage 2F (``rc4_staging_versions.STAMP``): the Staging a picture was drawn from. It names its picture too, so likewise.
+STAGING_SHOT = "stagingShot"
 # Fields that describe one draw of a frame, not the frame.
 DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa", "envTrace", "runConfig")  # R0: what each draw used
 # CC-8 (character consistency audit G-09; rc4_cast_integrity_enabled): the people a draw was drawn from (its references,
@@ -507,6 +511,7 @@ def restore_frame(
         **({field: entry.get(field) for field in CAST_EVIDENCE} if cast else {}),
         **({CAST_IMAGE_KEY: entry["imageKey"]} if cast else {}),
         **({LEFT_FOR_LATER: entry.get(LEFT_FOR_LATER)} if LEFT_FOR_LATER in entry or frame.get(LEFT_FOR_LATER) else {}),
+        **({STAGING_SHOT: entry.get(STAGING_SHOT)} if STAGING_SHOT in entry or frame.get(STAGING_SHOT) else {}),
     }
 
 

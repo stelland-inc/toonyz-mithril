@@ -32,7 +32,8 @@ def frame_carry(
     """``shot_id -> frame doc to write`` for every new frame that carries over (S14).
 
     ``new_frames``: one dict per new frame, in storyboard order:
-    ``{"shotId", "prompt", "references", "stylePrompt", "aspectRatio"}`` (what a draw would send).
+    ``{"shotId", "prompt", "references", "stylePrompt", "aspectRatio"}`` (what a draw would send), and with stage 2F on
+    ``"staging"``, the digest of the positions the shot has in the new storyboard's Direction.
 
     ``candidates``: earlier storyboards of the run, **newest first**:
     ``{"storyboardId", "shotOrder": [shot_id...], "frames": [frame docs]}``. The caller passes only
@@ -75,7 +76,17 @@ def _frame_matches(old: dict[str, Any], new: dict[str, Any]) -> bool:
         and (old.get("stylePrompt") or "") == (new.get("stylePrompt") or "")
         and old.get("aspectRatio") == new.get("aspectRatio")
         and _scene_text_equal(old, new)
+        and _staging_equal(old, new, "imageKey")
     )
+
+
+def _staging_equal(old: dict[str, Any], new: dict[str, Any], key: str) -> bool:
+    """Stage 2F: compared only when the new side passes ``staging`` and the picture or video (``key``) recorded its own;
+    one that recorded none is carried as before."""
+    made = old.get("stagingShot")
+    if "staging" not in new or not isinstance(made, dict) or made.get(key) != old.get(key):
+        return True
+    return made.get("digest") == new["staging"]
 
 
 def _scene_text_equal(old: dict[str, Any], new: dict[str, Any]) -> bool:
@@ -90,7 +101,8 @@ def clip_carry(
     """``shot_id -> clip doc to write`` for every new plan shot that carries over (S15).
 
     ``new_shots``: one dict per plan shot, in plan order: ``{"shotId", "jobKey", "providerPrompt",
-    "durationSec", "references", "spokenLine", "aspectRatio", "frameImageKey"}``.
+    "durationSec", "references", "spokenLine", "aspectRatio", "frameImageKey"}``, and with stage 2F on ``"staging"``
+    (``frame_carry``).
 
     ``candidates``: earlier plans of the run, **newest first**: ``{"planId", "clips": [clip docs]}``,
     only current clips (the caller applies ``clip_is_current``). A clip must be ``done`` with a
@@ -128,4 +140,5 @@ def _clip_matches(old: dict[str, Any], new: dict[str, Any]) -> bool:
         and old.get("aspectRatio") == new["aspectRatio"]
         and old.get("frameImageKey") == new["frameImageKey"]
         and _scene_text_equal(old, new)
+        and _staging_equal(old, new, "videoKey")
     )

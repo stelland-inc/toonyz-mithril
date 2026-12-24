@@ -40,6 +40,7 @@ from app.core import (
     rc4_frame_words,
     rc4_place_names,
     rc4_shot_agreement,
+    rc4_staging_versions,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -207,7 +208,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
     async def fail(code: str, message: str, error_code: str | None = None) -> dict:
         # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
         # and any other failure clears an earlier one. Off: the write is as before.
-        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() or rc4_staging_versions.on() else {}
         await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
@@ -261,6 +262,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
         if stale is not None:
             return await fail("invalid_request", stale, rc4_step3_staleness.STEP3_CHANGED)
+        # Stage 2F (rc4_staging_versions_enabled): written on positions nobody approved, it would be paid for in vain.
+        if not rc4_staging_versions.approval_stands(direction_doc):
+            return await fail("invalid_request", rc4_staging_versions.NOT_APPROVED_MESSAGE, rc4_staging_versions.NOT_APPROVED)
 
         profile = storyboard_doc.get("providerProfile") or rc3_storyboard.image_provider_profile(
             rc3_storyboard.DEFAULT_ASPECT
@@ -520,6 +524,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 ),
                 **({"consistency": consistency} if consistency is not None else {}),
                 **({"factGate": fact_gate_after} if fact_gate_after is not None else {}),
+                # Stage 2F: the Staging these words were written from. Recorded; the pictures are compared shot by shot.
+                **({rc4_staging_versions.APPROVED: staged["digest"]}
+                   if (staged := rc4_staging_versions.staged(direction_doc)) is not None else {}),
             }
         )
 
@@ -544,6 +551,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                         await live_asset_sources(runs, project_id, direction_doc),
                         scene_texts=_scene_texts(run, direction_doc),
                         skip=set((fact_gate_after or {}).get("held") or []),  # a held shot takes no earlier picture
+                        **({"staged": staged} if (staged := rc4_staging_versions.staged(direction_doc)) is not None else {}),
                     )
                 except Exception:
                     logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)

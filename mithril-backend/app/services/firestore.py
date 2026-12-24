@@ -394,6 +394,7 @@ def _storyboard_not_approved(
     frames: list[dict[str, Any]],
     sources: dict[str, dict[str, Any]] | None,
     doubles_only: frozenset[str] = frozenset(),
+    staged: dict[str, Any] | None = None,
 ) -> Rc3StoryboardRefused:
     """The ``storyboard_not_approved`` refusal. CD-109 (3), with the acceptance gate on
     (``rc3_video._acceptance_gate``): the message also names each blocking shot and its codes, then the shots with
@@ -407,7 +408,7 @@ def _storyboard_not_approved(
     on, qa_expected = rc3_video._acceptance_gate()
     if not on:
         return Rc3StoryboardRefused("storyboard_not_approved", message)
-    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources, doubles_only=doubles_only)
+    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources, doubles_only=doubles_only, staged=staged)
     review = rc3_video.storyboard_review_summary(
         storyboard, frames, qa_expected=qa_expected, doubles_only=doubles_only)
     if not_ready and rc3_video._warn_gate():
@@ -472,6 +473,7 @@ async def storyboard_to_draw(
     if not run or not direction:
         raise Rc3StoryboardRefused("direction_not_found", f"RC3 direction {direction_id} not found")
     _refuse_stale_direction(run, direction)
+    _refuse_unapproved_staging(direction)
     await _refuse_stale_sheets(runs, project_id, direction)
     await _refuse_stale_step3(runs, project_id, run_id, direction_id, direction)
     storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
@@ -608,6 +610,15 @@ def _refuse_stale_direction(run: dict, direction: dict) -> None:
         raise Rc3StoryboardRefused(
             "script_changed", "The script changed after this direction was made"
         )
+
+
+def _refuse_unapproved_staging(direction: dict) -> None:
+    """Stage 2F (``rc4_staging_versions_enabled``): a direction approved with other positions than it has now must not feed a
+    downstream job. Off: nothing is refused."""
+    from app.core import rc4_staging_versions
+
+    if not rc4_staging_versions.approval_stands(direction):
+        raise Rc3StoryboardRefused(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE)
 
 
 async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[str]:
@@ -3136,6 +3147,7 @@ class JobQueueService:
                 "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
             )
         _refuse_stale_direction(run, direction)
+        _refuse_unapproved_staging(direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
         await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         # #1027 S3 (block): a shot written from beat text that has since changed waits for the PD
@@ -3312,7 +3324,7 @@ class JobQueueService:
         is a positive number. Reads A's ``storyboard/video`` doc and the project doc for the
         aspect (read only) and creates the plan doc ``running``; the job id is the plan id.
         """
-        from app.core import rc3_video
+        from app.core import rc3_video, rc4_staging_versions
         from app.services import rc3_places
 
         runs = get_rc3_run_service()
@@ -3324,6 +3336,7 @@ class JobQueueService:
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
         _refuse_stale_direction(run, direction)
+        _refuse_unapproved_staging(direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
         await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
@@ -3338,9 +3351,10 @@ class JobQueueService:
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
         doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
-        if not rc3_video.storyboard_approved(storyboard, frames, sources, doubles_only=doubles_only):
+        staged = rc4_staging_versions.staged(direction)
+        if not rc3_video.storyboard_approved(storyboard, frames, sources, doubles_only=doubles_only, staged=staged):
             raise _storyboard_not_approved(
-                "Every frame must be approved before a video plan", storyboard, frames, sources, doubles_only
+                "Every frame must be approved before a video plan", storyboard, frames, sources, doubles_only, staged
             )
 
         aspect = rc3_video.resolve_aspect(
@@ -3428,7 +3442,7 @@ class JobQueueService:
         Upserts the clip doc ``queued``; with ``chain`` the plan's other shots from this one
         on that have no clip yet, or a failed one, are queued too (D8).
         """
-        from app.core import rc3_video
+        from app.core import rc3_video, rc4_staging_versions
         from app.services import rc3_places
 
         runs = get_rc3_run_service()
@@ -3440,6 +3454,7 @@ class JobQueueService:
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
         _refuse_stale_direction(run, direction)
+        _refuse_unapproved_staging(direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
         await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
@@ -3456,11 +3471,12 @@ class JobQueueService:
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
         doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
+        staged = rc4_staging_versions.staged(direction)
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
-            storyboard, frames, sources, doubles_only=doubles_only
+            storyboard, frames, sources, doubles_only=doubles_only, staged=staged
         ):
             raise _storyboard_not_approved(
-                "Every frame must be approved, and the plan current", storyboard, frames, sources, doubles_only
+                "Every frame must be approved, and the plan current", storyboard, frames, sources, doubles_only, staged
             )
 
         jobs = plan_doc["plan"]["jobs"]
@@ -7067,6 +7083,66 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    @staticmethod
+    def _scene_version_ref(direction_ref: Any, version_id: str) -> DocumentReference:
+        return direction_ref.collection("sceneVersions").document(version_id)
+
+    async def put_scene_versions(
+        self, project_id: str, run_id: str, direction_id: str, versions: dict[str, dict]
+    ) -> None:
+        """Stage 2F: store scene versions (``rc4_staging_versions.version_docs``), ``directions/{d}/sceneVersions/{versionId}``.
+        A version is never written over: its ID names its content, and the first one keeps its reason and time."""
+        ref = self._direction_ref(project_id, run_id, direction_id)
+        for version_id, version in versions.items():
+            try:
+                await self._scene_version_ref(ref, version_id).create(version)
+            except AlreadyExists:
+                continue
+
+    async def get_scene_version(self, project_id: str, run_id: str, direction_id: str, version_id: str) -> dict | None:
+        """Stage 2F: one scene as it was staged once, or None."""
+        snapshot = await self._scene_version_ref(self._direction_ref(project_id, run_id, direction_id), version_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def _new_scene_versions(self, transaction: Any, direction_ref: Any, fields: dict) -> tuple[dict, list]:
+        """Stage 2F: ``fields`` without the scene versions a decision put in them (``rc4_staging_versions.versioned``), and
+        those to create in the same ``transaction``, ``[(reference, version)]``. It reads, so it comes before the first write."""
+        versions = fields.get("sceneVersions")
+        if versions is None:
+            return fields, []
+        new = []
+        for version_id, version in versions.items():
+            ref = self._scene_version_ref(direction_ref, version_id)
+            if not (await ref.get(transaction=transaction)).exists:
+                new.append((ref, version))
+        return {k: v for k, v in fields.items() if k != "sceneVersions"}, new
+
+    async def change_staging(self, project_id: str, run_id: str, direction_id: str, decide: Any) -> dict:
+        """Stage 2F: the one way a scene of a stored Direction gets other Staging (scenes staged again, an earlier version
+        used again), in one transaction: all of it or nothing. ``decide(direction as it is now)`` returns the fields to write as
+        ``rc4_staging_versions.versioned`` gives them (it refuses a change made for another Staging), or raises. Never
+        ``approval``: an approval of other Staging stops standing by itself. Returns what was written."""
+        ref = self._direction_ref(project_id, run_id, direction_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise ValueError(f"RC3 direction {direction_id} not found")
+            fields = decide(snapshot.to_dict() or {})
+            if "approval" in fields:
+                raise ValueError("The backend never writes a direction's approval")
+            if not {"sceneGraphs", "stagingRecord", "sceneVersions"} <= set(fields):
+                raise ValueError("A change of Staging is written only with its record and its versions")
+            fields, versions = await self._new_scene_versions(transaction, ref, fields)
+            for version_ref, version in versions:
+                transaction.create(version_ref, version)
+            transaction.update(ref, fields)
+            return fields
+
+        return await _txn(transaction)
+
     async def put_scene_state(
         self, project_id: str, run_id: str, direction_id: str, scenes: dict[str, dict]
     ) -> None:
@@ -7901,6 +7977,9 @@ class Rc3RunService:
             stored = [s.to_dict() or {} for s in await answers.get(transaction=transaction)]
             # A direction with no creation time cannot show that no newer one exists: it is treated as replaced.
             answer, fields = decide(doc, run_snapshot.to_dict() or {}, stored, created is None or bool(newer))
+            fields, versions = await self._new_scene_versions(transaction, doc_ref, fields)
+            for version_ref, version in versions:
+                transaction.create(version_ref, version)
             transaction.create(answers.document(answer["answerId"]), answer)
             transaction.update(doc_ref, fields)
             return answer, fields
@@ -9411,7 +9490,11 @@ class Rc3RunService:
                     raise LedgerFactRefused("not_found", "No such ledger entry", status=404)
                 retire = rc3_ledger.answer_fact_retirement({**(old.to_dict() or {}), "entryId": old_id},
                                                            answer=withdrawn, project_id=project_id)
+            fields, versions = await self._new_scene_versions(transaction, doc_ref, fields)
             # Every read is done (the owner was checked first); from here on, only the writes.
+            for version_ref, version in versions:
+                transaction.create(version_ref, version)
+                attempt.other_creates += 1
             transaction.create(answers.document(answer["answerId"]), answer)
             attempt.other_creates += 1
             transaction.update(doc_ref, fields)

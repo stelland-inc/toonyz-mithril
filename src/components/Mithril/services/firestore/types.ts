@@ -3243,6 +3243,8 @@ export interface Rc3DirectionApproval {
   approvedAt: Timestamp;
   /** Slice 3: the camera sides (viewpoints) approved with it, when the direction had any. */
   viewpointsDigest?: string | null;
+  /** Stage 2F: the Staging (who stands where) approved with it. */
+  stagingDigest?: string | null;
   /** Audit P0.3: the check errors the PD approved it with, and why. */
   override?: { reason?: string; codes?: string[] } | null;
 }
@@ -3793,6 +3795,11 @@ export interface Rc3Direction {
   sceneGraphs?: Record<string, Rc3SceneGraphEntry>;
   /** The direction digest the graphs were made for; stale when it differs from directionDigest. */
   sceneGraphDigest?: string | null;
+  /**
+   * Stage 2F: which Staging the direction has now (backend `rc4_staging_versions`, its switch only). An approval sends the
+   * `digest` back, so positions that changed after they were shown are not approved unseen.
+   */
+  stagingRecord?: { schema?: string; digest?: string; changedAt?: string } | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
   /** One truth per shot (backend `rc4_shot_agreement`): what is still open, as its `AGREE:` check errors say. */

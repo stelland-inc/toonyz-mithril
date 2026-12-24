@@ -107,6 +107,7 @@ async def submit_rc3_storyboard_job(
                 "script_changed",
                 "sheets_changed",
                 "step3_changed",  # CC-3
+                "staging_not_approved",  # stage 2F
                 *rc3_auto_start.AUTO_START_CODES,
             )
             else status.HTTP_404_NOT_FOUND

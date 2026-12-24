@@ -303,6 +303,9 @@ SWITCHES: tuple[S, ...] = (
     # tests/test_rc3_sc2_staging_off_baseline.py. Never turned on anywhere before the owner's paid check.
     S("rc3_staging_first_picture_enabled", "E", "what is already so in a shot's first picture: at_cut and doorway on the "
       "v4 staging prompt and reply schema", needs=("rc3_constrained_staging_v4_enabled",)),
+    # Spatial ownership, stage 2F (2026-12-23): no request to a model changes. Off and on: tests/test_rc4_staging_versions.py.
+    S("rc4_staging_versions_enabled", "E", "a Direction's Staging has versions: the approval names the Staging it is of, and a "
+      "picture or clip made from other positions than its shot has now is not used"),
     # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
     # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
     # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
@@ -758,6 +761,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Spatial ownership, stage 2: read by the same staging pass on the same path. Its off requests are the same baseline;
     # on, tests/test_rc3_first_picture.py.
     "rc3_staging_first_picture_enabled",
+    # Spatial ownership, stage 2F: read by the handlers, but it compares only a Direction that has the record, which the
+    # matrix's episodes do not; no request changes. On and off: tests/test_rc4_staging_versions.py.
+    "rc4_staging_versions_enabled",
     # E-04: read by the 03 handler (03 and its staging pass) and the 05 handler, which the matrix does not drive, and only
     # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
     # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.

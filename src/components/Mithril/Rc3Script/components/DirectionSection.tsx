@@ -737,7 +737,9 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
 
   const handleApprove = async (direction: Rc3Direction, reason?: string) => {
     if (!approver || !direction.directionDigest) return false;
-    if (reason) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason);
+    const shown = direction.stagingRecord?.digest;
+    if (shown) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason, shown);
+    else if (reason) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason);
     else await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
     return true;
   };

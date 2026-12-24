@@ -38,6 +38,7 @@ from app.core import (
     rc3_state_review,
     rc3_video,
     rc3_workflow,
+    rc4_staging_versions,
 )
 from app.core import rc3_source_version as sv
 from app.core import rc4_direction_facts as dfacts
@@ -80,6 +81,8 @@ class Rc3DirectionApprovalRequest(BaseModel):
     direction_digest: str
     approver_name: str = Field(default="", max_length=200)
     reason: str | None = Field(default=None, max_length=500)
+    # Stage 2F: the Staging the page showed (the Direction's ``stagingRecord.digest``); None when it had none.
+    staging_digest: str | None = Field(default=None, max_length=64)
 
 
 class Rc3StateReviewAnswerRequest(BaseModel):
@@ -324,6 +327,7 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
                 doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
                 changed_sheets=changed or [], sheets_unreadable=changed is None, fact_check=fact_check,
+                staging_seen=request.staging_digest,
             ),
         )
     except ApprovalRefusedError as refused:
@@ -394,6 +398,7 @@ async def approve_rc3_frames(request: Rc3FrameApprovalRequest, user: Authenticat
     if not direction:
         raise _refused(ApprovalRefusedError("not_found", "The direction is gone"))
     sources = await firestore_service.live_asset_sources(service, request.project_id, direction)
+    staged = rc4_staging_versions.staged(direction)
     qa_expected = rc3_video._acceptance_gate()[1]
     changed: list[dict[str, Any]] = []  # rewritten by every attempt of the transaction
 
@@ -405,7 +410,7 @@ async def approve_rc3_frames(request: Rc3FrameApprovalRequest, user: Authenticat
             if frame is None or asked.shot_id not in _shot_ids(storyboard):
                 raise ApprovalRefusedError("not_found", f"Shot {asked.shot_id} has no frame")
             if frame.get("imageKey") != asked.image_key or not rc3_video.frame_image_current(
-                    frame, storyboard, sources):
+                    frame, storyboard, sources, staged=staged):
                 raise ApprovalRefusedError(
                     "approval_refused", f"The picture of {asked.shot_id} changed. Look at it again.")
             acceptance, reasons = rc3_video.keyframe_blockers(frame, qa_expected, doubles_only=doubles_only)
@@ -560,6 +565,8 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
             beats=rc3_state_review.script_beats(run.get("script")),
             script_current=rc3_script.direction_is_current(run, doc), replaced=replaced, stored_answers=answers,
             by={"uid": user.uid, "role": "owner"}, at=at, ids=ids, derived=derived, ledger=ledger)
+        # Stage 2F: the answered scenes' new versions and the record that goes with them (off, and none kept: as they are).
+        fields = rc4_staging_versions.versioned(doc, fields, at=at, reason="state_review", answerId=answer["answerId"])
         report.clear()
         report.update(rc3_state_review.answer_report(doc, fields))
         return (answer, fields, ledger) if guarded else (answer, fields)

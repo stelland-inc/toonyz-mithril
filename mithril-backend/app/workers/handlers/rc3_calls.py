@@ -953,15 +953,17 @@ async def carry_frames(
     sources: dict[str, dict[str, Any]],
     scene_texts: dict[str, dict[str, str]] | None = None,
     skip: set[str] | None = None,
+    staged: dict[str, Any] | None = None,
 ) -> list[str]:
     """#1027 S14: copy approved, current frames of an earlier storyboard whose inputs are identical.
 
     Call after the new storyboard is stored. A frame that cannot be written is simply not carried (a
     person may draw it). ``skip``: shots the fact gate holds, which take no picture from anywhere.
 
-    #1037 D9: with ``scene_texts`` (gate on) a frame also needs the same ``sceneText`` record.
+    #1037 D9: with ``scene_texts`` (gate on) a frame also needs the same ``sceneText`` record. Stage 2F: with ``staged``
+    (``rc4_staging_versions.staged`` of this Direction) one drawn from other positions is not copied.
     """
-    from app.core import rc3_carry, rc3_storyboard, rc3_video
+    from app.core import rc3_carry, rc3_storyboard, rc3_video, rc4_staging_versions
     from app.services import rc3_places
 
     settings_doc = storyboard_doc.get("imageSettings") or {}
@@ -979,6 +981,8 @@ async def carry_frames(
         }
         if scene_texts is not None:
             entry["sceneText"] = scene_texts.get(frame["shot_id"]) or {}
+        if staged is not None:
+            entry["staging"] = rc4_staging_versions.shot_digest(staged, frame["shot_id"])
         new_frames.append(entry)
     candidates: list[dict[str, Any]] = []
     from app.services import rc4_step3_staleness
@@ -999,7 +1003,8 @@ async def carry_frames(
                     "_stamp": _stamp(old),
                     "shotOrder": [f["shot_id"] for f in old["storyboard"]["frames"]],
                     "frames": [f for f in frames
-                               if rc3_video.frame_approved(f, old, None, doubles_only=doubles_only)],
+                               if rc3_video.frame_approved(f, old, None, doubles_only=doubles_only,
+                                                           staged=rc4_staging_versions.staged(direction))],
                 }
             )
     candidates.sort(key=lambda c: c["_stamp"], reverse=True)
@@ -1040,11 +1045,12 @@ async def carry_clips(
     Call when the plan turns ready. Returns the carried shot IDs. #1037 D9: with ``scene_texts``
     (gate on) a clip also needs the same ``sceneText`` record, old and new.
     """
-    from app.core import rc3_carry, rc3_dialogue, rc3_video, rc3_voices
+    from app.core import rc3_carry, rc3_dialogue, rc3_video, rc3_voices, rc4_staging_versions
     from app.services import rc3_places
     from app.workers.handlers import rc3_lipsync
 
     direction = direction_doc.get("direction") or {}
+    staged = rc4_staging_versions.staged(direction_doc)  # stage 2F: a clip of other positions is not copied
     script = run.get("script") or {}
     # #1033 R7: one read of what picks a voice; a clip's speakers resolve from it below.
     genders, descriptions, picks = await rc3_lipsync.read_voice_context(project_id)
@@ -1078,6 +1084,8 @@ async def carry_clips(
         }
         if scene_texts is not None:
             new_shot["sceneText"] = scene_texts.get(shot_id) or {}
+        if staged is not None:
+            new_shot["staging"] = rc4_staging_versions.shot_digest(staged, shot_id)
         new_shots.append(new_shot)
     candidates: list[dict[str, Any]] = []
     from app.services import rc4_step3_staleness
@@ -1101,6 +1109,7 @@ async def carry_clips(
                     and rc3_video.clip_is_current(
                         c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
                         voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only, clips=clips,
+                        staged=rc4_staging_versions.staged(d),
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})
