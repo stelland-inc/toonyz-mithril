@@ -79,15 +79,35 @@ export interface PositionReview {
   /** How many causes: questions that go together count once. */
   holding: number;
   /** Stage 4B, only while it is on: how many decisions of each scene wait for its blocking, and the latest scene made again. */
-  restage?: { waiting: Record<string, number>; latest: SceneRestaging | null };
+  restage?: {
+    waiting: Record<string, number>;
+    /** Stage 4C, only while it is on: the decisions that wait for the direction's own words. */
+    waitingWords?: Record<string, number>;
+    latest: SceneRestaging | null;
+  };
+}
+
+/** What is made again: the blocking of a scene, or the words of the direction (stage 4C). */
+export type RestagePart = "staging" | "direction";
+/** One text of a shot, written again. */
+export interface RewrittenText {
+  shotId: string;
+  field: "entry_state" | "exit_state" | "composition" | "focus" | "camera_movement" | "audio_intent" | "acting";
+  who: string | null;
+  before: string;
+  after: string;
 }
 
 export type RestagingStatus = "running" | "ready" | "unmet" | "failed" | "outdated" | "approved" | "rejected" | "undone";
 export interface RestagedCorrection {
   questionId: string;
-  result: "met" | "unmet" | "unsure" | "own_words";
+  /** `read`: recorded as chosen beside new words, which the person is to read (`sentences`); code does not vouch for them. */
+  result: "met" | "unmet" | "unsure" | "own_words" | "read";
   /** Done, as the end of an action that goes on in the first picture: what is there at that moment is still the earlier value. */
   underWay?: boolean;
+  /** Stage 4C: the blocking still has another value and follows as its own step. */
+  stagingNext?: boolean;
+  sentences?: Array<{ shotId: string; field: RewrittenText["field"]; who: string | null; text: string }>;
   shotId: string;
   when: "start" | "end";
   what: PositionKind;
@@ -101,6 +121,7 @@ export interface RestagedCorrection {
 export interface SceneRestaging {
   id: string;
   sceneId: string;
+  part?: RestagePart;
   status: RestagingStatus;
   why: string | null;
   startedAt: string;
@@ -119,10 +140,14 @@ export interface SceneRestaging {
     newQuestions: Array<{ shotId: string; when: "start" | "end"; what: PositionKind; who: string; label: string }>;
     newItems: unknown[];
     scenes: string[];
+    texts?: RewrittenText[];
+    /** Sentences that came or went and are not surely about what was decided alone. */
+    alsoSaid?: Array<{ shotId: string; field: RewrittenText["field"]; sentence: string; gone: boolean }>;
   } | null;
 }
 export interface RestagePreview {
   sceneId: string;
+  part?: RestagePart;
   basis: Record<string, unknown>;
   shots: string[];
   decisions: number;
@@ -258,9 +283,10 @@ async function call<T>(path: string, body: object): Promise<T> {
 const post = (path: string, body: object) => call<PositionReview>(`position-review${path}`, body);
 
 /** Stage 4B. The preview is free; the start is one paid call, which the page's own dialog asks about first (`paidActions`). */
-export const previewRestage = (ids: PositionIds, sceneId: string) => call<RestagePreview>("scene-restaging/preview", { ...ids, sceneId });
+export const previewRestage = (ids: PositionIds, sceneId: string, part: RestagePart = "staging") =>
+  call<RestagePreview>("scene-restaging/preview", { ...ids, sceneId, part });
 export const startRestage = (ids: PositionIds, shown: RestagePreview) =>
-  call<PositionReview>("scene-restaging/start", { ...ids, sceneId: shown.sceneId, basis: shown.basis, maxUsd: shown.maxUsd, estimateUsd: shown.estimateUsd });
+  call<PositionReview>("scene-restaging/start", { ...ids, sceneId: shown.sceneId, part: shown.part ?? "staging", basis: shown.basis, maxUsd: shown.maxUsd, estimateUsd: shown.estimateUsd });
 export const decideRestage = (ids: PositionIds, restagingId: string, action: "approve" | "reject" | "undo") =>
   call<PositionReview>("scene-restaging/decision", { ...ids, restagingId, action });
 
@@ -301,8 +327,16 @@ const WHY: Record<string, TranslationKey> = {
   queue_failed: "rc4_restage_why_not_started",
   direction_replaced: "rc4_restage_refused_replaced",
 };
-/** Why a scene made again is not used, in the page's words. */
-export const restageWhyKey = (why: string | null): TranslationKey =>
+/** The same for the direction's words, where it is not the same. */
+const WHY_WORDS: Record<string, TranslationKey> = {
+  others_changed: "rc4_rewrite_why_others",
+  needs_split: "rc4_rewrite_why_needs_split",
+  check_failed: "rc4_rewrite_why_check_failed",
+  fact_conflict: "rc4_rewrite_why_fact_conflict",
+};
+/** Why what was made again is not used, in the page's words. */
+export const restageWhyKey = (why: string | null, part: RestagePart = "staging"): TranslationKey =>
+  (part === "direction" && why && WHY_WORDS[why]) ||
   (why && (WHY[why] ?? (WHOLE.has(why) ? "rc4_restage_refused_whole" : undefined))) || "rc4_restage_why_other";
 
 export const readPositionReview = (ids: PositionIds) => post("", ids);

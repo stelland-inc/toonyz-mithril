@@ -53,6 +53,7 @@ SPEND = "rc4_scene_restage"  # its name on the ledger and in the spend gate
 RUNNING, READY, UNMET, FAILED, OUTDATED, APPROVED, REJECTED, UNDONE = (
     "running", "ready", "unmet", "failed", "outdated", "approved", "rejected", "undone")
 MET, NOT_MET, UNSURE, OWN_WORDS = "met", "unmet", "unsure", "own_words"
+READ = "read"  # stages 4C and 4D: the data beside the new words has it; whether the sentences tell it, a person reads
 NOT_AS_CHOSEN, OTHERS_CHANGED = "not_as_chosen", "others_changed"
 
 _STATE = frozenset({positions.PRESENT, positions.PLACE, positions.POSTURE, positions.DOOR})  # carried from shot to shot
@@ -89,15 +90,16 @@ def canon(value: Any) -> str:
 # --- what is to be corrected ----------------------------------------------------------------------------------------------
 
 
-def corrections(doc: dict[str, Any], run: dict[str, Any] | None, scene_id: str | None = None) -> list[dict[str, Any]]:
-    """The decisions that wait for the staging to be corrected, of ``scene_id`` or of every scene, in the Direction's order."""
+def corrections(doc: dict[str, Any], run: dict[str, Any] | None, scene_id: str | None = None, part: str = positions.STAGING) -> list[dict[str, Any]]:
+    """The decisions that wait for the staging (or, ``part``, for Direction's words) to be corrected, of ``scene_id`` or of every scene,
+    in the Direction's order. ``now``: what that part has."""
     out, called = [], positions.said_names(run)
     for q in positions.review(doc, run)["questions"]:
         d = q["decision"]
-        if q["state"] == positions.WAITING and d["target"] == positions.STAGING and scene_id in (None, q["sceneId"]):
+        if q["state"] == positions.WAITING and d["target"] == part and scene_id in (None, q["sceneId"]):
             out.append({"questionId": q["id"], "decisionId": d["decisionId"], "choice": d["choice"], "words": d["words"],
                         "value": d["value"], **{k: q[k] for k in ("sceneId", "shotId", "when", "what", "who", "label", "moments")},
-                        "now": q["staging"]["value"], "name": q["label"] or called.get(q["who"], "")})
+                        "now": q[part]["value"], "name": q["label"] or called.get(q["who"], "")})
     return out
 
 
@@ -344,7 +346,7 @@ def as_record(stored: dict[str, Any], graph: dict[str, Any], model: str) -> dict
 
 def _held(doc: dict[str, Any], c: dict[str, Any], scene: positions._Scene) -> tuple[str, bool]:
     """Whether the decision is so in ``scene`` (staged again; ``doc`` with it), and whether it is only on its way there. A chosen value
-    is always Direction's own (``positions.targets``), so its comparison answers it. Where that says nothing at all, there is nothing left
+    is always Direction's own (``positions.targets``; since stage 4C also one it was given), so its comparison answers it. Where that says nothing at all, there is nothing left
     to compare, as of somebody who is gone: done only if that is what was chosen, never "cannot be told"."""
     if c["choice"] == positions.WORDS:
         return OWN_WORDS, False
@@ -355,6 +357,9 @@ def _held(doc: dict[str, Any], c: dict[str, Any], scene: positions._Scene) -> tu
         on_its_way |= any(f.get("why") == mismatch.UNDER_WAY for f in facts)
         gone = mismatch.AGREE if scene.staged(scene.ids.index(m["shotId"]), m["when"], c["what"], c["who"]) == c["value"] else mismatch.DIFFER
         found += [f["status"] for f in facts] or [gone]
+        spot = c["value"].get("zone") if c["what"] == positions.PLACE else None
+        if spot and found[-1] == mismatch.AGREE and (scene.staged(scene.ids.index(m["shotId"]), m["when"], c["what"], c["who"]) or {}).get("zone") != spot:
+            found.append(mismatch.UNKNOWN)  # the right room, and not the spot that was picked in it (stage 4C)
     result = NOT_MET if mismatch.DIFFER in found else UNSURE if mismatch.UNKNOWN in found else MET
     return result, on_its_way and result == MET
 

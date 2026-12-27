@@ -35,7 +35,7 @@ describe("Stage 4B scene restaging proxies", () => {
   });
 
   it.each([
-    ["preview", preview, { ...IDS, sceneId: "S1", extra: 1 }, { ...SENT, scene_id: "S1" }],
+    ["preview", preview, { ...IDS, sceneId: "S1", part: "direction", extra: 1 }, { ...SENT, scene_id: "S1", part: "direction" }],
     ["start", start, { ...IDS, sceneId: "S1", basis: { a: 1 }, maxUsd: 0.57, estimateUsd: 0.3 }, { ...SENT, scene_id: "S1", basis: { a: 1 }, max_usd: 0.57 }],
     ["decision", decide, { ...IDS, restagingId: "a1", action: "undo", by: "x" }, { ...SENT, restaging_id: "a1", action: "undo" }],
   ])("%s forwards only what the server takes", async (name, route, body, sent) => {
@@ -48,6 +48,8 @@ describe("Stage 4B scene restaging proxies", () => {
   it("asks before the start only, with the price the server gave", () => {
     const body = JSON.stringify({ ...IDS, sceneId: "S1", maxUsd: 0.57, estimateUsd: 0.3 });
     expect(matchPaidRequest(`${URL}/start`, "POST", body)).toMatchObject({ kind: "scene_restage", estimateUsd: 0.3, estimateMaxUsd: 0.57, projectId: "p1" });
+    const words = JSON.stringify({ ...IDS, sceneId: "S1", part: "direction", maxUsd: 0.62, estimateUsd: 0.2 });
+    expect(matchPaidRequest(`${URL}/start`, "POST", words)).toMatchObject({ kind: "direction_rewrite", estimateUsd: 0.2, estimateMaxUsd: 0.62 });
     expect(matchPaidRequest(`${URL}/preview`, "POST", body)).toBeNull();
     expect(matchPaidRequest(`${URL}/decision`, "POST", body)).toBeNull();
   });

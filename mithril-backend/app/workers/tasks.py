@@ -1828,7 +1828,7 @@ async def process_rc4_first_viewer(cut_id: str, look_id: str, uid: str) -> dict:
 @broker.task
 @isolate_job_scope
 async def process_rc4_scene_restage(project_id: str, run_id: str, direction_id: str, restaging_id: str, uid: str) -> dict:
-    """Step 4 task (stage 4B): one scene staged again with a person's decisions. Its document says how it stands
+    """Step 4 task (stage 4B): one scene staged again with a person's decisions, or (4C) words of its shots written again. Its document says how it stands
     (``directions/{d}/sceneRestagings/{id}``); a task delivered twice pays once (``rc4_scene_restage.take``)."""
     from fastapi import HTTPException
 

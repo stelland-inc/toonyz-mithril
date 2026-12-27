@@ -7168,9 +7168,11 @@ class Rc3RunService:
 
     async def scene_restaging(self, project_id: str, run_id: str, direction_id: str, restaging_id: str | None, decide: Any) -> dict | None:
         """Stage 4B: one step of a scene staged again, in one transaction. ``decide(rc4_scene_restage.Moment)`` returns None (nothing
-        is written) or ``{attempt, fields?}``: the attempt's whole document (``sceneRestagings/{id}``), which the Direction then names as
+        is written) or ``{attempt, fields?, absent?}``: the attempt's whole document (``sceneRestagings/{id}``), which the Direction then names as
         its latest unless a later one has taken its place, and, for an approval or an undo, the Direction's fields with their scene
-        versions, as ``rc4_staging_versions.versioned`` gives them. Never ``approval``: it stops standing by itself."""
+        versions, as ``rc4_staging_versions.versioned`` gives them. Stage 4C: or with their words written again and what follows from those,
+        and no staging; ``absent`` names the fields its undo takes away again. Never ``approval``: it stops standing by itself."""
+        from app.core import rc4_direction_positions
         from app.core import rc4_scene_restage as core
         from app.services.rc4_scene_restage import Moment
 
@@ -7193,8 +7195,10 @@ class Rc3RunService:
             if done is None:
                 return None
             attempt, fields = done["attempt"], dict(done.get("fields") or {})
-            if attempt["id"] != restaging_id or "approval" in fields or (
-                    fields and not {"sceneGraphs", "stagingRecord", "sceneVersions"} <= set(fields)):
+            absent = set(done.get("absent") or [])
+            words = {"direction", "directionDigest", "sceneGraphDigest", rc4_direction_positions.KEY} <= set(fields) and "sceneGraphs" not in fields
+            if attempt["id"] != restaging_id or "approval" in {*fields, *absent} or (
+                    fields and not words and not {"sceneGraphs", "stagingRecord", "sceneVersions"} <= set(fields)):
                 raise ValueError("A scene staged again is written whole, with its versions, and never with an approval")
             fields, versions = await self._new_scene_versions(transaction, ref, fields)
             for version_ref, version in versions:
@@ -7202,6 +7206,7 @@ class Rc3RunService:
             transaction.set(attempts.document(restaging_id), attempt)
             if read.get(restaging_id) is None or named == restaging_id:
                 fields[core.FIELD] = {k: attempt[k] for k in ("id", "sceneId", "status", "startedAt")}
+            fields.update(dict.fromkeys(absent, firestore.DELETE_FIELD))
             if fields:
                 transaction.update(ref, fields)
             return done

@@ -41,8 +41,8 @@ describe('SceneRestageSection', () => {
     show({ waiting: { S03_HALL: 1 }, latest: null });
     fireEvent.click(screen.getByTestId('restage-start-S03_HALL'));
     await waitFor(() => expect(onReview).toHaveBeenCalledWith(after));
-    expect(sent(0)).toEqual(['/api/rc3-approvals/direction/scene-restaging/preview', { ...IDS, sceneId: 'S03_HALL' }]);
-    expect(sent(1)).toEqual(['/api/rc3-approvals/direction/scene-restaging/start', { ...IDS, sceneId: 'S03_HALL', basis: PREVIEW.basis, maxUsd: 0.57, estimateUsd: 0.3 }]);
+    expect(sent(0)).toEqual(['/api/rc3-approvals/direction/scene-restaging/preview', { ...IDS, sceneId: 'S03_HALL', part: 'staging' }]);
+    expect(sent(1)).toEqual(['/api/rc3-approvals/direction/scene-restaging/start', { ...IDS, sceneId: 'S03_HALL', part: 'staging', basis: PREVIEW.basis, maxUsd: 0.57, estimateUsd: 0.3 }]);
   });
 
   it('starts nothing when the preview refuses, and says why', async () => {
@@ -68,6 +68,26 @@ describe('SceneRestageSection', () => {
     cleanup();
     show({ waiting: { S03_HALL: 1, S04_ROOF: 2 }, latest: latest() });
     expect(screen.queryByTestId('restage-start-S04_ROOF')).toBeNull();
+  });
+
+  it('gives the sentence of a choice to read and never says it is done', () => {
+    show({ waiting: {}, latest: latest({ part: 'direction', result: { ...result, corrections: [{ ...correction, result: 'read', sentences: [{ shotId: 'S03_SH01', field: 'exit_state', who: null, text: 'She is up.' }, { shotId: 'S03_SH01', field: 'acting', who: 'C_MINA', text: 'She sinks into the armchair.' }] }] } }) });
+    const row = screen.getByTestId('restage-correction-q1').textContent ?? '';
+    expect(row).toContain(t('rc4_restage_result_read'));
+    expect(row).toContain('She sinks into the armchair.');
+    expect(row).not.toContain(t('rc4_restage_result_met'));
+    expect(row).toContain('She is up.');
+    expect(row).not.toMatch(/S03_|C_MINA|exit_state/);
+  });
+
+  it('names the sentences that may be about somebody nobody decided about', () => {
+    show({ waiting: {}, latest: latest({ part: 'direction', result: { ...result, corrections: [correction], alsoSaid: [
+      { shotId: 'S03_SH01', field: 'exit_state', sentence: 'The guest has left.', gone: false }, { shotId: 'S03_SH01', field: 'exit_state', sentence: 'The guest waits.', gone: true }] } }) });
+    const rows = [...screen.getByTestId('restage-also-said').querySelectorAll('li')].map((x) => x.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('The guest has left.');
+    expect(rows[1]).toContain('The guest waits.');
+    expect(rows.join()).not.toMatch(/S03_/);
   });
 
   it('shows what came back beside what was there, and what else changed, before it is approved', async () => {
@@ -145,5 +165,35 @@ describe('SceneRestageSection', () => {
     expect(onReload).toHaveBeenCalled();
     cleanup();
     expect(show({ waiting: {}, latest: latest({ status: 'approved', undo: false }) }).container.textContent).toBe('');
+  });
+
+  // --- stage 4C: the words of the direction ---
+
+  it('has the words of a scene written before its blocking is made', async () => {
+    replies({ body: { ...PREVIEW, part: 'direction' } }, { body: after });
+    show({ waiting: { S03_HALL: 1, S04_ROOF: 1 }, waitingWords: { S03_HALL: 2 }, latest: null });
+    expect(screen.getByTestId('restage-S03_HALL').textContent).toContain(interpolate(t('rc4_rewrite_line'), { count: '2' }));
+    expect(screen.getByTestId('restage-S04_ROOF').textContent).toContain(interpolate(t('rc4_restage_line'), { count: '1' }));
+    fireEvent.click(screen.getByTestId('restage-start-S03_HALL'));
+    await waitFor(() => expect(onReview).toHaveBeenCalledWith(after));
+    expect(sent(0)[1]).toEqual({ ...IDS, sceneId: 'S03_HALL', part: 'direction' });
+    expect(sent(1)[1]).toMatchObject({ part: 'direction', basis: PREVIEW.basis, maxUsd: 0.57 });
+  });
+
+  it('shows every sentence before and after, and says when the blocking still follows', () => {
+    show({ waiting: {}, waitingWords: {}, latest: latest({ part: 'direction', result: {
+      ...result, corrections: [{ ...correction, stagingNext: true }],
+      texts: [{ shotId: 'S03_SH01', field: 'acting', who: 'C_MINA', before: 'She stands.', after: 'She sits down.' }, { shotId: 'S03_SH01', field: 'exit_state', who: null, before: '', after: 'Mina sits.' }] } }) });
+    const said = screen.getByTestId('restage-texts').textContent;
+    for (const words of ['She stands.', 'She sits down.', 'Mina sits.', t('rc4_rewrite_text_none'), t('rc4_rewrite_acting'), t('rc3_direction_edit_exit_state')]) expect(said).toContain(words);
+    expect(screen.getByTestId('restage-correction-q1').textContent).toContain(t('rc4_rewrite_staging_next'));
+    expect(screen.getByTestId('restage-ready').textContent).not.toMatch(/C_MINA|S03_|exit_state|acting/);
+  });
+
+  it.each([['needs_split', 'rc4_rewrite_why_needs_split'], ['check_failed', 'rc4_rewrite_why_check_failed'], ['fact_conflict', 'rc4_rewrite_why_fact_conflict'],
+    ['others_changed', 'rc4_rewrite_why_others'], ['not_usable', 'rc4_restage_why_unusable']] as const)('says why new words are not used: %s', (why, key) => {
+    show({ waiting: {}, waitingWords: { S03_HALL: 1 }, latest: latest({ part: 'direction', status: 'failed', why, result: null }) });
+    expect(screen.getByTestId('restage-not-used').textContent).toContain(t(key));
+    expect(screen.queryByTestId('restage-approve')).toBeNull();
   });
 });

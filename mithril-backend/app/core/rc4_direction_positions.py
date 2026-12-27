@@ -166,17 +166,48 @@ def record(direction: dict[str, Any], said: list[Any] | None, script: dict[str, 
     out: dict[str, Any] = {}
     dropped: list[dict[str, Any]] = []
     for shot, positions in zip(shots, said, strict=True):
-        shot_id = str(shot.get("shot_id"))
-        if not isinstance(positions, dict) or not all(isinstance(positions.get(when), dict) for when in (START, END)):
-            dropped.append({"shot": shot_id, "why": MISSING if positions is None else INVALID})
-            continue
-        moments = {}
-        for when in (START, END):
-            moments[when], lost = _settled(positions[when], when == START, cast, plans.get(str(shot.get("scene_id"))))
-            dropped += [{"shot": shot_id, "when": when, **d} for d in lost]
-        out[shot_id] = {"words": words_digest(shot), **moments}
+        data, lost = _of_shot(shot, positions, cast, plans)
+        dropped += lost
+        if data is not None:
+            out[str(shot.get("shot_id"))] = data
     return {"schema": SCHEMA, "shots": out, "plans": {k: dict(p) for k, p in plans.items()},
             "dropped": dropped[:_LISTED]}
+
+
+def _of_shot(shot: dict[str, Any], positions: Any, cast: set[str], plans: dict[str, dict[str, Any]]) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    shot_id = str(shot.get("shot_id"))
+    if not isinstance(positions, dict) or not all(isinstance(positions.get(when), dict) for when in (START, END)):
+        return None, [{"shot": shot_id, "why": MISSING if positions is None else INVALID}]
+    moments, dropped = {}, []
+    for when in (START, END):
+        moments[when], lost = _settled(positions[when], when == START, cast, plans.get(str(shot.get("scene_id"))))
+        dropped += [{"shot": shot_id, "when": when, **d} for d in lost]
+    return {"words": words_digest(shot), **moments}, dropped
+
+
+def rewritten(kept: dict[str, Any], direction: dict[str, Any], said: dict[str, Any], script: dict[str, Any],
+              story_pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The record ``kept`` with the shots of ``said`` (``{shot_id: positions}``) as they are told now, their words in ``direction`` having
+    been written again (stage 4C). Every other shot, and the place plans, stay as they were kept."""
+    cast, shots = _cast(direction, script, story_pack), dict(kept.get("shots") or {})
+    dropped = [d for d in kept.get("dropped") or [] if d.get("shot") not in said]
+    for shot in direction.get("shots") or []:
+        if (shot_id := str(shot.get("shot_id"))) in said:
+            data, lost = _of_shot(shot, said[shot_id], cast, kept.get("plans") or {})
+            dropped += lost
+            shots.pop(shot_id, None)
+            if data is not None:
+                shots[shot_id] = data
+    order = {str(s.get("shot_id")): k for k, s in enumerate(direction.get("shots") or [])}
+    return {**kept, "shots": dict(sorted(shots.items(), key=lambda x: order.get(x[0], len(order)))), "dropped": dropped[:_LISTED]}
+
+
+def as_told(data: dict[str, Any]) -> dict[str, Any]:
+    """A shot's kept positions as Direction writes them (``POSITIONS_SCHEMA``): every value a string, empty where it says nothing."""
+    def text(value: Any) -> str:
+        return "" if value is None else ("yes" if value else "no") if isinstance(value, bool) else str(value)
+    return {when: {"people": [{k: text(v) for k, v in p.items()} for p in data[when]["people"]],
+                   "doors": [{k: text(v) for k, v in d.items()} for d in data[when]["doors"]]} for when in (START, END)}
 
 
 def of_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] | None:

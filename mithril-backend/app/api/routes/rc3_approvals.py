@@ -45,6 +45,7 @@ from app.core import (
 )
 from app.core import rc3_source_version as sv
 from app.core import rc4_direction_facts as dfacts
+from app.core import rc4_direction_rewrite as rc4_direction_rewrite_core
 from app.core import rc4_first_frame_voice as first_frame_voice
 from app.core import rc4_scene_restage as rc4_scene_restage_core
 from app.core.credit_limit import JOB_ESTIMATE_USD
@@ -128,9 +129,10 @@ class Rc4PositionDecisionRequest(Rc4PositionReviewRequest):
 
 
 class Rc4SceneRestageRequest(Rc4PositionReviewRequest):
-    """Stage 4B: one scene of a Direction."""
+    """Stage 4B: one scene of a Direction. Stage 4C: ``part`` "direction", the words of its shots a decision is about."""
 
     scene_id: str = Field(min_length=1, max_length=200)
+    part: Literal["staging", "direction"] = "staging"
 
 
 class Rc4SceneRestageStartRequest(Rc4SceneRestageRequest):
@@ -723,7 +725,7 @@ async def preview_rc4_scene_restage(request: Rc4SceneRestageRequest, user: Authe
     refused here."""
     await _may_restage(request, user)
     try:
-        return await rc4_scene_restage.preview(get_rc3_run_service(), _restage_ids(request), request.scene_id)
+        return await rc4_scene_restage.preview(get_rc3_run_service(), _restage_ids(request), request.scene_id, request.part)
     except rc4_scene_restage_core.SceneRestageError as refused:
         raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
 
@@ -736,7 +738,7 @@ async def start_rc4_scene_restage(request: Rc4SceneRestageStartRequest, user: Au
     service, ids = get_rc3_run_service(), _restage_ids(request)
     await enforce_spend(user.uid, rc4_scene_restage_core.SPEND, {"usd": request.max_usd})
     try:
-        attempt = await rc4_scene_restage.start(service, ids, request.scene_id, user.uid, request.basis, request.max_usd)
+        attempt = await rc4_scene_restage.start(service, ids, request.scene_id, user.uid, request.basis, request.max_usd, request.part)
     except rc4_scene_restage_core.SceneRestageError as refused:
         raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
     try:
@@ -747,7 +749,7 @@ async def start_rc4_scene_restage(request: Rc4SceneRestageStartRequest, user: Au
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={
                 "code": "queue_failed", "message": "It could not be started. Nothing was charged.", "errors": []}) from err
         logger.warning("[RC4-RESTAGE] %s was taken although the queue answered with an error", attempt["id"], exc_info=True)
-    logger.info(f"[RC3-APPROVAL] scene {request.scene_id} of direction {request.direction_id} is staged again ({attempt['id']}) by {user.uid}")
+    logger.info(f"[RC3-APPROVAL] scene {request.scene_id} of direction {request.direction_id}: {request.part} is made again ({attempt['id']}) by {user.uid}")
     return await _reviewed(service, request, *await _direction_and_run(service, request))
 
 
@@ -893,6 +895,7 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         **({"positionReview": True} if rc4_position_review.on(settings) else {}),
         # Stage 4B: a scene can be staged again with what was decided; sent only while on.
         **({"sceneRestage": True} if rc4_scene_restage_core.on(settings) else {}),
+        **({"directionRewrite": True} if rc4_direction_rewrite_core.on(settings) else {}),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": True,
         # #1072: the script editor offers correction-category chips.

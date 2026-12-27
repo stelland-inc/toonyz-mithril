@@ -2933,3 +2933,37 @@ drawings and clips go stale (`rc4_staging_versions_enabled`), the approval of th
 earlier one cannot be made again alone once those have changed. (5) That the reply's length limit counts the model's thinking, on which the
 maximum price rests, is to be confirmed in the paid check. (6) A Direction staged before the switches it
 needs, or whose stored scenes today's engine no longer reproduces, cannot have one scene made again: the page says the whole Direction has to be.
+
+## Spatial ownership, stage 4C: the words of one shot written again as was decided (`rc4_direction_rewrite_enabled`)
+
+Built 2026-12-28 behind `rc4_direction_rewrite_enabled`, **off in every environment and in no quality profile**. It does nothing unless all
+of stage 4B is on, `rc4_scene_restage_enabled` included. With it on, a decision that Direction's own words are wrong can be carried out: the
+shots it is about are written again **once** for a price shown before, the page has every changed text beside the one before, and nothing
+changes before the person approves. An approved one can be put back exactly while nothing else has changed. The price, the one call, the
+approval and the undo are stage 4B's.
+
+How it is held:
+
+- **Only words and positions of the shots a decision is about.** Shot number, script lines, purpose, length, who acts and every other shot are
+  never taken from the reply. What is said aloud stays word for word. A shot that cannot tell it without a cut says so and is refused
+  (`needs_split`, stage 4D).
+- **Code never says that a sentence tells the choice.** It checks that the positions beside the words have it and that a sentence of that moment
+  was changed, and refuses a sentence that plainly tells another thing. The page then says "recorded as you chose, please read the sentence" and
+  shows the sentence of each moment. A reader that did say "done" was tried and removed: in three rounds of review ordinary sentences
+  passed it ("In the photograph, the host is standing").
+- **Nobody else.** Data about anybody no decision is about is put back where no new sentence names them. What contradicts it is refused, and
+  every sentence that came or went and is not surely about the decided alone is listed to be read.
+- **The staging is kept**, and a decision that neither side had goes on to stage 4B without being asked again.
+
+| Status | Stage 4C |
+|---|---|
+| Free validation | Seven tries on six stored scenes with invented replies: right ones pass all marks; replies that change nothing, change more than was asked, or are broken are all caught |
+| Tests | 2026-12-28, on the final code: 87 of its own, 55 of the word reader, stage 4B 57, closure 548, switch matrix 196 of 196, emulator 5 of 5, page 110 of the parts concerned, types and lint clean. Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
+| Independently reviewed | 2026-12-28, by one reviewer who did not write it, four rounds. The first three NOT READY; the High of the last two was one and the same: code said "done" for sentences that did not say it. Closed by taking that answer away. Fourth: READY WITH CONDITIONS, no High. Its two Mediums (data that leaves the choice out or has another word was offered; unchanged texts that may contradict were not shown) are fixed and tested, and were not reviewed again, as the reviewer advised. Accepted, Low, beside the list below: an approval can count again when, after an undo, the very same words are approved a second time; a true sentence with two steps about somebody else ("sits, then gets up") is refused |
+| Paid validation | One small trial, 2026-12-28, within the owner's $10 for the rest of stage 4: $0.73, seven tries on six scenes with 15 planted mistakes, one request each, and one staging after it. 15 of 15 decisions are in the positions as chosen, six of six could be approved and undone exactly, nothing locked changed, the one that needs a cut was refused. A reader who did not know what was right found 15 of 17 decided things in the new words by the frozen marking, which asked for 16: **that mark failed**. Both misses are "bar" for "the bar"; by meaning it is 17 of 17. No corrected shot contradicts itself, three of the planted ones did. It is no rate: short scenes, planted mistakes, no page, queue or store |
+
+Before it is turned on: (1) stage 4B's list. (2) Accepted, Low: a reply that corrects only the positions, because the sentence was right all
+along, is refused after it was paid for (the prompt asks for the sentence to be written plainly in any case; accepting it would let an approval
+given before an undo stand after it); speech after a colon without quotation marks is not protected; a new sign or note in quotation marks is
+refused; a fuller sentence about somebody else with fuller data is refused; that the words come before the staging is kept by the page
+only, the server would take them the other way round.

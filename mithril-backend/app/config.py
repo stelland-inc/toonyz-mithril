@@ -650,6 +650,12 @@ class Settings(BaseSettings):
     # only with ``rc4_position_review_enabled``, ``rc4_staging_versions_enabled`` and the v4 staging with its readers. OFF everywhere and
     # in no quality profile. Off, its addresses answer 404 and nothing else changes (tests/test_rc4_scene_restage.py).
     rc4_scene_restage_enabled: bool = False
+    # Spatial ownership, stage 4C (2026-12-28, ``app/core/rc4_direction_rewrite.py``): a person has the words of the shots they decided
+    # about written again in Direction, the same way stage 4B stages a scene again: the price first, one call at most, nothing used before
+    # they approve it, and it can be undone. Shot numbers, script lines, shot boundaries and every other shot are kept by code. A PAID call:
+    # turning it on anywhere needs the owner's paid check first. Works only with ``rc4_scene_restage_enabled`` and all that needs. OFF
+    # everywhere and in no quality profile. Off, nothing changes (tests/test_rc4_direction_rewrite.py).
+    rc4_direction_rewrite_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

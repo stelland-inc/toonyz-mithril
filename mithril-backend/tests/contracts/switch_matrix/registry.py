@@ -317,6 +317,10 @@ SWITCHES: tuple[S, ...] = (
     # paid check.
     S("rc4_scene_restage_enabled", "E", "a person has one scene staged again with what they decided, sees the price first, and "
       "approves what comes back or not"),
+    # Spatial ownership, stage 4C (2026-12-28): off and on, tests/test_rc4_direction_rewrite.py. Never turned on anywhere before the
+    # owner's paid check.
+    S("rc4_direction_rewrite_enabled", "E", "a person has the words of the shots they decided about written again in Direction, sees the "
+      "price first, and approves what comes back or not"),
     # Consistency audit (2026-12-24): off and on, tests/test_rc4_position_names.py. Never turned on anywhere before the owner's paid
     # check.
     S("rc4_position_names_enabled", "E", "v4 staging also says which of its zones and openings the room and door names in Direction's "
@@ -783,6 +787,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_position_review_enabled",
     # Its one request is made by its own task, on a person's press, which the matrix does not drive: tests/test_rc4_scene_restage.py.
     "rc4_scene_restage_enabled",
+    # The same task and press: tests/test_rc4_direction_rewrite.py.
+    "rc4_direction_rewrite_enabled",
     # Spatial ownership, stage 3: read by the 03 handler, which the matrix does not drive. Its off and on requests are
     # tests/test_rc4_direction_positions.py.
     "rc4_direction_positions_enabled",
