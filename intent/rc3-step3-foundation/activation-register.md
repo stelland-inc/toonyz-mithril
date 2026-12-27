@@ -3007,3 +3007,16 @@ another scene became the latest one; the comparison with the first version shows
 unseen voice says is not noticed when it is given to another unseen voice, or when it repeats an acted line. An audio text that quoted only the
 beginning of an acted line and drops it is refused. A door with another name counts as the scene's only door where no name links exist (stage 4A's
 rule).
+
+### Phase end of stage 4 (4A to 4D), 2026-12-28, on `c9555e999`
+
+| Check | Result |
+|---|---|
+| Full backend suite, seeds 0, 1, 12345 | 40,969 tests each; 0 new failures against the base `887761f9a` and against stage 3 |
+| Python 3.11 | 40,772 tests, the 29 failures of stage 3 and no other; the gate's own verdict is FAIL, because this step has no run of the base beside it. The switch matrix alone with 4 GB: 197 of 197 |
+| Emulator, every suite | 141 of 141 |
+| Front end (on `2b1acd9d3`; nothing of it changed since) | 11,090 tests, type check clean, lint without errors on the changed folders |
+
+A first run on `2b1acd9d3` had one new failure (stage 4D read the staging prompt switch itself); fixed in `c9555e999`, then everything was run again.
+**Not shown by any of this:** that nine of ten questions the app asks are real ones on new scenes, and how all of it works through the real page
+and queue. Every switch of stages 2F to 4D stays off.
