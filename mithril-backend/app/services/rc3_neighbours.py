@@ -27,7 +27,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core import rc3_storyboard, rc3_video, rc4_object_look
+from app.core import rc3_storyboard, rc3_video, rc4_object_look, rc4_staging_versions
 from app.services import rc3_places
 
 logger = logging.getLogger(__name__)
@@ -60,10 +60,12 @@ def neighbours(direction_doc: dict[str, Any] | None, shot_id: str) -> tuple[str 
     return rc3_storyboard.scene_neighbours((direction_doc or {}).get("direction"), shot_id)
 
 
-def usable(frame: dict[str, Any] | None, shot_id: str, storyboard_doc: dict[str, Any]) -> bool:
-    """A neighbour frame worth sending: done, drawn from its current text, and approved or not failed hard."""
+def usable(frame: dict[str, Any] | None, shot_id: str, storyboard_doc: dict[str, Any],
+           staged: dict[str, Any] | None = None) -> bool:
+    """A neighbour frame worth sending: done, drawn from its current text (and, with ``staged``, its current positions:
+    ``rc4_staging_versions``), and approved or not failed hard."""
     frame = {**(frame or {}), "shotId": shot_id}
-    if not frame.get("imageUrl") or not rc3_video.frame_image_current(frame, storyboard_doc):
+    if not frame.get("imageUrl") or not rc3_video.frame_image_current(frame, storyboard_doc, staged=staged):
         return False
     approval = frame.get("approval") or {}
     if approval and approval.get("imageKey") == frame.get("imageKey"):
@@ -99,7 +101,8 @@ def _when(plan: dict[str, Any]) -> float:
 
 
 async def current_clip(
-    runs: Any, ids: tuple[str, str, str, str], storyboard_doc: dict[str, Any], shot_id: str, frame: dict[str, Any]
+    runs: Any, ids: tuple[str, str, str, str], storyboard_doc: dict[str, Any], shot_id: str, frame: dict[str, Any],
+    staged: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The shot's clip on the newest plan that still fits the storyboard, when it is done and current; else None."""
     plans = [p for p in await runs.list_video_plans(*ids) if rc3_video.plan_is_current(p, storyboard_doc)]
@@ -111,7 +114,7 @@ async def current_clip(
         return None
     doubles_only = await rc3_places.doubles_only_images(runs, ids[0], [frame])
     if rc3_video.clip_is_current(clip, {**frame, "shotId": shot_id}, storyboard_doc, plan,
-                                 doubles_only=doubles_only):
+                                 doubles_only=doubles_only, staged=staged):
         return clip
     return None
 
@@ -162,6 +165,9 @@ async def gather(
     with ``accept`` (``accept_clip``), a neighbour frame (the previous shot's clip) counts only when it also passes it,
     called with the doc and its shot ID; None (the default) changes nothing."""
     before_id, after_id = neighbours(direction_doc, shot_id)
+    # Stage 2F: a picture or clip of other positions than its shot has now is no neighbour. None: nothing more is compared.
+    record = rc4_staging_versions.staged(direction_doc)
+    staged = {"staged": record} if record is not None else {}
     out: dict[str, Any] = {"images": [], "labels": [], "roles": [], "text": None,
                            "record": {"before": None, "after": None}}
     try:
@@ -171,10 +177,10 @@ async def gather(
     if before_id and room > len(out["images"]):
         try:
             frame = await runs.get_frame(*ids, before_id) or {}
-            if usable(frame, before_id, storyboard_doc) and (accept is None or accept(frame, before_id)):
+            if usable(frame, before_id, storyboard_doc, **staged) and (accept is None or accept(frame, before_id)):
                 image, source, label = None, BEFORE_FRAME, LABEL_PREVIOUS
                 try:
-                    clip = await current_clip(runs, ids, storyboard_doc, before_id, frame)
+                    clip = await current_clip(runs, ids, storyboard_doc, before_id, frame, **staged)
                     if clip is not None and (accept_clip is None or accept_clip(clip, before_id)):
                         image = await clip_last_frame(clip, download)
                         if image is not None:
@@ -193,7 +199,7 @@ async def gather(
     if after_id and room > len(out["images"]):
         try:
             frame = await runs.get_frame(*ids, after_id) or {}
-            if usable(frame, after_id, storyboard_doc) and (accept is None or accept(frame, after_id)):
+            if usable(frame, after_id, storyboard_doc, **staged) and (accept is None or accept(frame, after_id)):
                 out["images"].append(await download(frame["imageUrl"]))
                 out["labels"].append(LABEL_NEXT)
                 out["roles"].append(ROLE_AFTER)
@@ -206,6 +212,7 @@ async def gather(
 async def same_view(
     runs: Any, ids: tuple[str, str, str, str], storyboard_doc: dict[str, Any], earlier: str | None, *,
     download: Download, behind: bool, accept: Callable[[dict[str, Any], str], bool] | None = None, moved: bool = False,
+    staged: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Step 6 story audit (2026-12-19, ``rc4_clip_joins_enabled``): the picture of the shot this one comes back to
     (``rc3_world_model.comes_back_to``): ``{image, label, role, record}``, or None. The shot between showed something else,
@@ -215,7 +222,7 @@ async def same_view(
         return None
     try:
         frame = await runs.get_frame(*ids, earlier) or {}
-        if (frame.get("status") != "done" or not usable(frame, earlier, storyboard_doc)
+        if (frame.get("status") != "done" or not usable(frame, earlier, storyboard_doc, staged)
                 or (accept is not None and not accept(frame, earlier))):
             return None
         return {"image": await download(frame["imageUrl"]), "label": LABEL_MOVED if moved else LABEL_SAME_VIEW if behind else LABEL_SAME_PEOPLE,
@@ -234,7 +241,7 @@ async def look_of(
     try:
         for other in rc4_object_look.shown_in(direction_doc, shot_id, prop_id):
             frame = await runs.get_frame(*ids, other) or {}
-            if (frame.get("status") == "done" and usable(frame, other, storyboard_doc)
+            if (frame.get("status") == "done" and usable(frame, other, storyboard_doc, rc4_staging_versions.staged(direction_doc))
                     and (accept is None or accept(frame, other))):
                 return None if other in (skip or set()) else {
                     "shotId": other, "imageKey": frame.get("imageKey"), "imageUrl": frame["imageUrl"]}

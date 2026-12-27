@@ -9,6 +9,7 @@ every later step applies (S3-007 R-M1): a changed sheet refuses it, and so do sh
 """
 
 import logging
+import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -25,6 +26,7 @@ from app.api.rc3_access import (
     require_project_owner,
     require_series_of_project_access,
 )
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import (
@@ -38,10 +40,15 @@ from app.core import (
     rc3_state_review,
     rc3_video,
     rc3_workflow,
+    rc4_position_review,
+    rc4_staging_versions,
 )
 from app.core import rc3_source_version as sv
 from app.core import rc4_direction_facts as dfacts
+from app.core import rc4_direction_rewrite as rc4_direction_rewrite_core
 from app.core import rc4_first_frame_voice as first_frame_voice
+from app.core import rc4_scene_restage as rc4_scene_restage_core
+from app.core import rc4_scene_split as rc4_scene_split_core
 from app.core.credit_limit import JOB_ESTIMATE_USD
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.models.job import JobType
@@ -52,9 +59,13 @@ from app.services import (
     rc3_derived_inputs,
     rc3_final_approval_inputs,
     rc3_places,
+    rc4_scene_restage,
     rc4_shot_agreement,
+    rc4_shot_record,
+    rc4_shot_record_v2,
 )
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.workers.tasks import process_rc4_scene_restage
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +89,8 @@ class Rc3DirectionApprovalRequest(BaseModel):
     direction_digest: str
     approver_name: str = Field(default="", max_length=200)
     reason: str | None = Field(default=None, max_length=500)
+    # Stage 2F: the Staging the page showed (the Direction's ``stagingRecord.digest``); None when it had none.
+    staging_digest: str | None = Field(default=None, max_length=64)
 
 
 class Rc3StateReviewAnswerRequest(BaseModel):
@@ -94,6 +107,46 @@ class Rc3StateReviewAnswerRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
     # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
     supersedes: str | None = None
+
+
+class Rc4PositionReviewRequest(BaseModel):
+    project_id: str
+    run_id: str
+    direction_id: str
+
+
+class Rc4PositionDecisionRequest(Rc4PositionReviewRequest):
+    """Stage 4A: one answer to one question about where people and doors are, as the page showed it (``basis``). Who and when
+    come from the server, never from this body."""
+
+    direction_digest: str
+    question_id: str = Field(min_length=1, max_length=100)
+    basis: str = Field(min_length=1, max_length=100)
+    choice: Literal["value", "words", "both_fit", "later"]
+    value: str | dict[str, str | None] | None = None
+    words: str = Field(default="", max_length=2000)
+    target: Literal["staging", "direction"] | None = None
+    supersedes: str | None = None
+
+
+class Rc4SceneRestageRequest(Rc4PositionReviewRequest):
+    """Stage 4B: one scene of a Direction. Stage 4C: ``part`` "direction", the words of its shots a decision is about. Stage 4D: "split",
+    the scene divided into shots again, and "split_staging", those shots staged."""
+
+    scene_id: str = Field(min_length=1, max_length=200)
+    part: Literal["staging", "direction", "split", "split_staging"] = "staging"
+
+
+class Rc4SceneRestageStartRequest(Rc4SceneRestageRequest):
+    """A person's yes: to what the preview showed (``basis``, sent back as it came) for no more than ``max_usd``."""
+
+    basis: dict[str, Any]
+    max_usd: float = Field(gt=0, le=5)
+
+
+class Rc4SceneRestageDecisionRequest(Rc4PositionReviewRequest):
+    restaging_id: str = Field(min_length=1, max_length=100)
+    action: Literal["approve", "reject", "undo"]
 
 
 class Rc3ClipVoiceCheckRequest(BaseModel):
@@ -310,6 +363,9 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         logger.warning(f"[RC3-APPROVAL] the shots of direction {request.direction_id} could not be checked", exc_info=True)
         raise _refused(ApprovalRefusedError(rc4_shot_agreement.UNCHECKED, "The shots could not be checked, so the Direction was not "
                                             "approved. Try again.")) from error
+    # Prompt optimization Slice 1 (rc4_shot_record_enabled): the shadow shot record made again if the Direction changed since;
+    # it never refuses or holds the approval.
+    await rc4_shot_record.before_approval(service, request.project_id, request.run_id, request.direction_id, current, run)
     # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
     fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
@@ -319,6 +375,7 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
                 doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
                 changed_sheets=changed or [], sheets_unreadable=changed is None, fact_check=fact_check,
+                staging_seen=request.staging_digest,
             ),
         )
     except ApprovalRefusedError as refused:
@@ -326,6 +383,9 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
             await _store_fact_check(service, request, current, fact_check)
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
+    # Shot record v2 (rc4_shot_record_v2_enabled): made again in the background once the approval is written, so a
+    # refused approval starts nothing; never holds the answer. Off: nothing.
+    rc4_shot_record_v2.refresh_later(service, request.project_id, request.run_id, request.direction_id, reason="approval")
     return {"approval": _json(approval)}
 
 
@@ -386,6 +446,7 @@ async def approve_rc3_frames(request: Rc3FrameApprovalRequest, user: Authenticat
     if not direction:
         raise _refused(ApprovalRefusedError("not_found", "The direction is gone"))
     sources = await firestore_service.live_asset_sources(service, request.project_id, direction)
+    staged = rc4_staging_versions.staged(direction)
     qa_expected = rc3_video._acceptance_gate()[1]
     changed: list[dict[str, Any]] = []  # rewritten by every attempt of the transaction
 
@@ -397,7 +458,7 @@ async def approve_rc3_frames(request: Rc3FrameApprovalRequest, user: Authenticat
             if frame is None or asked.shot_id not in _shot_ids(storyboard):
                 raise ApprovalRefusedError("not_found", f"Shot {asked.shot_id} has no frame")
             if frame.get("imageKey") != asked.image_key or not rc3_video.frame_image_current(
-                    frame, storyboard, sources):
+                    frame, storyboard, sources, staged=staged):
                 raise ApprovalRefusedError(
                     "approval_refused", f"The picture of {asked.shot_id} changed. Look at it again.")
             acceptance, reasons = rc3_video.keyframe_blockers(frame, qa_expected, doubles_only=doubles_only)
@@ -552,6 +613,8 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
             beats=rc3_state_review.script_beats(run.get("script")),
             script_current=rc3_script.direction_is_current(run, doc), replaced=replaced, stored_answers=answers,
             by={"uid": user.uid, "role": "owner"}, at=at, ids=ids, derived=derived, ledger=ledger)
+        # Stage 2F: the answered scenes' new versions and the record that goes with them (off, and none kept: as they are).
+        fields = rc4_staging_versions.versioned(doc, fields, at=at, reason="state_review", answerId=answer["answerId"])
         report.clear()
         report.update(rc3_state_review.answer_report(doc, fields))
         return (answer, fields, ledger) if guarded else (answer, fields)
@@ -581,6 +644,129 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
     return {"answer": answer, "item": item, "sceneStatus": record["stateValidation"]["status"],
             "checkErrors": fields["checkErrors"], "stateValidationSummary": fields["stateValidationSummary"],
             **report}
+
+
+def _position_review_on() -> None:
+    if not rc4_position_review.on():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "The position review is not enabled here", "errors": []})
+
+
+async def _direction_and_run(service: Any, request: Rc4PositionReviewRequest) -> tuple[dict, dict]:
+    run = await service.get_run(request.project_id, request.run_id)
+    doc = await service.get_direction(request.project_id, request.run_id, request.direction_id) if run else None
+    if doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "The Direction is gone", "errors": []})
+    return doc, run
+
+
+@router.post("/direction/position-review")
+async def read_rc4_position_review(request: Rc4PositionReviewRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4A: where Direction and the staging place people and doors differently, with the answers so far. Reads only."""
+    _position_review_on()
+    await require_project_access(request.project_id, user)
+    service = get_rc3_run_service()
+    doc, run = await _direction_and_run(service, request)
+    return await _reviewed(service, request, doc, run)
+
+
+async def _reviewed(service: Any, request: Rc4PositionReviewRequest, doc: dict[str, Any], run: dict[str, Any]) -> dict:
+    """The review, and with stage 4B on what of it waits for its scene to be staged again and how the latest one stands."""
+    review = rc4_position_review.review(doc, run)
+    if rc4_scene_restage_core.on():
+        review["restage"] = await rc4_scene_restage.view(service, _restage_ids(request), doc, run)
+    return review
+
+
+@router.post("/direction/position-review/decision")
+async def decide_rc4_position(request: Rc4PositionDecisionRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4A: the answer to one question, kept for good. It corrects nothing and calls no model. Whoever may approve the
+    Direction may answer. Returns the review as it is after it."""
+    _position_review_on()
+    await require_project_decider(request.project_id, user)
+    service = get_rc3_run_service()
+    _, run = await _direction_and_run(service, request)
+    decision_id, at = uuid.uuid4().hex, datetime.now(UTC).isoformat()
+    after: dict[str, Any] = {}
+
+    def decide(doc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        decision, fields = rc4_position_review.decided(
+            doc, run=run, item=request.question_id, basis=request.basis, direction_digest=request.direction_digest,
+            choice=request.choice, value=request.value, words=request.words, target=request.target,
+            supersedes=request.supersedes, decision_id=decision_id, by={"uid": user.uid}, at=at)
+        after.clear()
+        after.update({**doc, **fields})
+        return decision, fields
+
+    try:
+        await service.decide_position(request.project_id, request.run_id, request.direction_id, decide)
+    except rc4_position_review.PositionDecisionError as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+    logger.info(f"[RC3-APPROVAL] {request.choice} on position question {request.question_id} of direction "
+                f"{request.direction_id} by {user.uid}")
+    return await _reviewed(service, request, after, run)
+
+
+def _restage_ids(request: Rc4PositionReviewRequest) -> tuple[str, str, str]:
+    return request.project_id, request.run_id, request.direction_id
+
+
+async def _may_restage(request: Rc4PositionReviewRequest, user: AuthenticatedUser) -> None:
+    """Stage 4B: whoever may answer the questions, with the series its staging reads."""
+    if not rc4_scene_restage_core.on():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "Staging one scene again is not enabled here", "errors": []})
+    await require_project_decider(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)
+
+
+@router.post("/direction/scene-restaging/preview")
+async def preview_rc4_scene_restage(request: Rc4SceneRestageRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4B: what staging this scene again would change and cost at most. Free, writes nothing; what could never be approved is
+    refused here."""
+    await _may_restage(request, user)
+    try:
+        return await rc4_scene_restage.preview(get_rc3_run_service(), _restage_ids(request), request.scene_id, request.part)
+    except rc4_scene_restage_core.SceneRestageError as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+
+
+@router.post("/direction/scene-restaging/start")
+async def start_rc4_scene_restage(request: Rc4SceneRestageStartRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4B: stage one scene again. PAID, one call at most: the page asked for a yes to ``max_usd`` before it sent this. Returns the
+    review as it is after it."""
+    await _may_restage(request, user)
+    service, ids = get_rc3_run_service(), _restage_ids(request)
+    await enforce_spend(user.uid, rc4_scene_restage_core.SPEND, {"usd": request.max_usd})
+    try:
+        attempt = await rc4_scene_restage.start(service, ids, request.scene_id, user.uid, request.basis, request.max_usd, request.part)
+    except rc4_scene_restage_core.SceneRestageError as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+    try:
+        await process_rc4_scene_restage.kiq(*ids, attempt["id"], user.uid)
+    except Exception as err:
+        # The queue may have taken it although its answer was lost: once a worker has it, it runs and is told as running.
+        if await rc4_scene_restage.finish(service, ids, attempt["id"], rc4_scene_restage_core.FAILED, "queue_failed", untaken=True):
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={
+                "code": "queue_failed", "message": "It could not be started. Nothing was charged.", "errors": []}) from err
+        logger.warning("[RC4-RESTAGE] %s was taken although the queue answered with an error", attempt["id"], exc_info=True)
+    logger.info(f"[RC3-APPROVAL] scene {request.scene_id} of direction {request.direction_id}: {request.part} is made again ({attempt['id']}) by {user.uid}")
+    return await _reviewed(service, request, *await _direction_and_run(service, request))
+
+
+@router.post("/direction/scene-restaging/decision")
+async def decide_rc4_scene_restage(request: Rc4SceneRestageDecisionRequest, user: AuthenticatedUser) -> dict:
+    """Stage 4B: approve a scene that was staged again, put it away, or undo an approved one. Calls no model. Returns the review as it
+    is after it."""
+    await _may_restage(request, user)
+    service = get_rc3_run_service()
+    try:
+        await rc4_scene_restage.settle(service, _restage_ids(request), request.restaging_id, request.action, user.uid)
+    except rc4_scene_restage_core.SceneRestageError as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+    logger.info(f"[RC3-APPROVAL] {request.action} of scene restaging {request.restaging_id} of direction {request.direction_id} by {user.uid}")
+    return await _reviewed(service, request, *await _direction_and_run(service, request))
 
 
 def _state_review_config(settings: Any) -> dict[str, Any]:
@@ -713,6 +899,12 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         "sheetEditRedraw": True,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
+        # Stage 4A: Step 4 asks about the positions Direction and the staging tell differently. Sent only while on.
+        **({"positionReview": True} if rc4_position_review.on(settings) else {}),
+        # Stage 4B: a scene can be staged again with what was decided; sent only while on.
+        **({"sceneRestage": True} if rc4_scene_restage_core.on(settings) else {}),
+        **({"directionRewrite": True} if rc4_direction_rewrite_core.on(settings) else {}),
+        **({"sceneSplit": True} if rc4_scene_split_core.on(settings) else {}),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": True,
         # #1072: the script editor offers correction-category chips.

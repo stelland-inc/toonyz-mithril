@@ -155,6 +155,7 @@ export function approvalRefusalText(t: T, code: string | undefined, count: numbe
     case 'direction_not_ready':
       return t('rc3_direction_approve_not_ready');
     case 'direction_changed':
+    case 'staging_changed': // stage 2F: the positions changed after the page showed them
       return t('rc3_direction_approve_direction_changed');
     case 'script_changed':
       return t('rc3_direction_approve_script_changed');
@@ -164,6 +165,10 @@ export function approvalRefusalText(t: T, code: string | undefined, count: numbe
       return t('rc4_fact_unchecked_title');
     case 'shots_unchecked':
       return t('rc4_agree_unchecked');
+    case 'positions_open': // stage 4A: no written reason lifts it
+      return interpolate(t('rc4_positions_approve_held'), { count: String(count) });
+    case 'positions_not_compared':
+      return interpolate(t('rc4_positions_approve_unsure'), { count: String(count) });
     case 'step3_changed':
       // CC-3: an approved Step 3 character or item changed after this direction was made (the server refuses).
       return t('rc3_direction_approve_step3_changed');

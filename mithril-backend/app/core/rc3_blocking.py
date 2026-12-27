@@ -79,7 +79,7 @@ _SEAT_KIND = {"sitting": "sitting_on", "lying": "lying_on"}
 _KINDS = {
     **dict.fromkeys(("enter", "appear"), "enter"), **dict.fromkeys(("exit", "disappear"), "exit"),
     **dict.fromkeys(("move", "cross"), "move"), "turn": "turn", "reblock": "reblock",
-    **dict.fromkeys(("sit", "stand", "lie", "fall"), "posture"), **dict.fromkeys(("pick_up", "put_down", "hand_over"), "item"),
+    **dict.fromkeys(("sit", "stand", "lie", "fall", "kneel"), "posture"), **dict.fromkeys(("pick_up", "put_down", "hand_over"), "item"),
     **dict.fromkeys(("open", "close", "block", "unblock"), "door"), **dict.fromkeys(("hug", "push"), "contact"),
 }
 # Camera moves that can carry the camera across the line between two people. A push-in, pull-back or tilt cannot.
@@ -313,7 +313,7 @@ class _Walked:
             events = _dicts(shot.get("events"))
             before = self.ends[i - 1] if i else self.opening
             mistakes = len(self._walk(i)[1]) if events and not self.stamped else 0
-            cut = len(list(itertools.takewhile(lambda e: e.get("verb") in ("reblock", "change_outfit"), events))) if self.stamped else 0
+            cut = len(list(itertools.takewhile(lambda e: e.get("verb") in ("reblock", "change_outfit") or e.get("at_cut") is True, events))) if self.stamped else 0
             steps: list[_Step] = []
             for k, event in enumerate(events):
                 found = self._walk(i, events[:k + 1])

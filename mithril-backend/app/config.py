@@ -24,6 +24,10 @@ def _warn_blocking_rules_without_v4(settings: "Settings") -> None:
         logging.getLogger(__name__).warning(
             "rc3_blocking_prompt_enabled is on but rc3_constrained_staging_v4_enabled is off: the blocking prompt rules "
             "act on the v4 staging path only, so nothing changes")
+    if settings.rc3_staging_first_picture_enabled and not settings.rc3_constrained_staging_v4_enabled:
+        logging.getLogger(__name__).warning(
+            "rc3_staging_first_picture_enabled is on but rc3_constrained_staging_v4_enabled is off: it acts on the v4 "
+            "staging path only, so nothing changes")
 
 
 def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
@@ -603,6 +607,61 @@ class Settings(BaseSettings):
     # on the owner's own yes and is not refuted; AC-SC2C-2 to AC-SC2C-5 are in
     # intent/rc3-step3-foundation/activation-register.md (section "SC-2c").
     rc3_blocking_prompt_enabled: bool = False
+    # Spatial ownership, stage 2 (2026-12-23): on the v4 staging path only, staging may say, of any action, whether it is over, under
+    # way or yet to come in a shot's first picture (``timing``), who touches whom there (``contacts``), what it cannot put
+    # into a field (``not_staged``) and that somebody stands in a doorway (``doorway``):
+    # ``app/prompts/rc3_first_picture_blocks.py``, ``app/core/rc3_first_picture.py``. The reply schema grows
+    # by fields the provider has never been sent in this form, so turning it on anywhere needs the owner's paid check first. OFF
+    # everywhere and in no quality profile. Off, every staging request is byte-identical
+    # (tests/test_rc3_sc2_staging_off_baseline.py); off the v4 path it does nothing.
+    rc3_staging_first_picture_enabled: bool = False
+    # Spatial ownership, stage 2F (2026-12-23, ``app/core/rc4_staging_versions.py``): a Direction's Staging has versions. Each scene as
+    # staged is kept (``directions/{d}/sceneVersions``), the approval names the Staging it approved and stops standing when that
+    # changes, and a picture or clip made from other positions than its shot has now is not used. No request to a model
+    # changes, no paid call is added. OFF everywhere and in no quality profile; off, nothing is read, written or refused anew
+    # (tests/test_rc4_staging_versions.py), except that a Direction which already has the record keeps it true.
+    rc4_staging_versions_enabled: bool = False
+    # Spatial ownership, stage 3 (2026-12-24, ``app/prompts/rc4_direction_positions.py``, ``app/core/rc4_direction_positions.py``): 03 and
+    # its editor also write, at the end of each shot, who is where and how the doors are in its first picture and at its end, as
+    # data (``directionPositions``), so that where Direction wants somebody need not be read out of sentences. Only a direction made
+    # with the reading. Nothing reads it but the comparison with staging, which nothing calls yet. No extra call, but longer
+    # replies, and a schema the provider has never been sent: turning it on anywhere needs the owner's paid check first. OFF
+    # everywhere and in no quality profile. Off, every request and every stored field is byte-identical
+    # (tests/test_rc4_direction_positions.py).
+    rc4_direction_positions_enabled: bool = False
+    # Spatial ownership, stage 4A (2026-12-24, ``app/core/rc4_position_review.py``): where Direction's positions (stage 3) and the
+    # staging differ, the page asks a person what is right, with what each side says. The answers are kept and correct nothing yet
+    # (stage 4B, 4C): a question holds the approval of the Direction until nothing differs or a person says both mean the same,
+    # and no written reason lifts it. No call, no price. OFF everywhere and in no quality profile. Off, nothing is read, asked or
+    # held (tests/test_rc4_position_review.py). Of no use without ``rc4_direction_positions_enabled``.
+    rc4_position_review_enabled: bool = False
+    # Spatial ownership, stage 4A fixes (2026-12-24, ``app/core/rc4_position_names.py``): where a place has no plan, staging is also sent
+    # the short names Direction's positions use for its rooms and doors, never who is where, and says in the same reply which of its
+    # own zones and openings each one is, so that the comparison need not guess by words. No extra call, a slightly longer request and
+    # reply, and a schema the provider has never been sent: turning it on anywhere needs the owner's paid check first. OFF everywhere and
+    # in no quality profile. Off, every request and every stored field is byte-identical (tests/test_rc4_position_names.py).
+    # Of no use without ``rc4_direction_positions_enabled``. On, the repair of a staging also asks for nobody in a shot whom those
+    # positions say it does not show, and for nobody as a witness whom Direction does not have in the shot (``rc3_presence.check``).
+    rc4_position_names_enabled: bool = False
+    # Spatial ownership, stage 4B (2026-12-25, ``app/core/rc4_scene_restage.py``): a person has one scene staged again with what they
+    # decided (stage 4A). They see the price first; one call at most is made for it, and never again by itself. Of the reply only what
+    # a decision is about is taken, the whole chain of scenes is worked out again, and nothing is used before they approve it; it can be
+    # undone. A PAID call of a form the provider has never been sent: turning it on anywhere needs the owner's paid check first. Works
+    # only with ``rc4_position_review_enabled``, ``rc4_staging_versions_enabled`` and the v4 staging with its readers. OFF everywhere and
+    # in no quality profile. Off, its addresses answer 404 and nothing else changes (tests/test_rc4_scene_restage.py).
+    rc4_scene_restage_enabled: bool = False
+    # Spatial ownership, stage 4C (2026-12-28, ``app/core/rc4_direction_rewrite.py``): a person has the words of the shots they decided
+    # about written again in Direction, the same way stage 4B stages a scene again: the price first, one call at most, nothing used before
+    # they approve it, and it can be undone. Shot numbers, script lines, shot boundaries and every other shot are kept by code. A PAID call:
+    # turning it on anywhere needs the owner's paid check first. Works only with ``rc4_scene_restage_enabled`` and all that needs. OFF
+    # everywhere and in no quality profile. Off, nothing changes (tests/test_rc4_direction_rewrite.py).
+    rc4_direction_rewrite_enabled: bool = False
+    # Spatial ownership, stage 4D (2026-12-28, ``app/core/rc4_scene_split.py``): where a decision cannot be told inside a shot, a person has
+    # that one scene divided into shots again, sees the new shots, has them staged, and approves both together; it can be undone. Every other
+    # scene keeps its shots, and the new ones get numbers no shot of the scene ever had. Two PAID calls, one for each step: turning it on
+    # anywhere needs the owner's paid check first. Works only with ``rc4_direction_rewrite_enabled`` and all that needs. OFF everywhere and in no
+    # quality profile. Off, nothing changes (tests/test_rc4_scene_split.py).
+    rc4_scene_split_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
@@ -1851,6 +1910,19 @@ class Settings(BaseSettings):
     # shown is what is sent. A face the words keep hidden is said, asked hard, and gets no face picture. A keyframe that still
     # fails a hard question stops the shots chained after it. No model call of its own. Off: byte-identical.
     rc4_shot_agreement_enabled: bool = False
+    # Prompt optimization Slice 1 (app/core/rc4_shot_record.py, app/services/rc4_shot_record.py): once a Direction is written,
+    # and again when it is approved if its words or scenes changed, one structured record per shot is kept on it
+    # (``shotRecord``): camera, who is where at the first frame, doors, what happens, acting, lines, with what each value was
+    # taken from, and every place where the Direction's words and staging differ. Shadow only: nothing reads it, no model call,
+    # never fails or holds a Direction or its approval. Off: nothing is built or stored.
+    rc4_shot_record_enabled: bool = False
+    # Shot record v2 (app/core/rc4_shot_record_v2.py, app/services/rc4_shot_record_v2.py): the shot as the keyframe and clip
+    # workers resolve it (a person's storyboard edits, the agreement, the camera stands, the first frame's cast, hidden faces,
+    # the place plan's camera), in start / during / end phases, with each value's source and every remaining difference
+    # classified. Kept apart from version 1 (``directions/{d}/shotRecords/{storyboard}``), refreshed after a Direction, its
+    # approval, a storyboard and a card edit, and marked stale when any input changed. Shadow only: nothing reads it, no
+    # prompt changes, no model call, never fails or holds anything. Off: nothing is read, built or stored.
+    rc4_shot_record_v2_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,

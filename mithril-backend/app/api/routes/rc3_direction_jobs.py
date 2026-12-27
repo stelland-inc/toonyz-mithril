@@ -40,6 +40,7 @@ from app.models.job import (
     Rc3DirectionJobSubmitResponse,
 )
 from app.prompts.rc3 import contracts
+from app.services import rc4_shot_record_v2
 from app.services.firestore import (
     V4_NOT_EDITABLE_MESSAGE,
     Rc3DirectionEditRefused,
@@ -596,6 +597,10 @@ async def set_rc3_viewpoint(request: Rc3ViewpointRequest, user: AuthenticatedUse
     if written is None:
         raise _edit_error("direction_changed", "The direction changed while the camera side was being saved")
     logger.info(f"[RC3-DIRECTION-API] viewpoint of {request.shot_id} in {request.direction_id} set by {user.uid}")
+    # Shot record v2 (rc4_shot_record_v2_enabled): the stands are among the record's sources, so it is made again in the
+    # background once the stand is written; a refused or failed write returns above and starts nothing. Never holds or
+    # changes the answer. Off: nothing.
+    rc4_shot_record_v2.refresh_later(service, *args, reason="viewpoint")
     return {"viewpoints": viewpoints, "viewpointsDigest": digest, "viewpoint": facts["viewpoint"],
             "camera": facts.get("camera"), "checkErrors": written["checkErrors"]}
 

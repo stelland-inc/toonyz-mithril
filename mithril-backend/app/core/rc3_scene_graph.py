@@ -452,6 +452,14 @@ def walk(graph: dict[str, Any] | None, shot_ids: list[str] | None = None) -> tup
     return states, out
 
 
+def up_to_shot(graph: dict[str, Any], index: int) -> dict[str, Any]:
+    """The graph with its scene cut after shot ``index``: ``walk`` of it gives that shot's start at ``[index]`` and its end at
+    ``[index + 1]``. In the walk of a whole stamped scene ``[index + 1]`` is the next shot's first frame, after what changes
+    at the cut into it (``rc3_state_v2.walk_v2``). A copy; the graph is not changed."""
+    scene = _scene(graph)
+    return {**graph, "scene": {**scene, "shots": (scene.get("shots") or [])[:index + 1]}}
+
+
 def _sides(shot: dict[str, Any], characters: set[str]) -> dict[str, str]:
     return {
         i.get("entity_id"): i.get("screen")

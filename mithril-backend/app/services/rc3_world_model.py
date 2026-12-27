@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import re
+import threading
 from collections import OrderedDict
 from typing import Any
 
@@ -81,6 +82,9 @@ def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str)
 
 _PLANS: OrderedDict[str, dict[str, Any]] = OrderedDict()  # the last plans solved, by all they were solved from
 _PLANS_KEPT = 64
+# The shadow shot record (rc4_shot_record_v2) plans in a worker thread beside the event loop: the cache's own steps are
+# held one at a time, never the solving itself.
+_PLANS_LOCK = threading.Lock()
 
 
 def _solved(record: dict[str, Any], inputs: dict[str, Any], aspect: float, previous: dict[str, Any] | None, **how: Any) -> dict[str, Any]:
@@ -89,12 +93,18 @@ def _solved(record: dict[str, Any], inputs: dict[str, Any], aspect: float, previ
     before = {k: (previous or {}).get(k) for k in ("ok", "record", "placed", "axis", "side", "inDoorway", "shotId")}
     key = json.dumps([id(wm.shot_plan), record, inputs, aspect, before, ((previous or {}).get("camera") or {}).get("room"), how],
                      sort_keys=True, ensure_ascii=False, default=lambda x: sorted(x) if isinstance(x, set | frozenset) else str(x))
-    if key not in _PLANS:
-        _PLANS[key] = wm.shot_plan(record, inputs, aspect, previous, **how)
-        while len(_PLANS) > _PLANS_KEPT:
-            _PLANS.popitem(last=False)
-    _PLANS.move_to_end(key)
-    return copy.deepcopy(_PLANS[key])
+    with _PLANS_LOCK:
+        kept = _PLANS.get(key)
+        if kept is not None:
+            _PLANS.move_to_end(key)
+    if kept is None:
+        kept = wm.shot_plan(record, inputs, aspect, previous, **how)
+        with _PLANS_LOCK:
+            _PLANS[key] = kept
+            _PLANS.move_to_end(key)
+            while len(_PLANS) > _PLANS_KEPT:
+                _PLANS.popitem(last=False)
+    return copy.deepcopy(kept)
 
 
 def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
@@ -174,6 +184,21 @@ def _in_order(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: st
         plan = {**plan, "gaps": rc4_background.gaps(record, plan, aspect)}
         plan["questions"] = wm.asked(record, plan)
     return plan, previous, before
+
+
+def plan_for(record: dict[str, Any] | None, direction_doc: dict[str, Any], shot_id: str, handoff: dict[str, Any] | None,
+             aspect_ratio: Any = None) -> dict[str, Any] | None:
+    """The plan ``prepare`` solves for one shot (``_in_order``), without its pictures or request text: for the shadow shot
+    record (``rc4_shot_record_v2``), which reads what the keyframe would be drawn from. None without an approved record;
+    never raises: a plan that cannot be made is ``{"ok": False, "reason"}``."""
+    if record is None or record.get("status") != "approved":
+        return None
+    try:
+        plan, _, _ = _in_order(record, direction_doc, shot_id, _aspect(aspect_ratio), handoff)
+        return plan
+    except Exception as exc:  # noqa: BLE001 - shadow only: the record says it could not be planned
+        logger.warning(f"[RC3-WORLD] {shot_id}: shadow plan failed", exc_info=True)
+        return {"ok": False, "reason": f"{type(exc).__name__}"}
 
 
 def _details_on(record: dict[str, Any]) -> bool:

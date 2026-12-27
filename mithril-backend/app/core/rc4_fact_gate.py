@@ -202,7 +202,10 @@ def owner_approved(direction_doc: Any, approvers: frozenset[str] | set[str] = fr
     """The Direction as it is now was approved by the owner through the server: ``approval.via == "server"``, an
     ``approvedBy`` whose user ID is on the approver allowlist (``approvers``: ``rc3_step3_approvers.configured()``, the
     same rule Step 3 canon uses; the app's admin role and a project's ``ownerId`` give no right, review H1), and the
-    approved digest equal to the Direction's current ``directionDigest``. An empty allowlist approves nothing."""
+    approved digest equal to the Direction's current ``directionDigest``. An empty allowlist approves nothing. Stage 2F: the
+    Staging must be the approved one too (``rc4_staging_versions.approval_stands``)."""
+    from app.core import rc4_staging_versions
+
     doc = direction_doc if isinstance(direction_doc, dict) else {}
     approval = doc.get("approval")
     if not isinstance(approval, dict) or approval.get("via") != "server":
@@ -212,6 +215,8 @@ def owner_approved(direction_doc: Any, approvers: frozenset[str] | set[str] = fr
         return False
     digest = approval.get("directionDigest")
     if not (isinstance(digest, str) and bool(digest) and digest == doc.get("directionDigest")):
+        return False
+    if not rc4_staging_versions.approval_stands(doc):
         return False
     # Slice 3: the viewpoints the owner declared are part of the approved Direction; one set or changed after the
     # approval needs a new one (a Direction without any approves as before).

@@ -1827,6 +1827,39 @@ async def process_rc4_first_viewer(cut_id: str, look_id: str, uid: str) -> dict:
 
 @broker.task
 @isolate_job_scope
+async def process_rc4_scene_restage(project_id: str, run_id: str, direction_id: str, restaging_id: str, uid: str) -> dict:
+    """Step 4 task (stage 4B): one scene staged again with a person's decisions, or (4C) words of its shots written again. Its document says how it stands
+    (``directions/{d}/sceneRestagings/{id}``); a task delivered twice pays once (``rc4_scene_restage.take``)."""
+    from fastapi import HTTPException
+
+    from app.api.deps import CurrentUser
+    from app.api.rc3_access import require_series_of_project_access
+    from app.api.video_key_access import has_project_access
+    from app.core import rc4_scene_restage as core
+    from app.services import rc4_scene_restage
+    from app.services.firestore import get_rc3_run_service
+
+    runs, ids = get_rc3_run_service(), (project_id, run_id, direction_id)
+    refused = None if core.on() else "switched_off"
+    if refused is None:
+        try:
+            allowed = await has_project_access(project_id, CurrentUser(uid=uid))
+            if allowed:
+                await require_series_of_project_access(project_id, CurrentUser(uid=uid))
+        except HTTPException:
+            allowed = False
+        refused = None if allowed else "forbidden"
+    if refused:
+        logger.warning(f"[SCENE-RESTAGE-TASK] {restaging_id}: {refused}")
+        await rc4_scene_restage.finish(runs, ids, restaging_id, core.FAILED, refused, untaken=True)  # another delivery may be at work
+        return {"status": core.FAILED, "error": refused}
+    result = await rc4_scene_restage.run(runs, ids, restaging_id, uid)
+    logger.info(f"[SCENE-RESTAGE-TASK] {direction_id}/{restaging_id}: {result}")
+    return result
+
+
+@broker.task
+@isolate_job_scope
 async def process_rc3_place_plan(project_id: str, kind: str, run_id: str, uid: str) -> dict:
     """Step 3 task (owner decision 2026-12-19): work out the places from the script (``kind`` "plan"), or draw their
     pictures ("pictures"). Its document says how it stands (``projects/{id}/rc3PlacePlan/{kind}``); a task delivered

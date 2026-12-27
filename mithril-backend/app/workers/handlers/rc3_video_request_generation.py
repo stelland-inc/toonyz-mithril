@@ -46,6 +46,7 @@ from app.core import (
     rc4_place_names,
     rc4_record_voice,
     rc4_shot_agreement,
+    rc4_staging_versions,
     rc4_video_plan_look,
 )
 from app.core import rc3_request_record as rc3_request_record_core
@@ -225,7 +226,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
                    error_code: str | None = None) -> dict:
         # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
         # and any other failure clears an earlier one. Off: the write is as before.
-        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() or rc4_staging_versions.on() else {}
         await update_plan(
             {**(plan_fields or {}), "status": "failed", "error": {"stage": None, "message": message}, **coded}
         )
@@ -258,11 +259,13 @@ async def process_rc3_video_request(job_id: str) -> dict:
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
         sources = await live_asset_sources(runs, project_id, direction_doc)
         doubles_only = await rc3_places_service.doubles_only_images(runs, project_id, frames)
-        if not rc3_video.storyboard_approved(storyboard_doc, frames, sources, doubles_only=doubles_only):
+        staged = rc4_staging_versions.staged(direction_doc)  # stage 2F; None: nothing more is compared
+        if not rc3_video.storyboard_approved(storyboard_doc, frames, sources, doubles_only=doubles_only, staged=staged):
             message = "The storyboard is no longer fully approved"
             if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
                 summary = rc3_video.not_ready_summary(
-                    rc3_video.storyboard_not_ready(storyboard_doc, frames, sources, doubles_only=doubles_only))
+                    rc3_video.storyboard_not_ready(
+                        storyboard_doc, frames, sources, doubles_only=doubles_only, staged=staged))
                 message = f"{message}. Not ready: {summary}" if summary else message
             return await fail("invalid_request", message)
         # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a plan queued before an approved Step 3 record changed
@@ -270,6 +273,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
         stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
         if stale is not None:
             return await fail("invalid_request", stale, error_code=rc4_step3_staleness.STEP3_CHANGED)
+        if not rc4_staging_versions.approval_stands(direction_doc):
+            return await fail("invalid_request", rc4_staging_versions.NOT_APPROVED_MESSAGE,
+                              error_code=rc4_staging_versions.NOT_APPROVED)
         # Fact authority, Step 6 (rc4_fact_gate_enabled): every shot's facts and every keyframe the plan would use (its
         # current picture passed the gate, from facts still current), before any paid call (the voices, 06). A hold
         # fails the plan with its tasks (``factGate``). Off: nothing is read or written.
@@ -592,7 +598,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
         if settings.rc4_video_request_keyframes_enabled:
             if ran.provider in MEDIA_PROVIDERS:
                 keyframes = await rc3_video_keyframes.gather(
-                    plan, frames, storyboard_doc, sources, download=download_image, doubles_only=doubles_only)
+                    plan, frames, storyboard_doc, sources, download=download_image, doubles_only=doubles_only,
+                    staged=staged)
                 keyframe_record = keyframes["record"]
             else:
                 keyframe_record = {"version": rc3_video.KEYFRAME_INPUT_VERSION, "sent": [],

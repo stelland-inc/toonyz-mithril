@@ -161,6 +161,9 @@ def test_a_witness_is_required_only_when_the_walk_has_them_there_at_the_shot_s_s
     last = pr.check(TRIO, _with_wide(_dir("SH1", "B2")), _reply(WIDE, _shot("SH1", [A, B])),
                     _result(EVERYONE, state(start), exit_state=state(end)))
     assert bool(last["findings"]) is required  # the last shot's end is the scene's exit
+    # who is only there when the next shot begins was not in this one (held-out test 2: three people asked in a shot too early)
+    early = {**_result(EVERYONE, state(start), EVERYONE), "ends": [EVERYONE, state(start), EVERYONE]}
+    assert bool(pr.check(TRIO, shots, reply, early)["findings"]) is start
 
 
 def test_only_character_ids_of_the_beats_are_the_cast():
@@ -763,7 +766,7 @@ def _reply_of(cell):
     return copy.deepcopy(next(r["reply"] for r in FIXTURE["replies"] if r["cell"] == cell))
 
 
-async def _stage(cell, *, presence, repairs=None, kwarg=True, first=None):
+async def _stage(cell, *, presence, repairs=None, kwarg=True, first=None, **more):
     name = cell.split(":")[0]
     data = FIXTURE["inputs"][name]
     made = []
@@ -777,7 +780,7 @@ async def _stage(cell, *, presence, repairs=None, kwarg=True, first=None):
             raise value
         return copy.deepcopy(value)
 
-    extra = {"presence": presence} if kwarg else {}
+    extra = {**({"presence": presence} if kwarg else {}), **more}
     records = await rc3_staging.stage_scenes(
         script={"scenes": [copy.deepcopy(data["scene"])]}, direction={"shots": copy.deepcopy(data["shots"])}, assets=[],
         paragraphs=[], call_pass=call_pass, with_time=True, v4=rc3_staging.V4Staging(rooms={}),
@@ -864,6 +867,23 @@ def _restore(first, donor, pairs):
             {**p, "reacts_to": None if index is None else f"{shot_id}#{index}"}
             for p in given[shot_id]["performances"] if p["entity_id"] == who)))
     return out
+
+
+@pytest.mark.asyncio
+async def test_whom_direction_does_not_have_in_a_shot_costs_no_repair_and_the_repair_is_judged_alike():
+    """``told_of`` through the staging pass, for the first reply and for the repaired one."""
+    cell = "QS-E1S04A:b2:1"
+    everybody = {who for _shot, who in FLAGGED[cell]} | {HAYUN, MIRA, DOGYEOM, TAEO}
+    without = lambda *left: {shot: frozenset(everybody - {who}) for shot, who in left}  # noqa: E731
+    record, made = await _stage(cell, presence=True, told_of=without(*FLAGGED[cell]))
+    presence = record["stateValidation"]["repairs"]["presence"]
+    assert len(made) == 1 and presence["status"] == "ok" and [(x["shot"], x["entity"]) for x in presence["unlisted"]] == FLAGGED[cell]
+    asked, left = FLAGGED[cell][:2], FLAGGED[cell][2:]
+    repaired = _restore(_reply_of(cell), _reply_of("QS-E1S04A:control:1"), asked)
+    record, made = await _stage(cell, presence=True, repairs={2: repaired}, told_of=without(*left))
+    presence = record["stateValidation"]["repairs"]["presence"]
+    assert len(made) == 2 and [(x["shot"], x["entity"]) for x in presence["found"]] == asked
+    assert (presence["status"], presence["openTotal"]) == ("repaired", 0), "nobody is missing from the repair who was not asked for"
 
 
 @pytest.mark.asyncio

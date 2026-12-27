@@ -197,14 +197,22 @@ def sheets_unreadable_refusal() -> ApprovalRefusedError:
 def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any], *,
                       strict: bool, script_current: bool, reason: str | None = None,
                       changed_sheets: list[str] | None = None, sheets_unreadable: bool = False,
-                      fact_check: dict[str, Any] | None = None) -> dict[str, Any]:
+                      fact_check: dict[str, Any] | None = None, staging_seen: str | None = None) -> dict[str, Any]:
     """The ``approval`` the server writes on a direction, or ``ApprovalRefusedError``. A v4 direction is always approved
     strictly, whatever the workflow-contract setting is now (RC4 SA-P4 P4-D-2, owner decision K-7).
 
     ``changed_sheets`` (S3-007 R-M1, owner decision of 2026-11-24): the asset ids whose sheet changed since the
     direction read it, as every later step checks them (``changed_sheets`` in the Firestore service). Any refuses the
     approval (``sheets_changed``), whatever the switches. ``sheets_unreadable``: they could not be read, which refuses
-    it too (fail closed). Both are checked after the direction itself and its script, so those keep their refusal."""
+    it too (fail closed). Both are checked after the direction itself and its script, so those keep their refusal.
+
+    Stage 2F (``rc4_staging_versions_enabled``): the approval names the Staging it is of. ``staging_seen``: the digest of the one
+    the page showed; another one now refuses (``staging_changed``), and so does a page that does not say once the Staging changed.
+
+    Stage 4A (``rc4_position_review_enabled``): a question about where people and doors are that nobody settled refuses it
+    (``positions_open``), and so do positions that can no longer be compared (``positions_not_compared``), whatever the reason; and the approval names what was decided."""
+    from app.core import rc4_position_review, rc4_staging_versions
+
     strict = strict or is_v4(doc)
     if doc.get("status") != "ready" or not doc.get("direction"):
         raise ApprovalRefusedError("direction_not_ready", "Only a ready direction can be approved")
@@ -212,6 +220,11 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
         raise ApprovalRefusedError("direction_changed", "The direction changed since it was loaded")
     if not script_current:
         raise ApprovalRefusedError("script_changed", "The script changed after this direction was made")
+    staged = rc4_staging_versions.staged(doc)
+    if staged is not None and staging_seen != staged.get("digest") and (staging_seen is not None or staged.get("changedAt")):
+        raise ApprovalRefusedError(rc4_staging_versions.CHANGED, rc4_staging_versions.CHANGED_MESSAGE)
+    if rc4_position_review.on() and (open_positions := rc4_position_review.refusal(doc)):
+        raise ApprovalRefusedError(*open_positions)  # stage 4A: no written reason lifts it
     if sheets_unreadable:
         raise sheets_unreadable_refusal()
     if changed_sheets:
@@ -250,6 +263,10 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
     viewpoints = gate.viewpoints_digest(doc)
     if viewpoints is not None:
         record["viewpointsDigest"] = viewpoints  # Slice 3: the camera sides the owner declared are approved with it
+    if staged is not None:
+        record[rc4_staging_versions.APPROVED] = staged.get("digest")
+    if (decided := rc4_position_review.approved_digest(doc)) is not None:
+        record[rc4_position_review.APPROVED] = decided
     return record
 
 

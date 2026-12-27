@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { BookOpenText, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, Map as MapIcon, PencilLine, Play, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
+import { BookOpenText, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, Map as MapIcon, MapPin, PencilLine, Play, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import { NativeSelect, cn } from "@/ui";
 import { Disclosure, FollowColumn, StatusDot } from "@/features/studio/Workspace";
 import { entityLabels, spellId, storyLabels } from "../utils/entityLabels";
@@ -44,6 +44,8 @@ import { ApproveButton, DirectionReview, IdList, ReadinessCard, STATUS_TONES, re
 import { NavigatorLegend, ShotNavigator } from "./ShotNavigator";
 import { ShotTimePanel, StoryFlowPanel } from "./StoryFlowPanel";
 import { ShotView, shotBeats } from "./ShotView";
+import { PositionReviewPanel } from "./PositionReviewPanel";
+import { usePositionReview } from "../hooks/usePositionReview";
 import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { requestFix } from "@/lib/nav/fixTarget";
@@ -93,7 +95,7 @@ function directionLabels(direction: Rc3Direction) {
   );
 }
 
-type View = "shots" | "staging" | "story" | "review";
+type View = "shots" | "staging" | "positions" | "story" | "review";
 
 interface ViewTab {
   id: View;
@@ -224,6 +226,9 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   });
   const stage = useStage(direction, run, projectId, sheetDocs.backgrounds as ReadonlyArray<{ id: string; matchedLocationId?: string | null }>, allLabels);
   const draft = useEditorDraft(direction);
+  const positions = usePositionReview(projectId, run.id, direction); // stage 4A
+  const holding = positions.review?.holding ?? 0;
+  const unsure = positions.review?.unsure.length ?? 0;
 
   const handleApprove = async (reason?: string) => {
     setApproving(true);
@@ -250,7 +255,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         } else {
           // Step 4 fix B2: the refusal in the PD's words (how many problems, what to do), not the server's sentence.
           setApproveError(approvalRefusalText(t, error.code, error.errors.length));
-          setApproveErrorCodes(error.errors);
+          // Of the position questions these are IDs of our own, which tell nobody anything.
+          setApproveErrorCodes(error.code?.startsWith("positions_") ? [] : error.errors);
         }
         setNeedsReason(error.code === "override_reason_required");
       } else {
@@ -299,23 +305,27 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     nameOf: (id: string) => allLabels[id] ?? nameOf(id),
     onOpenShot: openShot,
     onOpenStaging: () => openView("staging"),
+    holding,
+    unsure,
+    onOpenPositions: () => openView("positions"),
     onGoToSheets,
   };
   const findings = reviewFindings(t, context);
   const checks = direction.direction ? checkItems(direction) : [];
   const counts: Record<ReviewSeverity, number> = {
-    blocker: checks.filter((item) => item.severity === "blocker").length,
+    blocker: checks.filter((item) => item.severity === "blocker").length + findings.filter((item) => item.severity === "blocker").length,
     override: checks.filter((item) => item.severity === "override").length,
     warning: findings.filter((item) => item.severity === "warning").length,
     suggestion: findings.filter((item) => item.severity === "suggestion").length,
   };
-  const state = readiness({ direction, approved, current, warnings: counts.warning, strict: config?.workflowContract ?? true });
+  const state = readiness({ direction, approved, current, warnings: counts.warning, strict: config?.workflowContract ?? true, holding: holding + unsure });
 
   const hasStory = Boolean(direction.directionReading) || Boolean(direction.editorPass);
   const hasStaging = Boolean(stage) || Object.keys(direction.sceneGraphs ?? {}).length > 0;
   const tabs: ViewTab[] = [
     { id: "shots", label: t("rc3_view_shots"), icon: Clapperboard, count: shots.length },
     ...(hasStaging ? [{ id: "staging" as const, label: t("rc3_view_staging"), icon: MapIcon }] : []),
+    ...(positions.enabled ? [{ id: "positions" as const, label: t("rc4_positions_tab"), icon: MapPin, count: holding + unsure }] : []),
     ...(hasStory ? [{ id: "story" as const, label: t("rc3_view_story"), icon: BookOpenText }] : []),
     { id: "review", label: t("rc3_view_review"), icon: ShieldCheck, count: counts.blocker + counts.override + counts.warning, narrowOnly: true },
   ];
@@ -438,6 +448,13 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 <StagingPanel direction={direction} projectId={projectId} run={run} labelOf={(id) => allLabels[id]} />
               )}
               <StateSheetsPanel projectId={projectId} runId={run.id} direction={direction} />
+            </div>
+          )}
+
+          {/* Stage 4A: where the words and the blocking differ about who is where, for the producer to settle. */}
+          {direction.direction && positions.enabled && (
+            <div {...panel("positions")}>
+              <PositionReviewPanel ids={{ projectId, runId: run.id, directionId: direction.id }} read={positions} nameOf={context.nameOf} onOpenShot={openShot} />
             </div>
           )}
 
@@ -737,7 +754,9 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
 
   const handleApprove = async (direction: Rc3Direction, reason?: string) => {
     if (!approver || !direction.directionDigest) return false;
-    if (reason) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason);
+    const shown = direction.stagingRecord?.digest;
+    if (shown) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason, shown);
+    else if (reason) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason);
     else await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
     return true;
   };

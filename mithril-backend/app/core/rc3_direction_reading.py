@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core import rc3_duration
+from app.core import rc3_duration, rc4_direction_positions
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_reading import (
     READING_VERSION,
@@ -66,15 +66,18 @@ class SplitReply:
     reply: Any
     reading: Any = None
     notes: list[dict[str, Any]] = field(default_factory=list)
+    # Spatial ownership, stage 3: each shot's positions as the model wrote them, in the order of the shots; None: not asked for.
+    positions: list[Any] | None = None
 
 
-def split_reply(reply: Any) -> SplitReply:
-    """Take ``reading`` and the shots' ``take`` off a 03 reply.
+def split_reply(reply: Any, positions: bool = False) -> SplitReply:
+    """Take ``reading`` and the shots' ``take`` off a 03 reply; with ``positions`` (a reply that was asked for them), those too.
 
     The returned ``reply`` is a new object; the input is not changed. A reply that is not an object is returned as
     is (the package check then rejects it as before)."""
     if not isinstance(reply, dict):
         return SplitReply(reply)
+    reply, said = rc4_direction_positions.taken_off(reply) if positions else (reply, None)
     package = {key: value for key, value in reply.items() if key != "reading"}
     notes: list[dict[str, Any]] = []
     payload = package.get("payload")
@@ -88,15 +91,15 @@ def split_reply(reply: Any) -> SplitReply:
                 shot = {key: value for key, value in shot.items() if key not in SHOT_NOTE_FIELDS}
             shots.append(shot)
         package["payload"] = {**payload, "shots": shots}
-    return SplitReply(package, copy.deepcopy(reply.get("reading")), notes)
+    return SplitReply(package, copy.deepcopy(reply.get("reading")), notes, said)
 
 
-def package_schema_errors(reply: Any) -> list[str]:
+def package_schema_errors(reply: Any, positions: bool = False) -> list[str]:
     """The ``call_stage`` validator for an extended reply: the package schema on what ``split_reply`` leaves.
 
     The reading and the notes are checked after the call (``build_reading``), never here, so a broken reading never
     discards the paid shots."""
-    return contracts.schema_errors("direction", split_reply(reply).reply)
+    return contracts.schema_errors("direction", split_reply(reply, positions).reply)
 
 
 def canonical_shot_ids(payload: Any, script: dict[str, Any]) -> tuple[Any, dict[str, str]]:
@@ -129,7 +132,7 @@ def canonical_split(split: SplitReply, script: dict[str, Any]) -> tuple[SplitRep
     if not mapping:
         return split, {}
     notes = [{**note, "shot_id": mapping.get(note.get("shot_id"), note.get("shot_id"))} for note in split.notes]
-    return SplitReply({**split.reply, "payload": payload}, split.reading, notes), mapping
+    return SplitReply({**split.reply, "payload": payload}, split.reading, notes, split.positions), mapping
 
 
 # --------------------------------------------------------------------------- the reading and its advice

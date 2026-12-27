@@ -253,6 +253,7 @@ async def generate_structured_with_client(
     initial_delay_ms: int = 2000,
     meta: dict | None = None,
     schema_format: str = "response_schema",
+    once: bool = False,
 ) -> tuple[Any, Any]:
     """Core structured Gemini caller with retry, JSON repair, and logging.
 
@@ -264,6 +265,9 @@ async def generate_structured_with_client(
     ``"response_schema"`` (default, Gemini's OpenAPI-subset dict) or
     ``"json_schema"`` (``response_json_schema``, plain JSON Schema such as the
     RC3 package's, #980).
+
+    ``once``: a reply that is no JSON even after the free repair is an error, and no second call is made for it. With
+    ``max_retries=1`` this makes one request at most (stage 4B: a person agreed to the price of one).
     """
     from google.genai import types
 
@@ -389,7 +393,11 @@ async def generate_structured_with_client(
             try:
                 result = json.loads(repaired)
                 logger.info("[call_gemini] JSON repair succeeded")
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as unreadable:
+                if once:
+                    error = ValueError(f"Gemini's reply is not JSON: {unreadable}")
+                    error.usage, error.raw_text = Usage.from_gemini(response.usage_metadata), json_text  # it was billed
+                    raise error from unreadable
                 logger.warning("[call_gemini] JSON repair failed, retrying Gemini call once...")
                 retry_config_kwargs: dict[str, Any] = {
                     "response_mime_type": "application/json",
@@ -569,10 +577,15 @@ class GeminiLLMProvider(LLMProvider):
         meta: dict | None = None,
         schema_format: str = "response_schema",
         reasoning_effort: str | None = None,  # OpenAI only; Gemini is steered by thinking_budget
+        once: bool = False,
     ) -> tuple[Any, Usage]:
         from google import genai
+        from google.genai import types
 
-        client = genai.Client(api_key=api_key)
+        # Google's own library sends a request again when the connection drops, unless it is told how often it may: one that was
+        # already at work would be paid twice.
+        only = {"http_options": types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))} if once else {}
+        client = genai.Client(api_key=api_key, **only)
         result, usage_metadata = await generate_structured_with_client(
             client,
             model,
@@ -588,6 +601,7 @@ class GeminiLLMProvider(LLMProvider):
             initial_delay_ms=initial_delay_ms,
             meta=meta,
             schema_format=schema_format,
+            **({"once": True} if once else {}),
         )
         return result, _named(Usage.from_gemini(usage_metadata), model)
 

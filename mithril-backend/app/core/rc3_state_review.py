@@ -656,14 +656,45 @@ def _stale_entry(answer: dict[str, Any]) -> dict[str, Any]:
     return {"sceneId": answer.get("sceneId"), "itemId": answer.get("itemId"), "answerId": answer.get("answerId")}
 
 
-def latest_answers(answers: list[dict[str, Any]] | None, digest: str | None
+#: on a Direction: the digests it had before a person had words of it written again (stage 4C). Its staging was kept each time.
+EARLIER_DIGESTS = "earlierDirectionDigests"
+#: on a Direction: ``{sceneId: {since, last}}`` of the scenes a person had divided into shots again (stage 4D). ``since``: the first digest an
+#: answer about the scene's staging may name, None for any; ``last``: the highest number a shot of it ever had (``rc4_scene_split``).
+SPLITS = "sceneSplits"
+
+
+class Digests(frozenset):
+    """The digests an answer may name, with those of the scenes that were divided again since (``of``)."""
+
+    scenes: dict[str, frozenset[str]]
+
+    def of(self, scene_id: Any) -> frozenset[str]:
+        return self.scenes.get(str(scene_id), self)
+
+
+def digests_of(doc: dict[str, Any]) -> str | None | frozenset[str]:
+    """The digest an answer about this Direction's staging must name. Stage 4C: also one it had before some of its words were written
+    again; the staging the answer is about is still the same one. Stage 4D: of a scene that was divided into shots again, only those since
+    then: the answers before it are about shots that are gone."""
+    earlier = doc.get(EARLIER_DIGESTS) if doc.get("sceneGraphDigest") == doc.get("directionDigest") else None
+    if not earlier:
+        return doc.get("directionDigest")
+    named = [*earlier, doc["directionDigest"]]
+    out = Digests(named)
+    out.scenes = {sid: frozenset(named[named.index(s["since"]):] if s["since"] in named else named[-1:])
+                  for sid, s in (doc.get(SPLITS) or {}).items() if s.get("since")}
+    return out
+
+
+def latest_answers(answers: list[dict[str, Any]] | None, digest: str | None | frozenset[str]
                    ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """``(applied by item ID, stale)``: each item's current answer is the tip of its ``supersedes`` chain, which must be
-    one unbroken line per item. A tip bound to another direction digest is stale and not applied (it never falls
+    one unbroken line per item. A tip bound to another direction digest (``digests_of``) is stale and not applied (it never falls
     back to an older answer)."""
+    digests = digest if isinstance(digest, frozenset) else frozenset([digest])
     applied, stale = {}, []
     for item_id, answer in answer_tips(answers).items():
-        if answer.get("directionDigest") != digest:
+        if answer.get("directionDigest") not in (digests.of(answer.get("sceneId")) if isinstance(digests, Digests) else digests):
             stale.append(_stale_entry(answer))
         else:
             applied[item_id] = answer
@@ -744,7 +775,7 @@ def _reader(record: dict[str, Any], scene_id: str) -> dict[str, Any]:
 
 
 def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any], *,
-           answers: list[dict[str, Any]] | None = None, digest: str | None = None,
+           answers: list[dict[str, Any]] | None = None, digest: str | None | frozenset[str] = None,
            enforcement: dict[str, str] | None = None, opening: dict[str, Any] | None = None) -> dict[str, Any]:
     """``{records, staleAnswers}``: every scene record evaluated again along ``chain`` with the owner's answers (pure,
     $0, nothing re-staged). A scene with no staging result is kept as stored. Raises ``StateMismatchError``.
@@ -902,6 +933,11 @@ def check_errors(previous: list[str] | None, records: dict[str, Any]) -> list[st
     """The direction's ``checkErrors`` with its state codes recomputed from ``records``; every other code is kept, in
     its order, before them."""
     return [*(c for c in previous or [] if not c.startswith(STATE_CODE_PREFIXES)), *state_codes(records)]
+
+
+def _same_errors(a: list[str] | None, b: list[str] | None) -> bool:
+    """The same check errors: a later check puts its own codes after the state codes, and no order of them says anything."""
+    return sorted(map(str, a or [])) == sorted(map(str, b or []))
 
 
 def summary(records: dict[str, Any], stale_answers: list[dict[str, Any]] | None = None,
@@ -1091,9 +1127,9 @@ def downstream(chain: list[dict[str, Any]] | None, scene_id: str) -> set[str]:
 
 
 def _never_acceptable(record: dict[str, Any] | None) -> Counter:
-    """Every never-acceptable rule (the engine's ``NOT_ACCEPTABLE``, ``ENGINE_ERROR`` included) of a scene record: in a
+    """Every never-acceptable rule (the engine's ``NOT_ACCEPTABLE`` and the two of ``rc3_first_picture``, ``ENGINE_ERROR`` included) of a scene record: in a
     finding, a violation or a review item, each with where it is."""
-    rules = _engine().NOT_ACCEPTABLE
+    rules = _engine()._NEVER_ACCEPTED
     validation = (record or {}).get("stateValidation") or {}
     out: Counter = Counter()
     for f in validation.get("findings") or []:
@@ -1108,16 +1144,22 @@ def _never_acceptable(record: dict[str, Any] | None) -> Counter:
     return out
 
 
-def impossible(before: dict[str, Any], after: dict[str, Any], scenes: set[str]) -> list[str]:
+def _shotless(found: Counter) -> Counter:
+    """``_never_acceptable`` without the shots' names, which a review item has in its attribute; the finding beside it has the attribute alone."""
+    return Counter({key[:{"finding": 4, "item": 3, "violation": 2}[key[0]]]: 1 for key in found})
+
+
+def impossible(before: dict[str, Any], after: dict[str, Any], scenes: set[str], divided: Any = ()) -> list[str]:
     """R5: ``<scene>:<rule>`` for each never-acceptable rule that appears in one of ``scenes`` after an answer more often
     than before it (in a finding, a violation or a review item), and ``<scene>:<passthrough>`` for a scene the engine
-    walked before but not after. The replay of every scene the answer reaches is checked, not only new review items."""
+    walked before but not after. The replay of every scene the answer reaches is checked, not only new review items. Of a scene whose
+    shots are others now (``divided``) a rule is new where it was not there before of that very person or thing, in whichever shot."""
     out: list[str] = []
     for sid in sorted(scenes):
         was, now = before.get(sid) or {}, after.get(sid) or {}
         if _passthrough_of(now) in UNWALKED and _passthrough_of(was) not in UNWALKED:
             out.append(f"{sid}:{_passthrough_of(now)}")
-        grown = _never_acceptable(now) - _never_acceptable(was)
+        grown = _shotless(_never_acceptable(now)) - _shotless(_never_acceptable(was)) if sid in divided else _never_acceptable(now) - _never_acceptable(was)
         out += [f"{sid}:{rule}" for rule in sorted({key[1] for key in grown})]
     return out
 
@@ -1171,14 +1213,9 @@ def answer_report(doc: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]
             "staleAnswers": copy.deepcopy((fields.get("stateValidationSummary") or {}).get("staleAnswers") or [])}
 
 
-def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any],
-                   stored_answers: list[dict[str, Any]], record: dict[str, Any], scene_id: str, item_id: str,
-                   derived: Derivation | None, *, snapshot: dict[str, Any] | None = None,
-                   stages: dict[str, str] | None = None, opening: dict[str, Any] | None = None,
-                   opening_part: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The full path (AS-17): an answer that accepts a staged value or supersedes an accept, and every answer on a
-    direction whose enforcement snapshot is active (P4-E E3b, PE-7). ``records`` is the stored state, already reproduced
-    from its stored inputs, answers and snapshot (``snapshot``, ``stages``). Raises before anything is written."""
+def _derived_as_stored(doc: dict[str, Any], records: dict[str, Any], derived: Derivation | None) -> dict[str, Any]:
+    """The stored derived fields, once their inputs are the ones the Direction was staged with and give them again exactly for
+    the stored state (AS-13); otherwise ``StateReviewRefusedError``."""
     if derived is None:
         raise StateReviewRefusedError("inputs_unavailable", "This answer changes the state; its derived inputs were not "
                                                             "read")
@@ -1194,8 +1231,20 @@ def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dic
     if list(stored_fields) != list(stored.get("fields") or []) or left_out or _canon(then) != _canon(stored_fields):
         raise StateReviewRefusedError("derived_mismatch", "The stored derived fields are not reproduced from their "
                                                           "inputs; only a re-run clears this direction")
+    return stored_fields
+
+
+def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any],
+                   stored_answers: list[dict[str, Any]], record: dict[str, Any], scene_id: str, item_id: str,
+                   derived: Derivation | None, *, snapshot: dict[str, Any] | None = None,
+                   stages: dict[str, str] | None = None, opening: dict[str, Any] | None = None,
+                   opening_part: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The full path (AS-17): an answer that accepts a staged value or supersedes an accept, and every answer on a
+    direction whose enforcement snapshot is active (P4-E E3b, PE-7). ``records`` is the stored state, already reproduced
+    from its stored inputs, answers and snapshot (``snapshot``, ``stages``). Raises before anything is written."""
+    stored_fields = _derived_as_stored(doc, records, derived)
     try:
-        after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=doc["directionDigest"],
+        after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digests_of(doc),
                        enforcement=stages, opening=opening)
     except UnwalkedChangedError as exc:
         raise StateReviewRefusedError("rerun_required", f"{exc.scene_id} was not walked by the engine and would inherit "
@@ -1217,6 +1266,73 @@ def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dic
         raise StateReviewRefusedError("derived_mismatch", "The recomputed derived fields are not the stored ones")
     return record, {"sceneGraphs": now, "checkErrors": check_errors(doc.get("checkErrors"), now),
                     "stateValidationSummary": summary(now, after["staleAnswers"], snapshot, opening_part), **fields}
+
+
+def initial_state(records: dict[str, Any], chain: list[dict[str, Any]] | None, scene_id: str) -> dict[str, Any] | None:
+    """Stage 4B: the ``initial_state`` staging is sent for ``scene_id`` with the state its chain gives it now. None where it
+    inherits from no staged scene: what it was sent the first time still holds."""
+    parent = next((link.get("inheritsFrom") for link in chain or [] if link.get("sceneId") == scene_id), None)
+    if parent is None:
+        return None
+    v2, reader = _engine(), _reader(records[scene_id], scene_id)
+    before = records[parent] or {}
+    if _passthrough_of(before) in UNWALKED or not isinstance(reader.get("geo"), dict):
+        raise StateReviewRefusedError("rerun_required", "The scene before was not walked by the engine; only a re-run clears it")
+    inherited, crossed = copy.deepcopy(before["stateValidation"]["effectiveExit"]), boundaries_of(records)[scene_id]
+    if crossed is not None:
+        inherited, _ = v2.boundary_state(inherited, crossed, people_of(records))
+    return v2.initial_state_v2(inherited, reader["release"], None, geo=reader["geo"])
+
+
+def with_scenes(doc: dict[str, Any], scenes: dict[str, dict[str, Any]], *, beats: dict[str, Any],
+                stored_answers: list[dict[str, Any]] | None, derived: Derivation | None, exact: bool = False,
+                then: dict[str, Any] | None = None, derived_then: Derivation | None = None) -> dict[str, Any]:
+    """Stage 4B: the Direction's fields with ``scenes`` (records to put in the place of the stored ones: a scene staged again, or
+    versions used again) and everything that follows from them, or a refusal before anything is written.
+
+    The stored state must first be reproduced from its stored inputs and answers, as for an answer (D-3). The whole chain is then
+    evaluated again. Refused: a scene outside the chain of ``scenes`` changes, one the engine cannot walk any more, or a state no
+    owner may accept (``impossible``). ``exact``: ``scenes`` are records that were stored once, and must come out as they are;
+    what they hold was allowed then and is not judged again. ``then`` (stage 4D), with its ``derived_then``: the Direction ``scenes`` were
+    staged from, when its words are not those of ``doc``."""
+    snapshot, stages = enforcement_of(doc)
+    opening, opening_part = opening_of(doc)
+    records, chain, digest = doc.get("sceneGraphs") or {}, doc.get("stateChain"), digests_of(doc)
+    if not chain or not set(scenes) <= set(records):
+        raise StateMismatchError(None, "the direction has no verified state chain for these scenes")
+
+    def walk(given: dict[str, Any], digest: Any = digest if then is None else digests_of(then)) -> dict[str, Any]:
+        return replay(given, chain, beats, answers=stored_answers, digest=digest, enforcement=stages, opening=opening)
+    before = walk(records, digest)
+    if changed_scenes(records, before["records"]) or \
+            not _same_errors(check_errors(doc.get("checkErrors"), before["records"]), doc.get("checkErrors")) or \
+            _canon(summary(before["records"], before["staleAnswers"], snapshot, opening_part)) != \
+            _canon(doc.get("stateValidationSummary")):
+        raise StateMismatchError(None, "the stored state is not reproduced from its stored inputs and answers")
+    stored_fields = _derived_as_stored(doc, records, derived)
+    try:
+        after = walk({**records, **copy.deepcopy(scenes)})
+    except UnwalkedChangedError as exc:
+        raise StateReviewRefusedError("rerun_required", f"{exc.scene_id} was not walked by the engine and would inherit a different "
+                                                        "state; only a re-run clears it") from exc
+    now = after["records"]
+    reach = set(scenes).union(*(downstream(chain, sid) for sid in scenes))
+    if set(changed_scenes(records, now)) - reach:
+        raise StateMismatchError(None, "it would change a scene outside its chain")
+    if exact and changed_scenes(scenes, {sid: now[sid] for sid in scenes}):
+        raise StateMismatchError(None, "the earlier version is not reproduced as it was stored")
+    if changed_scenes(now, walk(now)["records"]):
+        raise StateMismatchError(None, "what would be stored is not reproduced from itself")
+    bad = [] if exact else impossible(records, now, reach, scenes if then is not None else ())
+    if bad:
+        raise StateReviewRefusedError("impossible_state", f"It leads to an impossible state: {', '.join(bad)}")
+    fields, left_out = (derived_then or derived).recompute(now)
+    if left_out:
+        raise StateReviewRefusedError("derived_unavailable", f"Could not recompute {', '.join(left_out)}")
+    if list(fields) != list(stored_fields):
+        raise StateReviewRefusedError("derived_mismatch", "The recomputed derived fields are not the stored ones")
+    return {"sceneGraphs": now, "checkErrors": check_errors((then or doc).get("checkErrors"), now),
+            "stateValidationSummary": summary(now, after["staleAnswers"], snapshot, opening_part), **fields}
 
 
 def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str, reason: str | None,
@@ -1317,9 +1433,9 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     if ledger is not None and ledger.fact is not None and not through_ledger and withdrawn is None:
         raise StateReviewRefusedError("answer_changed", "This answer touches no ledger fact; it was loaded for one")
 
-    before = replay(records, chain, beats, answers=stored_answers, digest=digest, enforcement=stages, opening=opening)
+    before = replay(records, chain, beats, answers=stored_answers, digest=digests_of(doc), enforcement=stages, opening=opening)
     if changed_scenes(records, before["records"]) or \
-            _canon(check_errors(doc.get("checkErrors"), before["records"])) != _canon(doc.get("checkErrors") or []) or \
+            not _same_errors(check_errors(doc.get("checkErrors"), before["records"]), doc.get("checkErrors")) or \
             _canon(summary(before["records"], before["staleAnswers"], snapshot, opening_part)) != \
             _canon(doc.get("stateValidationSummary")):
         raise StateMismatchError(scene_id, "the stored state is not reproduced from its stored inputs and answers")
@@ -1363,7 +1479,7 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
             ledger.created = copy.deepcopy(fact)
             ledger.retired = copy.deepcopy(withdrawn)
         return out
-    after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digest, enforcement=stages,
+    after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digests_of(doc), enforcement=stages,
                    opening=opening)
     now = after["records"]
     if set(changed_scenes(records, now)) - {scene_id} or _canon(_answer_view(now[scene_id])) != _canon(_answer_view(stored)):

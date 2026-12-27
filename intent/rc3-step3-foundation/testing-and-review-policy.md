@@ -1,6 +1,6 @@
 # Testing & Review Efficiency Policy
 
-**Status:** in force from 2026-11-26, set by the owner, who is the user. **Scope:** all phased work in this repository: the Step 3 roadmap (M0 to M14), its slices and units (for example M1-6 Store phases and steps, U1 to U7), and any later work organised in steps and phases. **Applies to:** every person and every Claude session, account or conversation working in this repository. It does not depend on any conversation history or account memory.
+**Status:** in force from 2026-11-26, set by the owner, who is the user. **Scope:** all phased work in this repository: the Step 3 roadmap (M0 to M14), its slices and units (for example M1-6 Store phases and steps, U1 to U7), and any later work organised in steps and phases. **Applies to:** every person and every Claude session, account or conversation working in this repository. It does not depend on any conversation history or account memory. **Changed by the owner on 2026-12-22:** output comes first, and mutation testing is limited (section A).
 
 The rules are binding defaults. An explicit instruction from the owner for a particular step overrides them for that step only. Examples: "run full regression now", or "review this step independently".
 
@@ -11,6 +11,8 @@ The rules are binding defaults. An explicit instruction from the owner for a par
 - **Changed modules:** the source files a step changes or adds, and the test files that cover them.
 - **Seeds:** runs under `PYTHONHASHSEED` values. The three-seed set is 0, 1 and 12345.
 - **Undo or mutation testing:** deliberately breaking code to show that a test fails. Targeted means only the functions a step changed. Full means every module of the phase.
+- **Live code:** code whose result can reach a picture, a clip, a prompt, a cost or stored user data with the switches as they are, or as the phase will set them. Code that only records in shadow, and that nothing reads, is not live.
+- **Output comparison:** the same stored inputs run through the old and the new code, with every difference listed. For Direction and Staging work these are the stored Directions (54 shots on 2026-12-22), offline and free.
 - **Slow test:** a test that uses a real emulator, real concurrency, real timeouts or real processes. Mark it so it can be run on its own (for pytest, `@pytest.mark.slow`).
 
 ## A. Tiered testing
@@ -18,10 +20,24 @@ The rules are binding defaults. An explicit instruction from the owner for a par
 | Timing | Required testing |
 |---|---|
 | During implementation | Only the unit tests relevant to the changed modules |
-| End of each step | The changed modules' tests, the relevant emulator tests, one seed, and targeted mutation testing where applicable |
-| End of each phase | Full regression, three seeds, full undo validation, and Python 3.11 compatibility validation |
+| End of each step | The output comparison where the change can alter an output, the changed modules' tests, the relevant emulator tests, and one seed. No mutation testing |
+| End of each phase | Full regression, three seeds, Python 3.11 compatibility validation, and one mutation run where the rules below ask for it |
 
 Full regression runs once per phase, not after every step, unless a specific risk calls for more. When it does run more, the step report names the risk.
+
+Output first (owner, 2026-12-22):
+
+- Passing tests and killed mutants show that the tests notice a change. They do not show that the output is right. A step report therefore says first what changed in the output and whether that is right, and only then gives the test counts.
+- A new test for a fix is still shown to fail on the old code.
+- Pictures and clips are judged by looking at them, several fixes together. Paid runs still need the owner's yes each time.
+
+Mutation testing (owner, 2026-12-22):
+
+- It runs once, at the end of a phase, on the final commit, and only for changed live code that affects an output, a cost or the safety of stored data. Code in shadow gets none until the phase that makes it live.
+- It is not repeated to raise the number of killed mutants. It is repeated only when the run itself was not valid, or when the code it covered changed in a way that matters.
+- Survivors are read once: fix what shows a real fault, list the rest.
+
+Other heavy runs (full regression, three seeds, Python 3.11) also run once, on the final commit of the phase, not after each small fix.
 
 ## B. Independent review
 

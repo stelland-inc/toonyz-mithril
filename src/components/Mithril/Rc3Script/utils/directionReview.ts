@@ -179,13 +179,16 @@ export interface ReadinessInput {
   warnings: number;
   /** False on a server where check errors never stop an approval (no workflow contract). */
   strict: boolean;
+  /** Stage 4A: position questions nobody settled; no written reason lifts them. */
+  holding?: number;
 }
 
 /** The one thing a producer needs to know first: can this direction be approved, and on what terms. */
-export function readiness({ direction, approved, current, warnings, strict }: ReadinessInput): Readiness {
+export function readiness({ direction, approved, current, warnings, strict, holding = 0 }: ReadinessInput): Readiness {
   if (direction.status !== 'ready' || !direction.direction) return 'not_ready';
   if (approved && current) return 'approved';
   if (!current) return 'outdated';
+  if (holding > 0) return 'needs_fix';
   const items = checkItems(direction);
   if (items.length > 0 && strict) return items.some((item) => item.severity === 'blocker') ? 'needs_fix' : 'needs_reason';
   return items.length > 0 || warnings > 0 ? 'ready_warnings' : 'ready';

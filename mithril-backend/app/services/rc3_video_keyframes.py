@@ -48,10 +48,12 @@ async def gather(
     download: Any,
     budget: int = BUDGET_BYTES,
     doubles_only: frozenset[str] = frozenset(),
+    staged: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """``{"input", "media", "sent", "record"}``: the payload input (``keyframe_input``, or None), the ``(bytes, mime)``
     attachments in the same order, the keyframes sent with their bytes, and what to store on the plan doc."""
-    wanted = rc3_video.approved_keyframes(plan, frames, storyboard_doc, asset_sources, doubles_only=doubles_only)
+    wanted = rc3_video.approved_keyframes(plan, frames, storyboard_doc, asset_sources, doubles_only=doubles_only,
+                                          staged=staged)
     sent: list[dict[str, Any]] = []
     media: list[tuple[bytes, str]] = []
     unavailable: list[str] = []

@@ -31,6 +31,7 @@ from app.models.job import (
     Rc3StoryboardJobSubmitRequest,
 )
 from app.prompts.rc3 import contracts
+from app.services import rc4_shot_record_v2
 from app.services.firestore import (
     Rc3StoryboardEditRefused,
     Rc3StoryboardRefused,
@@ -106,6 +107,7 @@ async def submit_rc3_storyboard_job(
                 "script_changed",
                 "sheets_changed",
                 "step3_changed",  # CC-3
+                "staging_not_approved",  # stage 2F
                 *rc3_auto_start.AUTO_START_CODES,
             )
             else status.HTTP_404_NOT_FOUND
@@ -364,6 +366,8 @@ async def edit_rc3_storyboard(
         f"[RC3-STORYBOARD-API] Edit on storyboard {request.storyboard_id} by {user.uid}: "
         f"{appended} record(s)"
     )
+    # Shot record v2 (rc4_shot_record_v2_enabled): the person's edit is in the record, made in the background. Off: nothing.
+    rc4_shot_record_v2.refresh_later(service, *args, reason="storyboard_edit", storyboard_id=request.storyboard_id)
     return Rc3StoryboardEditResponse(storyboard_digest=new_digest, edits_appended=appended)
 
 
@@ -456,6 +460,7 @@ async def bind_rc3_storyboard_background(
     except Rc3StoryboardEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
     logger.info(f"[RC3-STORYBOARD-API] Binding {request.action} on {request.storyboard_id}/{request.shot_id} by {user.uid}")
+    rc4_shot_record_v2.refresh_later(service, *args, reason="storyboard_binding", storyboard_id=request.storyboard_id)
     return Rc3StoryboardEditResponse(storyboard_digest=new_digest, edits_appended=appended)
 
 

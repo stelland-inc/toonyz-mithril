@@ -637,16 +637,43 @@ export function isRc3DirectionSheetsCurrent(
   );
 }
 
+const RC4_STAGING_SCHEMA = 'rc4.staging_versions.v1';
+
 /**
- * True only while the approval still matches the direction the page shows: its text and, since Slice 3, the camera
- * sides the owner chose (a side chosen or changed after the approval needs approving again).
+ * Stage 2F: whether the approval is of the Staging the direction has now; true without a record of it (the backend keeps one
+ * only once `rc4_staging_versions_enabled` was on). Mirrors the backend's `approval_stands` with the switch on; the two sides
+ * share a fixture (`rc4_staging_approval_cases.json`).
+ */
+function rc3StagingApproved(direction: Rc3Direction): boolean {
+  const { approval, stagingRecord: record } = direction;
+  if (!approval || record?.schema !== RC4_STAGING_SCHEMA) return true;
+  if (approval.stagingDigest != null) return approval.stagingDigest === record.digest;
+  if (!record.changedAt) return true;
+  // An approval that names no Staging stands when nothing changed since; a time that cannot be read is taken as earlier.
+  const approved = approval.approvedAt?.toMillis?.() ?? NaN;
+  return approved >= Date.parse(record.changedAt);
+}
+
+/** Stage 4A: whether nothing was decided about the positions since the approval. Mirrors `rc4_position_review.approval_stands`. */
+function rc4PositionsApproved(direction: Rc3Direction): boolean {
+  const kept = direction.positionReview;
+  const decided = kept?.schema === 'rc4.position_review.v1' ? (kept.digest ?? null) : null;
+  return (direction.approval?.positionsDigest ?? null) === decided;
+}
+
+/**
+ * True only while the approval still matches the direction the page shows: its text, since Slice 3 the camera
+ * sides the owner chose (a side chosen or changed after the approval needs approving again), since stage 2F who
+ * stands where, and since stage 4A what was decided about it.
  */
 export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
   return Boolean(
     direction.approval &&
       direction.directionDigest &&
       direction.approval.directionDigest === direction.directionDigest &&
-      (direction.approval.viewpointsDigest ?? null) === (direction.viewpointsDigest ?? null)
+      (direction.approval.viewpointsDigest ?? null) === (direction.viewpointsDigest ?? null) &&
+      rc3StagingApproved(direction) &&
+      rc4PositionsApproved(direction)
   );
 }
 
@@ -689,7 +716,8 @@ export async function markRc3DirectionApproved(
   directionId: string,
   directionDigest: string,
   approver: { id: string; name: string },
-  reason?: string
+  reason?: string,
+  stagingDigest?: string
 ): Promise<void> {
   // Audit P0.3: through the server, like the script approval.
   await postApproval('/api/rc3-approvals/direction', {
@@ -699,6 +727,8 @@ export async function markRc3DirectionApproved(
     directionDigest,
     approverName: approver.name,
     ...(reason ? { reason } : {}),
+    // Stage 2F: the positions the page showed; the server refuses when they changed since.
+    ...(stagingDigest ? { stagingDigest } : {}),
   });
 }
 

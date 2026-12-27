@@ -72,9 +72,9 @@ def test_reach_on_a_container_authorizes_its_outermost_container():
 
 def test_the_attribute_vocabulary():
     first = cases.f_unmapped()
-    for attribute, fields in (("zone", {"zone"}), ("posture", {"posture"}), ("presence", {"present"}),
+    for attribute, fields in (("zone", {"zone", "doorway"}), ("posture", {"posture"}), ("presence", {"present"}),
                               ("condition", {"condition", "conditions"}), ("opening", {"state", "blocked_by"}),
-                              ("contained_in,holder,zone", {"contained_in", "holder", "carry", "zone"}),
+                              ("contained_in,holder,zone", {"contained_in", "holder", "carry", "zone", "doorway"}),
                               ("prop", {"*"}), ("reference", set()), (None, set())):
         f = {"rule": "ENTRY_DEPARTURE", "shot": None, "eventIndex": None, "entity": PHONE, "attribute": attribute}
         assert v2.repair_scope(first, [f], roomless=False)["entry"].get(PHONE, set()) == fields, attribute

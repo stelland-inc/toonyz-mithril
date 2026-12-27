@@ -1,0 +1,209 @@
+{
+ "about": "The owner's review of the 20 doorway visibility values that builder 2.2.0 changed against 2.1.2. It approves the 12 rows marked approved and nothing else: not builder 2.2.0 or 2.3.0 as a whole, not a merge, a deploy or a switch.",
+ "decidedOn": "2026-12-22",
+ "decidedBy": "owner",
+ "proposedBy": "2.2.0",
+ "field": "state.visibility.<who>.throughOpeningStatus",
+ "decisions": [
+  {
+   "no": 1,
+   "dataset": "demo",
+   "shot": "S03_SH01",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 2,
+   "dataset": "demo",
+   "shot": "S03_SH01",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "ADDED",
+   "decision": "rejected",
+   "status": "unresolved",
+   "reason": "position_source_disagreement"
+  },
+  {
+   "no": 3,
+   "dataset": "demo",
+   "shot": "S03_SH03",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 4,
+   "dataset": "demo",
+   "shot": "S03_SH03",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "ADDED",
+   "decision": "approved",
+   "status": "through",
+   "reason": null
+  },
+  {
+   "no": 5,
+   "dataset": "demo",
+   "shot": "S03_SH04",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 6,
+   "dataset": "demo",
+   "shot": "S03_SH04",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "ADDED",
+   "decision": "approved",
+   "status": "through",
+   "reason": null
+  },
+  {
+   "no": 7,
+   "dataset": "demo",
+   "shot": "S03_SH06",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 8,
+   "dataset": "demo",
+   "shot": "S03_SH06",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "ADDED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "door_opening_angle_uncertain"
+  },
+  {
+   "no": 9,
+   "dataset": "demo",
+   "shot": "S03_SH07",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "UNRESOLVED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "no_camera_zone"
+  },
+  {
+   "no": 10,
+   "dataset": "demo",
+   "shot": "S03_SH07",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "UNRESOLVED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "no_camera_zone"
+  },
+  {
+   "no": 11,
+   "dataset": "step6",
+   "shot": "S03_SH01",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "door_state_source_disagreement"
+  },
+  {
+   "no": 12,
+   "dataset": "step6",
+   "shot": "S04_SH01",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "UNRESOLVED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "no_camera_zone"
+  },
+  {
+   "no": 13,
+   "dataset": "step6",
+   "shot": "S04_SH01",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "UNRESOLVED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "no_camera_zone"
+  },
+  {
+   "no": 14,
+   "dataset": "step6",
+   "shot": "S04_SH02",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 15,
+   "dataset": "step6",
+   "shot": "S04_SH02",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "ADDED",
+   "decision": "approved",
+   "status": "through",
+   "reason": null
+  },
+  {
+   "no": 16,
+   "dataset": "step6",
+   "shot": "S04_SH04",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 17,
+   "dataset": "step6",
+   "shot": "S04_SH04",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "ADDED",
+   "decision": "approved",
+   "status": "through",
+   "reason": null
+  },
+  {
+   "no": 18,
+   "dataset": "step6",
+   "shot": "S05_SH02",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  },
+  {
+   "no": 19,
+   "dataset": "step6",
+   "shot": "S05_SH02",
+   "who": "C_NARIN_PRESENT",
+   "proposed": "UNRESOLVED",
+   "decision": "unresolved",
+   "status": "unresolved",
+   "reason": "no_camera_zone"
+  },
+  {
+   "no": 20,
+   "dataset": "step6",
+   "shot": "S06_SH01",
+   "who": "C_BAEK_EUNHO_PRESENT",
+   "proposed": "REMOVED",
+   "decision": "approved",
+   "status": "not_through",
+   "reason": null
+  }
+ ]
+}

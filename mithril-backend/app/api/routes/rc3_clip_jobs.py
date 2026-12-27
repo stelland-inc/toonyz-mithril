@@ -98,6 +98,7 @@ async def submit_rc3_clip_job(
                 "script_changed",
                 "sheets_changed",
                 "step3_changed",  # CC-3
+                "staging_not_approved",  # stage 2F
                 "direction_changed",
             )
             else status.HTTP_404_NOT_FOUND
