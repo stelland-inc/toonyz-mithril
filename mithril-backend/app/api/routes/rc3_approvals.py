@@ -48,6 +48,7 @@ from app.core import rc4_direction_facts as dfacts
 from app.core import rc4_direction_rewrite as rc4_direction_rewrite_core
 from app.core import rc4_first_frame_voice as first_frame_voice
 from app.core import rc4_scene_restage as rc4_scene_restage_core
+from app.core import rc4_scene_split as rc4_scene_split_core
 from app.core.credit_limit import JOB_ESTIMATE_USD
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.models.job import JobType
@@ -129,10 +130,11 @@ class Rc4PositionDecisionRequest(Rc4PositionReviewRequest):
 
 
 class Rc4SceneRestageRequest(Rc4PositionReviewRequest):
-    """Stage 4B: one scene of a Direction. Stage 4C: ``part`` "direction", the words of its shots a decision is about."""
+    """Stage 4B: one scene of a Direction. Stage 4C: ``part`` "direction", the words of its shots a decision is about. Stage 4D: "split",
+    the scene divided into shots again, and "split_staging", those shots staged."""
 
     scene_id: str = Field(min_length=1, max_length=200)
-    part: Literal["staging", "direction"] = "staging"
+    part: Literal["staging", "direction", "split", "split_staging"] = "staging"
 
 
 class Rc4SceneRestageStartRequest(Rc4SceneRestageRequest):
@@ -896,6 +898,7 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         # Stage 4B: a scene can be staged again with what was decided; sent only while on.
         **({"sceneRestage": True} if rc4_scene_restage_core.on(settings) else {}),
         **({"directionRewrite": True} if rc4_direction_rewrite_core.on(settings) else {}),
+        **({"sceneSplit": True} if rc4_scene_split_core.on(settings) else {}),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": True,
         # #1072: the script editor offers correction-category chips.

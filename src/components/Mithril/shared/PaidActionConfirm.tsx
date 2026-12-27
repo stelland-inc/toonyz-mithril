@@ -37,7 +37,10 @@ export const PAID_KIND_KEYS: Record<PaidKind, TranslationKey> = {
   first_viewer: "paid_kind_first_viewer",
   scene_restage: "paid_kind_scene_restage",
   direction_rewrite: "paid_kind_direction_rewrite",
+  scene_split: "paid_kind_scene_split",
 };
+/** One model call and no second try, whatever comes back. */
+const ONE_CALL: ReadonlySet<string> = new Set(["scene_restage", "direction_rewrite", "scene_split"]);
 
 interface Pending {
   id: number;
@@ -184,7 +187,7 @@ function PaidActionDialog({
               {charge === null && <p className="mt-3 text-caption text-ink-subtle">{t("paid_estimate_unknown_note")}</p>}
               {most !== null && (
                 <p className="mt-3 text-caption text-ink-subtle" data-testid="paid-estimate-most">
-                  {interpolate(t(info?.kind === "scene_restage" || info?.kind === "direction_rewrite" ? "paid_estimate_most_once" : "paid_estimate_most"), { amount: money(most) })}
+                  {interpolate(t(info && ONE_CALL.has(info.kind) ? "paid_estimate_most_once" : "paid_estimate_most"), { amount: money(most) })}
                 </p>
               )}
               {estimate !== null && cap !== null && (

@@ -127,10 +127,25 @@ def _shot_told(shot: dict[str, Any], data: dict[str, Any] | None) -> dict[str, A
     return {**kept, **({prompt.POSITIONS: pos.as_told(data)} if data else {})}
 
 
+def rows(doc: dict[str, Any], scene_id: str, wanted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The corrections as the model is told them."""
+    scene, plan, out = _scene(doc, scene_id), ((doc.get(pos.KEY) or {}).get("plans") or {}).get(scene_id), []
+    for c in wanted:
+        about = f"{c['who']} ({c['name']})" if c["name"] and c["what"] != positions.DOOR else c["who"]
+        if c["what"] == positions.DOOR and c["who"] not in ((plan or {}).get("doors") or {}):  # the staging's ID means nothing here
+            about = next((n for n, i in ((scene.said_names or {}).get(names.DOORS) or {}).items() if i == c["who"]), None) or c["name"] or c["who"]
+        row = {"about": about, "at": [f"{'at the start' if m['when'] == mismatch.START else 'at the end'} of {m['shotId']}" for m in c["moments"]],
+               "kind": c["what"], "now": _told(c["what"], c["now"], scene, plan)}
+        if c["choice"] == positions.VALUE:
+            row["must_be"] = _told(c["what"], c["value"], scene, plan)
+        out.append({**row, **({"words": c["words"]} if c["words"] else {})})
+    return out
+
+
 def request(doc: dict[str, Any], run: dict[str, Any] | None, scene_id: str, wanted: list[dict[str, Any]]) -> dict[str, Any]:
     """The payload: the shots to write again and the ones right before and after them, their script lines, the names in use, and the
     corrections."""
-    direction, scene = doc["direction"], _scene(doc, scene_id)
+    direction = doc["direction"]
     shots = [s for s in direction.get("shots") or [] if str(s.get("scene_id")) == scene_id]
     ids, asked = [str(s.get("shot_id")) for s in shots], shots_of(wanted, direction)
     near = {k + d for k, i in enumerate(ids) if i in asked for d in (-1, 0, 1)}
@@ -148,20 +163,10 @@ def request(doc: dict[str, Any], run: dict[str, Any] | None, scene_id: str, want
     else:
         used = names.asked({"shots": {i: d for i, d in ((i, _bare(x)) for i, x in data.items()) if d}}, {"shots": shots}).get(scene_id) or {}
         rooms, doors = used.get(names.ROOMS) or [], used.get(names.DOORS) or []
-    rows = []
-    for c in wanted:
-        about = f"{c['who']} ({c['name']})" if c["name"] and c["what"] != positions.DOOR else c["who"]
-        if c["what"] == positions.DOOR and c["who"] not in ((plan or {}).get("doors") or {}):  # the staging's ID means nothing here
-            about = next((n for n, i in ((scene.said_names or {}).get(names.DOORS) or {}).items() if i == c["who"]), None) or c["name"] or c["who"]
-        row = {"about": about, "at": [f"{'at the start' if m['when'] == mismatch.START else 'at the end'} of {m['shotId']}" for m in c["moments"]],
-               "kind": c["what"], "now": _told(c["what"], c["now"], scene, plan)}
-        if c["choice"] == positions.VALUE:
-            row["must_be"] = _told(c["what"], c["value"], scene, plan)
-        rows.append({**row, **({"words": c["words"]} if c["words"] else {})})
     return {"scene": {"scene_id": scene_id, "location_ref": script.get("location_ref"), "script": [
                 {k: b.get(k) for k in ("beat_id", "type", "text", "actor_refs") if b.get(k)} for b in script.get("beats") or [] if b.get("beat_id") in beats]},
             "names": {"people": {w: called.get(w, "") for w in people if w and w != "None"}, "rooms": rooms, "doors": doors},
-            prompt.SHOTS: [_shot_told(s, data[str(s["shot_id"])]) for s in sent], prompt.CORRECTIONS: rows, prompt.REWRITE: asked}
+            prompt.SHOTS: [_shot_told(s, data[str(s["shot_id"])]) for s in sent], prompt.CORRECTIONS: rows(doc, scene_id, wanted), prompt.REWRITE: asked}
 
 
 def _bare(data: dict[str, Any] | None) -> dict[str, Any] | None:

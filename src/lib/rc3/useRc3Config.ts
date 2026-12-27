@@ -118,6 +118,8 @@ export interface Rc3ServerConfig {
   sceneRestage?: boolean;
   /** Stage 4C: the words of a shot can be written again as was decided. Sent only while on. */
   directionRewrite?: boolean;
+  /** Stage 4D: a scene can be divided into shots again as was decided. Sent only while on. */
+  sceneSplit?: boolean;
   /** #1059: the advisory meaning review beside the script approval. */
   semanticReview?: boolean;
   /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */

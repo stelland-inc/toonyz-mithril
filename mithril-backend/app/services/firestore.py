@@ -7171,7 +7171,7 @@ class Rc3RunService:
         is written) or ``{attempt, fields?, absent?}``: the attempt's whole document (``sceneRestagings/{id}``), which the Direction then names as
         its latest unless a later one has taken its place, and, for an approval or an undo, the Direction's fields with their scene
         versions, as ``rc4_staging_versions.versioned`` gives them. Stage 4C: or with their words written again and what follows from those,
-        and no staging; ``absent`` names the fields its undo takes away again. Never ``approval``: it stops standing by itself."""
+        and no staging. Stage 4D: or with one scene's shots replaced and their staging. ``absent`` names the fields its undo takes away again. Never ``approval``: it stops standing by itself."""
         from app.core import rc4_direction_positions
         from app.core import rc4_scene_restage as core
         from app.services.rc4_scene_restage import Moment

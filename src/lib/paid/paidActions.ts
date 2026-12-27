@@ -35,7 +35,8 @@ export type PaidKind =
   | 'final_export'
   | 'first_viewer'
   | 'scene_restage'
-  | 'direction_rewrite';
+  | 'direction_rewrite'
+  | 'scene_split';
 
 /** Backend p90 estimates in USD (credit_limit.py). Keep in step with that file. */
 export const PAID_ESTIMATE_USD = {
@@ -141,7 +142,14 @@ const RULES: Rule[] = [
   // cost); sounds made before are reused. The cost is not known before it runs.
   { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
   { kind: 'first_viewer', path: /^\/api\/rc3-cut\/orchestrator\/first-viewer$/, estimate: (b) => firstViewerUsd(num(b.durationSec)) },
-  // Stages 4B and 4C: the server's own price for this scene, as its free preview gave it.
+  // Stages 4B to 4D: the server's own price for this scene, as its free preview gave it.
+  {
+    kind: 'scene_split',
+    path: /^\/api\/rc3-approvals\/direction\/scene-restaging\/start$/,
+    when: (b) => b.part === 'split',
+    estimate: (b) => num(b.estimateUsd),
+    estimateMax: (b) => num(b.maxUsd),
+  },
   {
     kind: 'direction_rewrite',
     path: /^\/api\/rc3-approvals\/direction\/scene-restaging\/start$/,

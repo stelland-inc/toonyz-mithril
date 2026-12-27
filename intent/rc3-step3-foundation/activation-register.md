@@ -2967,3 +2967,43 @@ along, is refused after it was paid for (the prompt asks for the sentence to be 
 given before an undo stand after it); speech after a colon without quotation marks is not protected; a new sign or note in quotation marks is
 refused; a fuller sentence about somebody else with fuller data is refused; that the words come before the staging is kept by the page
 only, the server would take them the other way round.
+
+## Spatial ownership, stage 4D: one scene divided into shots again as was decided (`rc4_scene_split_enabled`)
+
+Built 2026-12-28 behind `rc4_scene_split_enabled`, **off in every environment and in no quality profile**. It does nothing unless all of
+stage 4C is on, `rc4_direction_rewrite_enabled` included. Where stage 4C says that one shot cannot tell a decision, the scene can be
+divided into shots again. That is **two steps with one paid call each, each at a price shown before it**: Direction divides the scene, the
+person looks at the new shots, then their staging is made. One approval at the end uses both; before it nothing changes, and after it everything
+can be put back exactly while nothing else has changed. The price, the one call, the approval and the undo are stage 4B's.
+
+How it is held:
+
+- **Only this scene.** Every other scene's shots, numbers, words and staging are the stored ones. A shot that comes back word for word is the
+  earlier shot whole: its data, purpose and camera are not taken from the reply.
+- **New numbers.** Code names the new shots with numbers the scene never had, also not in a division that was undone, so a picture or clip of an
+  earlier shot is never taken for one of a new shot.
+- **Every script line once and in order**, and everything in quotation marks is said as before, by the same person: nothing new, lost or doubled.
+- **Where a decision was made is found by code**, not by the model: at the first or last script line of its shot, with a new shot without a line
+  right beside it where the earlier neighbour stayed as it was. What was chosen has to be so at that very point. As soon as the place can be read
+  in two ways (a shot moved, joined over the point, or a shot without a line whose it is nobody can tell), the app says "please check yourself"
+  and lists the sentences of every place it may be. As in stage 4C it never says that a sentence tells it.
+- **What cannot come along is said first.** Other answers about the scene's earlier shots end with those shots. They are listed, with what the
+  person wrote, before anything is paid and before the approval. Where the new staging differs from the new words, it is asked again.
+- **What the script does not have** is refused (`needs_script`), and nothing is offered to pay for while that is so.
+
+| Status | Stage 4D |
+|---|---|
+| Free validation | Rehearsals of the prepared paid test with made-up replies: right 10 of 10 criteria; nothing done 3, careless 5, broken 2, as they should. 62 offline checks of the marking. 27,762 groups of random divisions: no certain place that is another shot's; 60,000 ordinary divisions per kind: where only the decided shot changes the place is always certain and right |
+| Tests | `tests/test_rc4_scene_split.py` 120, on the emulator with 4A to 4C 8, function classification 548, 4A and 4B 108, 4C 87, the page's parts 115. The full suite, three seeds and Python 3.11 are run once at the end of stage 4 |
+| Independently reviewed | 2026-12-28, five rounds by one reviewer: NOT READY four times (High: a wrong division could pass, or a right one be refused after payment, around shots without a script line and shots that were moved), each fixed with tests; fifth: **READY WITH CONDITIONS**. Its two Medium (a right division refused) and one Low were fixed after it, with tests; those last changes were not reviewed again, and they can only turn a refusal into "please check yourself" |
+| Paid validation | Prepared, not run yet |
+
+Before it is turned on: (1) the lists of stages 4B and 4C. (2) The storyboard of the whole episode has to be made again after an approval, because
+it is current only while it has exactly the Direction's shots; the page says so. (3) Pictures of shots in later scenes that are planned from this
+scene's earlier shots count as out of date (stage 2F's rule); the page lists those shots. (4) Accepted, Low: a rule nobody may accept that was there
+before for the same person is not counted again when it appears in more of the new shots; the price of the second step is not shown before the
+first; the server does not ask for a `needs_split` before a scene is divided, only the page does; stage 4C is offered again when an attempt on
+another scene became the latest one; the comparison with the first version shows a person's division as a change. A line that an
+unseen voice says is not noticed when it is given to another unseen voice, or when it repeats an acted line. An audio text that quoted only the
+beginning of an acted line and drops it is refused. A door with another name counts as the scene's only door where no name links exist (stage 4A's
+rule).

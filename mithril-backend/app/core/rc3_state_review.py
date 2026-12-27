@@ -658,13 +658,32 @@ def _stale_entry(answer: dict[str, Any]) -> dict[str, Any]:
 
 #: on a Direction: the digests it had before a person had words of it written again (stage 4C). Its staging was kept each time.
 EARLIER_DIGESTS = "earlierDirectionDigests"
+#: on a Direction: ``{sceneId: {since, last}}`` of the scenes a person had divided into shots again (stage 4D). ``since``: the first digest an
+#: answer about the scene's staging may name, None for any; ``last``: the highest number a shot of it ever had (``rc4_scene_split``).
+SPLITS = "sceneSplits"
+
+
+class Digests(frozenset):
+    """The digests an answer may name, with those of the scenes that were divided again since (``of``)."""
+
+    scenes: dict[str, frozenset[str]]
+
+    def of(self, scene_id: Any) -> frozenset[str]:
+        return self.scenes.get(str(scene_id), self)
 
 
 def digests_of(doc: dict[str, Any]) -> str | None | frozenset[str]:
     """The digest an answer about this Direction's staging must name. Stage 4C: also one it had before some of its words were written
-    again; the staging the answer is about is still the same one."""
+    again; the staging the answer is about is still the same one. Stage 4D: of a scene that was divided into shots again, only those since
+    then: the answers before it are about shots that are gone."""
     earlier = doc.get(EARLIER_DIGESTS) if doc.get("sceneGraphDigest") == doc.get("directionDigest") else None
-    return frozenset([*earlier, doc["directionDigest"]]) if earlier else doc.get("directionDigest")
+    if not earlier:
+        return doc.get("directionDigest")
+    named = [*earlier, doc["directionDigest"]]
+    out = Digests(named)
+    out.scenes = {sid: frozenset(named[named.index(s["since"]):] if s["since"] in named else named[-1:])
+                  for sid, s in (doc.get(SPLITS) or {}).items() if s.get("since")}
+    return out
 
 
 def latest_answers(answers: list[dict[str, Any]] | None, digest: str | None | frozenset[str]
@@ -675,7 +694,7 @@ def latest_answers(answers: list[dict[str, Any]] | None, digest: str | None | fr
     digests = digest if isinstance(digest, frozenset) else frozenset([digest])
     applied, stale = {}, []
     for item_id, answer in answer_tips(answers).items():
-        if answer.get("directionDigest") not in digests:
+        if answer.get("directionDigest") not in (digests.of(answer.get("sceneId")) if isinstance(digests, Digests) else digests):
             stale.append(_stale_entry(answer))
         else:
             applied[item_id] = answer
@@ -1125,16 +1144,22 @@ def _never_acceptable(record: dict[str, Any] | None) -> Counter:
     return out
 
 
-def impossible(before: dict[str, Any], after: dict[str, Any], scenes: set[str]) -> list[str]:
+def _shotless(found: Counter) -> Counter:
+    """``_never_acceptable`` without the shots' names, which a review item has in its attribute; the finding beside it has the attribute alone."""
+    return Counter({key[:{"finding": 4, "item": 3, "violation": 2}[key[0]]]: 1 for key in found})
+
+
+def impossible(before: dict[str, Any], after: dict[str, Any], scenes: set[str], divided: Any = ()) -> list[str]:
     """R5: ``<scene>:<rule>`` for each never-acceptable rule that appears in one of ``scenes`` after an answer more often
     than before it (in a finding, a violation or a review item), and ``<scene>:<passthrough>`` for a scene the engine
-    walked before but not after. The replay of every scene the answer reaches is checked, not only new review items."""
+    walked before but not after. The replay of every scene the answer reaches is checked, not only new review items. Of a scene whose
+    shots are others now (``divided``) a rule is new where it was not there before of that very person or thing, in whichever shot."""
     out: list[str] = []
     for sid in sorted(scenes):
         was, now = before.get(sid) or {}, after.get(sid) or {}
         if _passthrough_of(now) in UNWALKED and _passthrough_of(was) not in UNWALKED:
             out.append(f"{sid}:{_passthrough_of(now)}")
-        grown = _never_acceptable(now) - _never_acceptable(was)
+        grown = _shotless(_never_acceptable(now)) - _shotless(_never_acceptable(was)) if sid in divided else _never_acceptable(now) - _never_acceptable(was)
         out += [f"{sid}:{rule}" for rule in sorted({key[1] for key in grown})]
     return out
 
@@ -1260,23 +1285,25 @@ def initial_state(records: dict[str, Any], chain: list[dict[str, Any]] | None, s
 
 
 def with_scenes(doc: dict[str, Any], scenes: dict[str, dict[str, Any]], *, beats: dict[str, Any],
-                stored_answers: list[dict[str, Any]] | None, derived: Derivation | None, exact: bool = False) -> dict[str, Any]:
+                stored_answers: list[dict[str, Any]] | None, derived: Derivation | None, exact: bool = False,
+                then: dict[str, Any] | None = None, derived_then: Derivation | None = None) -> dict[str, Any]:
     """Stage 4B: the Direction's fields with ``scenes`` (records to put in the place of the stored ones: a scene staged again, or
     versions used again) and everything that follows from them, or a refusal before anything is written.
 
     The stored state must first be reproduced from its stored inputs and answers, as for an answer (D-3). The whole chain is then
     evaluated again. Refused: a scene outside the chain of ``scenes`` changes, one the engine cannot walk any more, or a state no
     owner may accept (``impossible``). ``exact``: ``scenes`` are records that were stored once, and must come out as they are;
-    what they hold was allowed then and is not judged again."""
+    what they hold was allowed then and is not judged again. ``then`` (stage 4D), with its ``derived_then``: the Direction ``scenes`` were
+    staged from, when its words are not those of ``doc``."""
     snapshot, stages = enforcement_of(doc)
     opening, opening_part = opening_of(doc)
     records, chain, digest = doc.get("sceneGraphs") or {}, doc.get("stateChain"), digests_of(doc)
     if not chain or not set(scenes) <= set(records):
         raise StateMismatchError(None, "the direction has no verified state chain for these scenes")
 
-    def walk(given: dict[str, Any]) -> dict[str, Any]:
+    def walk(given: dict[str, Any], digest: Any = digest if then is None else digests_of(then)) -> dict[str, Any]:
         return replay(given, chain, beats, answers=stored_answers, digest=digest, enforcement=stages, opening=opening)
-    before = walk(records)
+    before = walk(records, digest)
     if changed_scenes(records, before["records"]) or \
             not _same_errors(check_errors(doc.get("checkErrors"), before["records"]), doc.get("checkErrors")) or \
             _canon(summary(before["records"], before["staleAnswers"], snapshot, opening_part)) != \
@@ -1296,15 +1323,15 @@ def with_scenes(doc: dict[str, Any], scenes: dict[str, dict[str, Any]], *, beats
         raise StateMismatchError(None, "the earlier version is not reproduced as it was stored")
     if changed_scenes(now, walk(now)["records"]):
         raise StateMismatchError(None, "what would be stored is not reproduced from itself")
-    bad = [] if exact else impossible(records, now, reach)
+    bad = [] if exact else impossible(records, now, reach, scenes if then is not None else ())
     if bad:
         raise StateReviewRefusedError("impossible_state", f"It leads to an impossible state: {', '.join(bad)}")
-    fields, left_out = derived.recompute(now)
+    fields, left_out = (derived_then or derived).recompute(now)
     if left_out:
         raise StateReviewRefusedError("derived_unavailable", f"Could not recompute {', '.join(left_out)}")
     if list(fields) != list(stored_fields):
         raise StateReviewRefusedError("derived_mismatch", "The recomputed derived fields are not the stored ones")
-    return {"sceneGraphs": now, "checkErrors": check_errors(doc.get("checkErrors"), now),
+    return {"sceneGraphs": now, "checkErrors": check_errors((then or doc).get("checkErrors"), now),
             "stateValidationSummary": summary(now, after["staleAnswers"], snapshot, opening_part), **fields}
 
 

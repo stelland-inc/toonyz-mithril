@@ -83,12 +83,43 @@ export interface PositionReview {
     waiting: Record<string, number>;
     /** Stage 4C, only while it is on: the decisions that wait for the direction's own words. */
     waitingWords?: Record<string, number>;
+    /** Stage 4D: scenes whose decision no shot could tell, so that the scene is to be divided into shots again. */
+    splitScenes?: string[];
+    /** Of those, what else was answered about the scene: it ends with the shots it is about. */
+    leftBehind?: Record<string, LeftBehind[]>;
     latest: SceneRestaging | null;
   };
 }
 
-/** What is made again: the blocking of a scene, or the words of the direction (stage 4C). */
-export type RestagePart = "staging" | "direction";
+/** What is made again: the blocking of a scene, or the words of the direction (stage 4C). Stage 4D, two steps: a scene divided into shots
+ *  again, and the blocking of those shots. */
+export type RestagePart = "staging" | "direction" | "split" | "split_staging";
+/** One shot of a scene that was divided again; `sameAs`: the earlier (or new) shot with the very same words. */
+export interface SplitShot {
+  shotId: string;
+  sameAs: string | null;
+  /** The script lines the shot tells. */
+  lines: string[];
+  purpose: string;
+  entry_state: string;
+  exit_state: string;
+  composition: string;
+  focus: string;
+  camera_movement: string;
+  audio_intent: string;
+  acting: Array<{ who: string; instruction: string }>;
+}
+/** An answer about a shot that is gone once its scene is divided again. */
+export interface LeftBehind {
+  questionId: string;
+  shotId: string;
+  when: "start" | "end";
+  what: PositionKind;
+  who: string;
+  label: string;
+  value: PositionValue | null;
+  words: string;
+}
 /** One text of a shot, written again. */
 export interface RewrittenText {
   shotId: string;
@@ -107,6 +138,8 @@ export interface RestagedCorrection {
   underWay?: boolean;
   /** Stage 4C: the blocking still has another value and follows as its own step. */
   stagingNext?: boolean;
+  /** Stage 4D: the new shots that tell it. */
+  toldIn?: Array<{ shotId: string; when: "start" | "end" }>;
   sentences?: Array<{ shotId: string; field: RewrittenText["field"]; who: string | null; text: string }>;
   shotId: string;
   when: "start" | "end";
@@ -130,6 +163,8 @@ export interface SceneRestaging {
   free: boolean;
   /** Approved, and nothing changed since: the scene can be put back as it was. */
   undo: boolean;
+  /** Stage 4D: the new shots were looked at or their blocking came to nothing; the blocking may be asked for. */
+  stage?: boolean;
   result: {
     corrections: RestagedCorrection[];
     othersIn: string[];
@@ -141,6 +176,11 @@ export interface SceneRestaging {
     newItems: unknown[];
     scenes: string[];
     texts?: RewrittenText[];
+    shotsBefore?: SplitShot[];
+    shotsNow?: SplitShot[];
+    leftBehind?: LeftBehind[];
+    /** Shots of other scenes that are the same, but whose pictures are planned from the shots that are gone. */
+    drawnAfter?: string[];
     /** Sentences that came or went and are not surely about what was decided alone. */
     alsoSaid?: Array<{ shotId: string; field: RewrittenText["field"]; sentence: string; gone: boolean }>;
   } | null;
@@ -334,9 +374,17 @@ const WHY_WORDS: Record<string, TranslationKey> = {
   check_failed: "rc4_rewrite_why_check_failed",
   fact_conflict: "rc4_rewrite_why_fact_conflict",
 };
+/** The same for a scene that was divided again. */
+const WHY_SPLIT: Record<string, TranslationKey> = {
+  not_as_chosen: "rc4_split_why_not_as_chosen",
+  needs_script: "rc4_split_why_needs_script",
+  check_failed: "rc4_split_why_check_failed",
+  fact_conflict: "rc4_split_why_fact_conflict",
+};
 /** Why what was made again is not used, in the page's words. */
 export const restageWhyKey = (why: string | null, part: RestagePart = "staging"): TranslationKey =>
   (part === "direction" && why && WHY_WORDS[why]) ||
+  ((part === "split" || part === "split_staging") && why && WHY_SPLIT[why]) ||
   (why && (WHY[why] ?? (WHOLE.has(why) ? "rc4_restage_refused_whole" : undefined))) || "rc4_restage_why_other";
 
 export const readPositionReview = (ids: PositionIds) => post("", ids);

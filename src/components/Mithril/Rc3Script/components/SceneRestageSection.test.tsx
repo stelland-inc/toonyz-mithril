@@ -196,4 +196,64 @@ describe('SceneRestageSection', () => {
     expect(screen.getByTestId('restage-not-used').textContent).toContain(t(key));
     expect(screen.queryByTestId('restage-approve')).toBeNull();
   });
+
+  // --- stage 4D: the scene divided into shots again ---
+
+  const told = { entry_state: 'Mina stands.', exit_state: 'Mina sits.', composition: 'Wide.', focus: '', camera_movement: '', audio_intent: '', acting: [{ who: 'C_MINA', instruction: 'Sits down.' }], lines: ['Mina finds a chair.'], purpose: 'She gives in.' };
+  const left = { questionId: 'q9', shotId: 'S03_SH02', when: 'end' as const, what: 'posture' as const, who: 'C_MINA', label: '', value: null, words: 'She lies on the sofa.' };
+  const divided = {
+    ...result, corrections: [{ ...correction, toldIn: [{ shotId: 'S03_SH04', when: 'end' as const }] }],
+    shotsBefore: [{ ...told, shotId: 'S03_SH01', sameAs: 'S03_SH03' }, { ...told, shotId: 'S03_SH02', sameAs: null, exit_state: 'Mina still stands.' }],
+    shotsNow: [{ ...told, shotId: 'S03_SH03', sameAs: 'S03_SH01' }, { ...told, shotId: 'S03_SH04', sameAs: null }],
+  };
+
+  it('offers to divide the scene only where the server says one shot could not tell it', async () => {
+    replies({ body: { ...PREVIEW, part: 'split' } }, { body: after });
+    show({ waiting: {}, waitingWords: { S03_HALL: 1, S04_ROOF: 1 }, splitScenes: ['S03_HALL'], leftBehind: { S03_HALL: [left] }, latest: latest({ part: 'direction', status: 'failed', why: 'needs_split', result: null }) });
+    expect(screen.getByTestId('restage-S03_HALL').textContent).toContain('She lies on the sofa.');
+    expect(screen.getByTestId('restage-S04_ROOF').textContent).toContain(interpolate(t('rc4_rewrite_line'), { count: '1' }));
+    expect(screen.getByTestId('restage-S03_HALL').textContent).toContain(interpolate(t('rc4_split_line'), { count: '1' }));
+    fireEvent.click(screen.getByTestId('restage-start-S03_HALL'));
+    await waitFor(() => expect(onReview).toHaveBeenCalledWith(after));
+    expect([sent(0)[1].part, sent(1)[1].part]).toEqual(['split', 'split']);
+  });
+
+  it('shows the new shots and offers their blocking, never an approval, after the first step', async () => {
+    replies({ body: { ...PREVIEW, part: 'split_staging' } }, { body: after });
+    show({ waiting: {}, latest: latest({ part: 'split', stage: true, result: divided }) });
+    expect(screen.getByTestId('split-shot-S03_SH04').textContent).toContain('Sits down.');
+    expect(screen.getByTestId('split-shot-S03_SH03').textContent).not.toContain('Sits down.');
+    for (const words of ['Mina finds a chair.', 'She gives in.']) expect(screen.getByTestId('split-shot-S03_SH04').textContent).toContain(words);
+    expect(screen.getByTestId('split-shot-S03_SH02').textContent).toContain('Mina still stands.');
+    expect(screen.getByTestId('restage-correction-q1').textContent).toContain(t('rc4_split_told_in').split('{')[0].trim());
+    expect(screen.getByTestId('restage-ready').textContent).not.toMatch(/C_MINA|S03_|exit_state/);
+    expect(screen.queryByTestId('restage-approve')).toBeNull();
+    fireEvent.click(screen.getByTestId('restage-stage'));
+    await waitFor(() => expect(onReview).toHaveBeenCalledWith(after));
+    expect(sent(1)[1]).toMatchObject({ sceneId: 'S03_HALL', part: 'split_staging', basis: PREVIEW.basis });
+  });
+
+  it('has the shots and their blocking approved together, or the blocking made again', () => {
+    show({ waiting: {}, latest: latest({ part: 'split_staging', stage: true, result: { ...divided, corrections: [{ ...correction, stagingNext: true }], leftBehind: [left], drawnAfter: ['S04_SH01'] } }) });
+    expect(screen.getByTestId('restage-approve')).toBeTruthy();
+    expect(screen.getByTestId('restage-correction-q1').textContent).toContain(t('rc4_split_staging_differs'));
+    expect(screen.getByTestId('restage-left-behind').textContent).toContain('She lies on the sofa.');
+    expect(screen.getByTestId('restage-drawn-after')).toBeTruthy();
+    expect(screen.getByTestId('restage-ready').textContent).not.toMatch(/C_MINA|S0[34]_|posture/);
+    expect(screen.queryByTestId('restage-stage')).toBeNull();
+    cleanup();
+    show({ waiting: {}, latest: latest({ part: 'split_staging', stage: true, status: 'failed', why: 'not_usable', result: null }) });
+    expect(screen.getByTestId('restage-stage')).toBeTruthy();
+    expect(screen.queryByTestId('restage-approve')).toBeNull();
+  });
+
+  it('says that the blocking is otherwise where nobody can be sure of the place', () => {
+    show({ waiting: {}, latest: latest({ part: 'split_staging', result: { ...divided, corrections: [{ ...correction, result: 'unsure', stagingNext: true }] } }) });
+    expect(screen.getByTestId('restage-correction-q1').textContent).toContain(t('rc4_split_staging_unsure'));
+  });
+
+  it('says when only another script could show it', () => {
+    show({ waiting: {}, latest: latest({ part: 'split', status: 'failed', why: 'needs_script', result: null }) });
+    expect(screen.getByTestId('restage-not-used').textContent).toContain(t('rc4_split_why_needs_script'));
+  });
 });

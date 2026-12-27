@@ -656,6 +656,12 @@ class Settings(BaseSettings):
     # turning it on anywhere needs the owner's paid check first. Works only with ``rc4_scene_restage_enabled`` and all that needs. OFF
     # everywhere and in no quality profile. Off, nothing changes (tests/test_rc4_direction_rewrite.py).
     rc4_direction_rewrite_enabled: bool = False
+    # Spatial ownership, stage 4D (2026-12-28, ``app/core/rc4_scene_split.py``): where a decision cannot be told inside a shot, a person has
+    # that one scene divided into shots again, sees the new shots, has them staged, and approves both together; it can be undone. Every other
+    # scene keeps its shots, and the new ones get numbers no shot of the scene ever had. Two PAID calls, one for each step: turning it on
+    # anywhere needs the owner's paid check first. Works only with ``rc4_direction_rewrite_enabled`` and all that needs. OFF everywhere and in no
+    # quality profile. Off, nothing changes (tests/test_rc4_scene_split.py).
+    rc4_scene_split_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

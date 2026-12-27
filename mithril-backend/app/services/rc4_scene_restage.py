@@ -2,7 +2,8 @@
 
 Stage 4C goes the same way: an attempt's ``part`` is what it corrects, the staging (as every attempt before 4C, which has none) or
 Direction's words (``app/services/rc4_direction_rewrite.py``). They are one row of attempts, one at a time for a Direction: each
-changes what the other stands on.
+changes what the other stands on. Stage 4D, a scene divided into shots again, is two of them, one after the other (``app/services/rc4_scene_split.py``):
+the new shots, which are only looked at, and their staging, whose approval writes both.
 
 Each attempt is a document of its own under the Direction (``sceneRestagings/{id}``): what it was asked for, what it stood on, what it
 cost, what came back. The Direction names the latest one (``sceneRestaging``), so the page hears of every change of it. Not a
@@ -25,19 +26,21 @@ import asyncio
 import logging
 import uuid
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.core import rc3_script, rc3_state_review, rc3_workflow
 from app.core import rc4_direction_rewrite as rewrite_core
 from app.core import rc4_scene_restage as core
+from app.core import rc4_scene_split as split_core
 from app.core import rc4_staging_versions as versions
-from app.core.rc4_position_review import STAGING
+from app.core.rc4_position_review import DIRECTION, STAGING
 from app.core.rc4_scene_restage import SceneRestageError
 from app.services import rc4_direction_rewrite as rewrite
+from app.services import rc4_scene_split as split
 
-WORDS = rewrite_core.PART
+WORDS, SPLIT, SPLIT_STAGING = rewrite_core.PART, split_core.PART, split_core.STAGE
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,8 @@ MESSAGES = {
     "price": "The price is higher than the one you agreed to. Look at it again.",
     "nothing": "No decision of this scene waits for the staging to be corrected.",
     "not_v4": "This Direction was staged in a way a single scene cannot be staged again. Make the Direction again.",
+    "not_yet": "These shots are not staged yet. Have them staged first, then approve both.",
+    "no_split": "There are no new shots of this scene to stage.",
     "undo": "The staging changed again after this was approved. It cannot be put back in one step.",
 }
 
@@ -84,10 +89,10 @@ def is_running(attempt: dict[str, Any] | None, now: datetime | None = None) -> b
     return (now or datetime.now(UTC)) - started < timedelta(seconds=STUCK_AFTER_S)
 
 
-def basis(doc: dict[str, Any], wanted: list[dict[str, Any]]) -> dict[str, Any]:
-    """What an attempt stands on: the Direction, all its staging, and the decisions it answers."""
+def basis(doc: dict[str, Any], wanted: list[dict[str, Any]], split_id: str | None = None) -> dict[str, Any]:
+    """What an attempt stands on: the Direction, all its staging, the decisions it answers, and the new shots it stages."""
     return {"directionDigest": doc.get("directionDigest"), "stagingDigest": versions.digest_now(doc),
-            "decisions": {c["questionId"]: c["decisionId"] for c in wanted}}
+            "decisions": {c["questionId"]: c["decisionId"] for c in wanted}, **({"split": split_id} if split_id else {})}
 
 
 def part_of(attempt: dict[str, Any]) -> str:
@@ -100,7 +105,8 @@ def _named(part: str) -> dict[str, str]:
 
 
 def current(doc: dict[str, Any], run: dict[str, Any] | None, attempt: dict[str, Any]) -> bool:
-    return attempt.get("basis") == basis(doc, core.corrections(doc, run, attempt["sceneId"], part_of(attempt)))
+    target = STAGING if part_of(attempt) == STAGING else DIRECTION
+    return attempt.get("basis") == basis(doc, core.corrections(doc, run, attempt["sceneId"], target), attempt.get("splitId"))
 
 
 def _usable(at: Moment) -> None:
@@ -132,10 +138,11 @@ def _derived(fresh: tuple[Any, dict[str, Any]], at: Moment) -> rc3_state_review.
     return rc3_state_review.Derivation(*rc3_derived_inputs.derivation_for(fresh[0], run=at.run, doc=at.doc, flags=fresh[1]))
 
 
-def _evaluated(at: Moment, fresh: Any, scenes: dict[str, Any], exact: bool = False) -> dict[str, Any]:
+def _evaluated(at: Moment, fresh: Any, scenes: dict[str, Any], exact: bool = False, then: dict[str, Any] | None = None) -> dict[str, Any]:
+    more = {"then": then, "derived_then": _derived(fresh, replace(at, doc=then))} if then is not None else {}
     try:
         return rc3_state_review.with_scenes(at.doc, scenes, beats=rc3_state_review.script_beats(at.run.get("script")),
-                                            stored_answers=at.answers, derived=_derived(fresh, at), exact=exact)
+                                            stored_answers=at.answers, derived=_derived(fresh, at), exact=exact, **more)
     except rc3_state_review.StateReviewRefusedError as refused:
         raise SceneRestageError(refused.code, str(refused), refused.status) from refused
     except rc3_state_review.StateMismatchError as mismatch:
@@ -146,19 +153,20 @@ def _evaluated(at: Moment, fresh: Any, scenes: dict[str, Any], exact: bool = Fal
 # --- before anything is paid --------------------------------------------------------------------------------------------------
 
 
-def _stored_call(doc: dict[str, Any], scene_id: str) -> dict[str, Any]:
-    name = f"/03s_staging_{scene_id}_a1.json"
+def _stored_call(doc: dict[str, Any], scene_id: str | None) -> dict[str, Any]:
+    """The scene's first staging, or without a scene the Direction itself."""
+    name = f"/03s_staging_{scene_id}_a1.json" if scene_id else "/03_direction.json"
     call = next((c for c in doc.get("calls") or [] if str(c.get("s3Key") or "").endswith(name)), None)
     if call is None:
         raise SceneRestageError("no_request", "What this scene was staged from is not kept. Make the Direction again.")
     return call
 
 
-async def _record_of(call: dict[str, Any]) -> dict[str, Any]:
+async def _record_of(call: dict[str, Any], read: Any = core.stored_request) -> dict[str, Any]:
     from app.services import s3
 
     try:
-        return core.stored_request(await s3.download_json_object(call["s3Key"]))
+        return read(await s3.download_json_object(call["s3Key"]))
     except SceneRestageError:
         raise
     except Exception as err:  # noqa: BLE001 - gone, or the store does not answer: nothing is started without it
@@ -188,6 +196,8 @@ async def _prepared(runs: Any, ids: Ids, scene_id: str, part: str = STAGING) -> 
     there is no stored request, and the plan has what their checks read (``reads``)."""
     if part == WORDS and not rewrite_core.on():
         raise SceneRestageError("switched_off", "Writing the words of a shot again is not enabled here.", 404)
+    if part in (SPLIT, SPLIT_STAGING) and not split_core.on():
+        raise SceneRestageError("switched_off", "Dividing a scene into shots again is not enabled here.", 404)
     seen: list[Moment] = []
     await runs.scene_restaging(*ids, None, lambda at: seen.append(at))
     at = seen[-1]
@@ -200,6 +210,8 @@ async def _prepared(runs: Any, ids: Ids, scene_id: str, part: str = STAGING) -> 
         rewrite.readable(at.doc, reads)
         _evaluated(at, fresh, {})
         return at, None, {**plan, "reads": reads}, fresh
+    if part in (SPLIT, SPLIT_STAGING):
+        return await _prepared_split(runs, ids, at, scene_id, part)
     call = _stored_call(at.doc, scene_id)
     asked, fresh = await asyncio.gather(_record_of(call), _inputs(ids))
     plan = _plan(at.doc, at.run, scene_id, asked, call.get("usage"))
@@ -207,11 +219,52 @@ async def _prepared(runs: Any, ids: Ids, scene_id: str, part: str = STAGING) -> 
     return at, asked, plan, fresh
 
 
+def _to_divide(attempt: dict[str, Any]) -> bool:
+    """Whether dividing the scene is the way on: a shot could not tell what was decided, or a division came to nothing."""
+    if part_of(attempt) == WORDS:
+        return attempt.get("why") == rewrite_core.NEEDS_SPLIT
+    return part_of(attempt) in (SPLIT, SPLIT_STAGING)
+
+
+def first_step(attempt: dict[str, Any] | None, scene_id: str) -> dict[str, Any] | None:
+    """``{id, sceneId, split, basis}`` of the new shots of this scene that may be staged now: just made, or whose staging came to nothing."""
+    a = attempt or {}
+    if a.get("sceneId") != scene_id or not a.get("split"):
+        return None
+    if part_of(a) == SPLIT and a.get("status") == core.READY:
+        return {"part": SPLIT, **{k: a[k] for k in ("id", "sceneId", "split", "basis")}}
+    if part_of(a) == SPLIT_STAGING and a.get("status") in (core.RUNNING, core.FAILED, core.REJECTED):
+        return {"part": SPLIT, "id": a["splitId"], "sceneId": scene_id, "split": a["split"], "basis": {k: v for k, v in a["basis"].items() if k != "split"}}
+    return None
+
+
+async def _prepared_split(runs: Any, ids: Ids, at: Moment, scene_id: str, part: str) -> tuple[Moment, dict[str, Any], dict[str, Any], Any]:
+    """Both steps of stage 4D. Before the first is paid for, what the second needs is checked too: new shots nobody can stage are no use."""
+    call = _stored_call(at.doc, scene_id)
+    reading = [_record_of(call), _inputs(ids), rewrite.reads_for(runs, ids, at.doc)]
+    if part == SPLIT:
+        reading.append(_record_of(_stored_call(at.doc, None), split_core.stored_request))
+    asked, fresh, reads, *directed = await asyncio.gather(*reading)
+    rewrite.readable(at.doc, reads)
+    _evaluated(at, fresh, {})
+    if part == SPLIT:
+        plan = split.plan(at.doc, at.run, scene_id, directed[0])
+        then = split.staging_price(at, scene_id, asked, call.get("usage"))
+        return at, directed[0], {**plan, "reads": reads, "next": then}, fresh
+    first = first_step(at.latest, scene_id)
+    if first is None:
+        raise SceneRestageError("no_split", MESSAGES["no_split"])
+    if not current(at.doc, at.run, first):
+        raise SceneRestageError("changed", MESSAGES["changed"])
+    return at, asked, {**split.plan_staging(at, first, asked, call.get("usage")), "reads": reads, "first": first}, fresh
+
+
 async def preview(runs: Any, ids: Ids, scene_id: str, part: str = STAGING) -> dict[str, Any]:
     """What pressing the button would do and cost. Free; changes nothing."""
     at, _, plan, _ = await _prepared(runs, ids, scene_id, part)
-    words = part == WORDS  # the staging, and with it every scene after this one, stays
-    return {"sceneId": scene_id, **_named(part), "basis": basis(at.doc, plan["wanted"]), "shots": plan["shots"] if words else list(plan["may"].shots),
+    words = part in (WORDS, SPLIT)  # the staging, and with it every scene after this one, stays
+    return {"sceneId": scene_id, **_named(part), "basis": basis(at.doc, plan["wanted"], (plan.get("first") or {}).get("id")),
+            "shots": list(plan["may"].shots) if part == STAGING else plan["shots"], **({"next": plan["next"]} if "next" in plan else {}),
             "decisions": len(plan["wanted"]), "scenesAfter": [] if words else sorted(rc3_state_review.downstream(at.doc["stateChain"], scene_id)),
             **{k: plan["price"][k] for k in ("estimateUsd", "maxUsd")}}
 
@@ -220,19 +273,24 @@ async def start(runs: Any, ids: Ids, scene_id: str, uid: str, agreed: dict[str, 
     """Keep the attempt a person agreed to: this scene, these decisions on this staging (``agreed``: ``basis`` as shown), for no more
     than ``max_usd``. Nothing is called yet."""
     at, asked, plan, _ = await _prepared(runs, ids, scene_id, part)
-    if agreed != basis(at.doc, plan["wanted"]):
+    first = plan.get("first")
+    if agreed != basis(at.doc, plan["wanted"], (first or {}).get("id")):
         raise SceneRestageError("changed", "Something changed since you saw the price. Look at it again.")
     if plan["price"]["maxUsd"] > max_usd + 1e-9:
         raise SceneRestageError("price_changed", MESSAGES["price"])
     attempt = {"schema": core.SCHEMA, "id": uuid.uuid4().hex, "sceneId": scene_id, **_named(part), "status": core.RUNNING, "startedAt": _now(), "by": uid,
                "basis": agreed, "price": {**plan["price"], "agreedMaxUsd": max_usd}, "takenAt": None,
-               **({"model": asked["model"], "timed": plan["timed"]} if asked else {"model": plan["model"]})}
+               **({"model": asked["model"], "timed": plan["timed"]} if part in (STAGING, SPLIT_STAGING) else {"model": plan["model"]}),
+               **({"split": first["split"], "splitId": first["id"]} if first else {})}
 
     def keep(now: Moment) -> dict[str, Any]:
         _usable(now)
         if is_running(now.latest):
             raise SceneRestageError("already_running", MESSAGES["running"])
-        if (now.latest or {}).get("status") == core.READY and current(now.doc, now.run, now.latest):
+        if first:
+            if (first_step(now.latest, scene_id) or {}).get("id") != first["id"]:
+                raise SceneRestageError("changed", "Something changed since you saw the price. Look at it again.")
+        elif (now.latest or {}).get("status") == core.READY and current(now.doc, now.run, now.latest):
             raise SceneRestageError("undecided", MESSAGES["undecided"])
         if not current(now.doc, now.run, attempt):
             raise SceneRestageError("changed", "Something changed since you saw the price. Look at it again.")
@@ -304,14 +362,19 @@ async def run(runs: Any, ids: Ids, attempt_id: str, uid: str) -> dict[str, Any]:
 
 
 async def _attempt(runs: Any, ids: Ids, attempt: dict[str, Any], spent: dict[str, Any]) -> tuple[str, str | None]:
-    scene_id, words = attempt["sceneId"], part_of(attempt) == WORDS
-    at, asked, plan, fresh = await _prepared(runs, ids, scene_id, part_of(attempt))
+    scene_id, part = attempt["sceneId"], part_of(attempt)
+    at, asked, plan, fresh = await _prepared(runs, ids, scene_id, part)
     if not current(at.doc, at.run, attempt):
         raise SceneRestageError("changed", MESSAGES["changed"])
     if plan["price"]["maxUsd"] > attempt["price"]["agreedMaxUsd"] + 1e-9:
         raise SceneRestageError("price_changed", MESSAGES["price"])
-    if words:
+    if part == WORDS:
         came = {"rewrite": await asyncio.wait_for(rewrite.called(ids, attempt, at.doc, plan, spent), timeout=MOST_CALL_S)}
+    elif part == SPLIT:
+        came = {"split": await asyncio.wait_for(split.called(ids, attempt, at, asked, plan, spent), timeout=MOST_CALL_S)}
+    elif part == SPLIT_STAGING:
+        reply = await asyncio.wait_for(_call(ids, attempt, asked, plan, spent, template=split.StoredTemplate(asked["system"]), name="split"), timeout=MOST_CALL_S)
+        came = {"graph": reply, "sent": split.sent(plan["payload"])}
     else:
         reply = await asyncio.wait_for(_call(ids, attempt, asked, plan, spent), timeout=MOST_CALL_S)
         came = {"graph": core.merged(core.body(at.doc["sceneGraphs"][scene_id]), reply, plan["may"], plan["timed"])}
@@ -323,7 +386,8 @@ async def _attempt(runs: Any, ids: Ids, attempt: dict[str, Any], spent: dict[str
         if now.replaced or not current(now.doc, now.run, attempt):
             return {"attempt": {**out, "status": core.OUTDATED, "why": "changed"}}
         try:
-            _, result = rewrite.worked_out(now, fresh, plan["reads"], out) if words else _result(now, fresh, out, plan)
+            result = rewrite.worked_out(now, fresh, plan["reads"], out)[1] if part == WORDS else split.shown(now, out) if part == SPLIT else \
+                split.worked_out(now, fresh, plan["reads"], out)[1] if part == SPLIT_STAGING else _result(now, fresh, out, plan)[1]
         except SceneRestageError as refused:
             return {"attempt": {**out, "status": core.FAILED, "why": refused.code, "detail": str(refused)}}
         return {"attempt": {**out, "status": result["status"], "why": result["why"], "result": result}}
@@ -342,7 +406,8 @@ def _result(at: Moment, fresh: Any, attempt: dict[str, Any], plan: dict[str, Any
     return fields, {**result, "newItems": report["newItems"], "scenes": report["changedScenes"]}
 
 
-async def _call(ids: Ids, attempt: dict[str, Any], asked: dict[str, Any], plan: dict[str, Any], spent: dict[str, Any]) -> dict[str, Any]:
+async def _call(ids: Ids, attempt: dict[str, Any], asked: dict[str, Any], plan: dict[str, Any], spent: dict[str, Any], *, template: Any = None,
+                name: str = "restage") -> dict[str, Any]:
     """The one paid call. What it took is put in ``spent`` however it ends."""
     from app.config import get_settings
     from app.core import rc3_staging, rc4_position_names
@@ -360,8 +425,8 @@ async def _call(ids: Ids, attempt: dict[str, Any], asked: dict[str, Any], plan: 
             reply = {**reply, "scene": {**scene, rc4_position_names.ANSWER: []}}
         return ordinary(reply)
 
-    reply = await _paid(ids, attempt, plan, spent, template=StoredTemplate(asked["system"], plan["timed"]), stage="rc3_staging", schema_name="staging",
-                        file_name=f"03s_staging_{attempt['sceneId']}_restage.json", schema=asked["schema"], check=check)
+    reply = await _paid(ids, attempt, plan, spent, template=template or StoredTemplate(asked["system"], plan["timed"]), stage="rc3_staging",
+                        schema_name="staging", file_name=f"03s_staging_{attempt['sceneId']}_{name}.json", schema=asked["schema"], check=check)
     # as a staging of the whole Direction does with what it gets
     return rc3_staging.speaking_two_shots(reply) if get_settings().rc3_step45_consistency_enabled else reply
 
@@ -412,7 +477,10 @@ async def settle(runs: Any, ids: Ids, attempt_id: str, action: str, uid: str) ->
     fresh = await _inputs(ids)
     seen: list[Moment] = []
     await runs.scene_restaging(*ids, attempt_id, lambda at: seen.append(at))
-    if part_of(seen[-1].attempt or {}) == WORDS:
+    part = part_of(seen[-1].attempt or {})
+    if part == SPLIT:
+        raise SceneRestageError("not_yet", MESSAGES["not_yet"])
+    if part == WORDS:
         return await _settle_words(runs, ids, seen[-1], fresh, action, by)
     earlier: dict[str, dict[str, Any]] = {}
     if action == UNDO:
@@ -421,6 +489,8 @@ async def settle(runs: Any, ids: Ids, attempt_id: str, action: str, uid: str) ->
             if version is None:
                 raise SceneRestageError("changed", MESSAGES["undo"])
             earlier[scene_id] = version["content"]
+    if part == SPLIT_STAGING:
+        return await _settle_split(runs, ids, seen[-1], fresh, action, by, earlier)
 
     def approve(at: Moment) -> dict[str, Any]:
         a = at.attempt or {}
@@ -472,6 +542,32 @@ async def _settle_words(runs: Any, ids: Ids, seen: Moment, fresh: Any, action: s
     return done
 
 
+async def _settle_split(runs: Any, ids: Ids, seen: Moment, fresh: Any, action: str, by: dict[str, Any], earlier: dict[str, Any]) -> dict[str, Any]:
+    """The same two for new shots and their staging, together. With the switch off nothing new is used; an undo stays."""
+    if action == APPROVE and not split_core.on():
+        raise SceneRestageError("switched_off", "Dividing a scene into shots again is not enabled here.", 404)
+    attempt_id = seen.attempt["id"]
+    reads = await rewrite.reads_for(runs, ids, seen.doc) if action == APPROVE else None
+
+    def approve(at: Moment) -> dict[str, Any]:
+        a = at.attempt or {}
+        if a.get("status") != core.READY or (at.latest or {}).get("id") != attempt_id or not current(at.doc, at.run, a):
+            raise SceneRestageError("changed", MESSAGES["changed"])
+        _usable(at)
+        fields, result = split.worked_out(at, fresh, reads, a)
+        if core.canon(result) != core.canon(a["result"]):
+            raise SceneRestageError("changed", MESSAGES["changed"])
+        return split.written(at, fields, a, {"status": core.APPROVED, "decided": by})
+
+    def undo(at: Moment) -> dict[str, Any]:
+        _usable(at)
+        return split.undone(at, fresh, at.attempt or {}, earlier, {"status": core.UNDONE, "undone": by})
+
+    done = (await runs.scene_restaging(*ids, attempt_id, undo if action == UNDO else approve))["attempt"]
+    await rewrite.afterwards(runs, ids)
+    return done
+
+
 def _written(at: Moment, fields: dict[str, Any], attempt: dict[str, Any], reason: str, more: dict[str, Any]) -> dict[str, Any]:
     was = (versions.known(at.doc) or versions.record_for(at.doc["sceneGraphs"], at.doc.get("direction")))["scenes"]
     fields = versions.versioned(at.doc, fields, at=_now(), reason=reason, base=versions.digest_now(at.doc), restagingId=attempt["id"])
@@ -506,7 +602,17 @@ async def view(runs: Any, ids: Ids, doc: dict[str, Any], run: dict[str, Any]) ->
         out.update(status=core.OUTDATED, why="changed")
     # Whether it cost nothing for certain: no worker had it, or the one that had it says it made no call.
     out["free"] = kept.get("costUsd") is None and (not kept.get("takenAt") or kept.get("called") is False)
-    out["undo"] = rewrite.may_undo(doc, kept) if part_of(kept) == WORDS else \
+    if first := first_step(kept, kept["sceneId"]):
+        out["stage"] = split_core.on() and not is_running(kept) and current(doc, run, first)  # step 2 of stage 4D may be asked for
+    if split_core.on():
+        waits["splitScenes"] = [kept["sceneId"]] if _to_divide(kept) and out["status"] not in (core.RUNNING, core.READY) and \
+            (waits.get("waitingWords") or {}).get(kept["sceneId"]) and current(doc, run, kept) else []
+        if waits["splitScenes"] and out["status"] == core.FAILED and out["why"] == split_core.NEEDS_SCRIPT:
+            for of in (waits["waitingWords"], waits["waiting"]):  # the script or the decision has to change: nothing to pay for while that is said
+                of.pop(kept["sceneId"], None)
+            waits["splitScenes"] = []
+        waits["leftBehind"] = {s: split_core.left_behind(doc, s, core.corrections(doc, run, s, DIRECTION)) for s in waits["splitScenes"]}
+    out["undo"] = rewrite.may_undo(doc, kept) if part_of(kept) == WORDS else split.may_undo(doc, kept) if part_of(kept) == SPLIT_STAGING else \
         kept["status"] == core.APPROVED and kept.get("stagingDigest") == versions.digest_now(doc) and bool(kept.get("before")) and \
         (kept.get("basis") or {}).get("directionDigest") == doc.get("directionDigest")
     return {**waits, "latest": out}

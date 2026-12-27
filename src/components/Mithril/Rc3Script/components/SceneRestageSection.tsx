@@ -15,6 +15,7 @@ import {
   restageRefusalKey,
   restageWhyKey,
   startRestage,
+  type LeftBehind,
   type PositionIds,
   type PositionKind,
   type PositionReview,
@@ -22,6 +23,7 @@ import {
   type RestagedCorrection,
   type RewrittenText,
   type SceneRestaging,
+  type SplitShot,
 } from "@/lib/rc3/positionReview";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 
@@ -46,6 +48,16 @@ const TEXTS = {
     title: "rc4_rewrite_title", line: "rc4_rewrite_line", running: "rc4_rewrite_running", ready: "rc4_rewrite_ready", readyLine: "rc4_rewrite_ready_line",
     fromTo: "rc4_rewrite_from_to", others: "rc4_rewrite_others", approved: "rc4_rewrite_approved", approvedLine: "rc4_rewrite_approved_line",
     undo: "rc4_rewrite_undo", notUsed: "rc4_rewrite_not_used",
+  },
+  split: {
+    title: "rc4_split_title", line: "rc4_split_line", running: "rc4_split_running", ready: "rc4_split_ready", readyLine: "rc4_split_ready_line",
+    fromTo: "rc4_split_from_to", others: "rc4_split_others", approved: "rc4_split_approved", approvedLine: "rc4_split_approved_line",
+    undo: "rc4_split_undo", notUsed: "rc4_split_not_used",
+  },
+  split_staging: {
+    title: "rc4_split_title", line: "rc4_split_line", running: "rc4_split_staging_running", ready: "rc4_split_staging_ready", readyLine: "rc4_split_staging_ready_line",
+    fromTo: "rc4_split_from_to", others: "rc4_split_others", approved: "rc4_split_approved", approvedLine: "rc4_split_approved_line",
+    undo: "rc4_split_undo", notUsed: "rc4_split_staging_not_used",
   },
 } as const satisfies Record<RestagePart, Record<string, TranslationKey>>;
 const FIELD_KEYS: Record<RewrittenText["field"], TranslationKey> = {
@@ -77,7 +89,8 @@ function Card({ children, testId, tone }: { children: ReactNode; testId: string;
 /**
  * Stage 4B: the scenes with decisions for their blocking, each made again on one press, and what came back. The price is shown
  * before (the page's paid dialog); nothing changes in the direction before the result is approved here. Stage 4C: decisions about
- * the direction's own words go the same way, and come first: the blocking of a scene is made from its words.
+ * the direction's own words go the same way, and come first: the blocking of a scene is made from its words. Stage 4D: where one shot
+ * could not tell a decision, the scene is divided into shots again. That is two presses with their own price, and one approval.
  */
 export function SceneRestageSection({ ids, restage, nameOf, onReview, onReload }: {
   ids: PositionIds;
@@ -89,7 +102,7 @@ export function SceneRestageSection({ ids, restage, nameOf, onReview, onReload }
   const { t } = useLanguage();
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<TranslationKey | null>(null);
-  const { latest, waiting, waitingWords = {} } = restage;
+  const { latest, waiting, waitingWords = {}, splitScenes = [], leftBehind = {} } = restage;
   const running = latest?.status === "running" ? latest.startedAt : null;
   useEffect(() => {
     if (!running) return;
@@ -121,18 +134,19 @@ export function SceneRestageSection({ ids, restage, nameOf, onReview, onReload }
   const about = (item: Named) =>
     `${interpolate(t(item.when === "start" ? "rc4_positions_at_start" : "rc4_positions_at_end"), { shot: shotLabel(t, item.shotId) })} · ${interpolate(t(QUESTION_KEYS[item.what]), { who: item.label || nameOf(item.who) })}`;
   const all: Array<{ sceneId: string; part: RestagePart; count: number }> = [
-    ...Object.entries(waitingWords).map(([sceneId, count]) => ({ sceneId, part: "direction" as const, count })),
+    ...Object.entries(waitingWords).map(([sceneId, count]) => ({ sceneId, part: splitScenes.includes(sceneId) ? ("split" as const) : ("direction" as const), count })),
     ...Object.entries(waiting).filter(([sceneId]) => !waitingWords[sceneId]).map(([sceneId, count]) => ({ sceneId, part: "staging" as const, count })),
   ];
   const scenes = running || latest?.status === "ready" ? [] : all;
   if (!scenes.length && (!latest || latest.status === "rejected" || (latest.status === "approved" && !latest.undo) || latest.status === "undone")) return null;
   return (
     <div className="space-y-3" data-testid="restage-section">
-      {latest && <Latest latest={latest} busy={busy} onSettle={settle} about={about} nameOf={nameOf} />}
+      {latest && <Latest latest={latest} busy={busy} onSettle={settle} onStage={() => void again(latest.sceneId, "split_staging")} about={about} nameOf={nameOf} />}
       {scenes.map(({ sceneId, part, count }) => (
         <Card key={sceneId} testId={`restage-${sceneId}`}>
           <h4 className="text-base font-semibold leading-snug text-ink">{interpolate(t(TEXTS[part].title), { scene: sceneLabel(t, sceneId) })}</h4>
           <p className="text-[13px] leading-relaxed text-ink-muted">{interpolate(t(TEXTS[part].line), { count: String(count) })}</p>
+          {part === "split" && <LeftBehindList items={leftBehind[sceneId] ?? []} about={about} />}
           <Button size="sm" disabled={busy !== null} onClick={() => void again(sceneId, part)} data-testid={`restage-start-${sceneId}`}>
             {t(busy === sceneId ? "rc4_restage_checking" : "rc4_restage_start")}
           </Button>
@@ -143,10 +157,57 @@ export function SceneRestageSection({ ids, restage, nameOf, onReview, onReload }
   );
 }
 
-function Latest({ latest, busy, onSettle, about, nameOf }: {
+/** What else was answered about the scene's earlier shots: said before it is paid for, and again before it is approved. */
+function LeftBehindList({ items, about }: { items: LeftBehind[]; about: (item: Named) => string }) {
+  const { t } = useLanguage();
+  if (!items.length) return null;
+  return (
+    <div className="space-y-1.5" data-testid="restage-left-behind">
+      <p className="text-[13px] font-medium leading-relaxed text-ink">{interpolate(t("rc4_split_left_behind"), { count: String(items.length) })}</p>
+      <ul className="space-y-1 text-[13px] leading-relaxed text-ink-muted">
+        {items.map((x) => <li key={x.questionId}>{about(x)}{x.words ? ` “${x.words}”` : x.value !== null && ` ${positionText(t, x.what, x.value)}`}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+const SPLIT_FIELDS = ["entry_state", "composition", "focus", "camera_movement", "audio_intent", "exit_state"] as const;
+
+/** The scene as it is divided now, each shot with its words or with the earlier shot it is the same as, and the earlier shots folded. */
+function SplitShots({ now, before, nameOf }: { now: SplitShot[]; before: SplitShot[]; nameOf: (id: string) => string }) {
+  const { t } = useLanguage();
+  const shown = (shot: SplitShot, same: TranslationKey) => (
+    <li key={shot.shotId} className="space-y-1" data-testid={`split-shot-${shot.shotId}`}>
+      <p className="font-medium text-ink">{shotLabel(t, shot.shotId)}</p>
+      {shot.lines.length > 0 && <p className="text-ink"><span className="text-ink-muted">{t("rc3_direction_shot_beats")}: </span>{shot.lines.join(" / ")}</p>}
+      {shot.sameAs ? (
+        <p className="text-ink-muted">{interpolate(t(same), { shot: shotLabel(t, shot.sameAs) })}</p>
+      ) : (
+        <>
+          {shot.purpose && <p className="text-ink"><span className="text-ink-muted">{t("rc4_split_purpose")}: </span>{shot.purpose}</p>}
+          {SPLIT_FIELDS.filter((k) => shot[k]).map((k) => <p key={k} className="text-ink"><span className="text-ink-muted">{t(FIELD_KEYS[k])}: </span>{shot[k]}</p>)}
+          {shot.acting.map((a, i) => <p key={`${a.who}-${i}`} className="text-ink"><span className="text-ink-muted">{t(FIELD_KEYS.acting)} · {nameOf(a.who)}: </span>{a.instruction}</p>)}
+        </>
+      )}
+    </li>
+  );
+  return (
+    <div className="space-y-2" data-testid="restage-split-shots">
+      <p className="text-[13px] font-medium text-ink">{interpolate(t("rc4_split_shots"), { before: String(before.length), now: String(now.length) })}</p>
+      <ol className="space-y-3 text-[13px] leading-relaxed">{now.map((shot) => shown(shot, "rc4_split_same"))}</ol>
+      <details className="text-[13px] leading-relaxed">
+        <summary className="cursor-pointer text-ink-muted">{t("rc4_split_before")}</summary>
+        <ol className="mt-2 space-y-3">{before.map((shot) => shown(shot, "rc4_split_same_new"))}</ol>
+      </details>
+    </div>
+  );
+}
+
+function Latest({ latest, busy, onSettle, onStage, about, nameOf }: {
   latest: SceneRestaging;
   busy: string | null;
   onSettle: (action: "approve" | "reject" | "undo") => void;
+  onStage: () => void;
   about: (item: Named) => string;
   nameOf: (id: string) => string;
 }) {
@@ -160,6 +221,9 @@ function Latest({ latest, busy, onSettle, about, nameOf }: {
     <Button size="sm" variant={main ? "primary" : "secondary"} disabled={busy !== null} onClick={() => onSettle(action)} data-testid={`restage-${action}`}>
       {t(busy === action ? "rc3_state_review_sending" : label)}
     </Button>
+  );
+  const stage = latest.stage && (
+    <Button size="sm" disabled={busy !== null} onClick={onStage} data-testid="restage-stage">{t(busy === latest.sceneId ? "rc4_restage_checking" : "rc4_split_stage")}</Button>
   );
   if (latest.status === "running")
     return (
@@ -182,11 +246,14 @@ function Latest({ latest, busy, onSettle, about, nameOf }: {
         <p className="text-sm font-medium text-ink">{interpolate(t(says.notUsed), { scene })}</p>
         <p className="text-[13px] leading-relaxed text-ink">{t(restageWhyKey(latest.why, latest.part))}</p>
         {cost ?? (latest.why !== "queue_failed" && <p className="text-[13px] text-ink-muted">{t(latest.free ? "rc4_restage_cost_none" : "rc4_restage_cost_unknown")}</p>)}
-        {button("reject", "rc4_restage_close")}
+        <div className="flex flex-wrap gap-3">
+          {stage}
+          {button("reject", "rc4_restage_close")}
+        </div>
       </Card>
     );
   if (latest.status !== "ready" || !latest.result) return null;
-  const { corrections, alsoChanged, othersIn, things, rewritten, newQuestions, newItems, scenes, texts = [], alsoSaid = [] } = latest.result;
+  const { corrections, alsoChanged, othersIn, things, rewritten, newQuestions, newItems, scenes, texts = [], alsoSaid = [], shotsNow = [], shotsBefore = [], leftBehind = [], drawnAfter = [] } = latest.result;
   const later = scenes.filter((id) => id !== latest.sceneId);
   const open = newQuestions.length + newItems.length;
   return (
@@ -204,12 +271,14 @@ function Latest({ latest, busy, onSettle, about, nameOf }: {
             {c.sentences?.map((x) => (
               <p key={`${x.shotId}-${x.field}-${x.who ?? ""}`} className="text-[13px] leading-relaxed text-ink">{interpolate(t("rc4_rewrite_sentence"), { shot: shotLabel(t, x.shotId), field: [t(FIELD_KEYS[x.field]), x.who && nameOf(x.who)].filter(Boolean).join(" · "), text: x.text || t("rc4_rewrite_text_none") })}</p>
             ))}
+            {c.toldIn && c.toldIn.length > 0 && <p className="text-[13px] text-ink-muted">{interpolate(t("rc4_split_told_in"), { shots: [...new Set(c.toldIn.map((m) => shotLabel(t, m.shotId)))].join(", ") })}</p>}
             {c.underWay && <p className="text-[13px] text-ink-muted">{t("rc4_restage_under_way")}</p>}
-            {c.stagingNext && <p className="text-[13px] text-ink-muted">{t("rc4_rewrite_staging_next")}</p>}
+            {c.stagingNext && <p className="text-[13px] text-ink-muted">{t(latest.part !== "split_staging" ? "rc4_rewrite_staging_next" : c.result === "unsure" ? "rc4_split_staging_unsure" : "rc4_split_staging_differs")}</p>}
             {c.words && <p className="text-[13px] text-ink-muted">“{c.words}”</p>}
           </li>
         ))}
       </ul>
+      {shotsNow.length > 0 && <SplitShots now={shotsNow} before={shotsBefore} nameOf={nameOf} />}
       {texts.length > 0 && (
         <div className="space-y-2" data-testid="restage-texts">
           <p className="text-[13px] font-medium text-ink">{interpolate(t("rc4_rewrite_texts"), { count: String(texts.length) })}</p>
@@ -247,6 +316,8 @@ function Latest({ latest, busy, onSettle, about, nameOf }: {
         </div>
       )}
       {othersIn.length > 0 && <p className="text-[13px] font-medium leading-relaxed text-ink" data-testid="restage-others">{interpolate(t(says.others), { shots: othersIn.map((id) => shotLabel(t, id)).join(", ") })}</p>}
+      {drawnAfter.length > 0 && <p className="text-[13px] leading-relaxed text-ink" data-testid="restage-drawn-after">{interpolate(t("rc4_split_drawn_after"), { shots: drawnAfter.map((id) => shotLabel(t, id)).join(", ") })}</p>}
+      <LeftBehindList items={leftBehind} about={about} />
       {things.length > 0 && (
         <div className="space-y-1" data-testid="restage-things">
           <p className="text-[13px] font-medium text-ink">{t("rc4_restage_things")}</p>
@@ -266,7 +337,7 @@ function Latest({ latest, busy, onSettle, about, nameOf }: {
         </div>
       )}
       <div className="flex flex-wrap gap-3">
-        {button("approve", "rc4_restage_approve", true)}
+        {latest.part === "split" ? stage : button("approve", "rc4_restage_approve", true)}
         {button("reject", "rc4_restage_reject")}
       </div>
     </Card>

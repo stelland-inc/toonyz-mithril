@@ -226,9 +226,10 @@ def request(asked: dict[str, Any], record: dict[str, Any], initial_state: dict[s
     return {**payload, prompt.PREVIOUS: previous, prompt.CORRECTIONS: rows, prompt.SHOTS: list(may.shots), prompt.ENTRY: sorted(may.entry)}
 
 
-def price(asked: dict[str, Any], payload: dict[str, Any], usage: dict[str, Any] | None) -> dict[str, Any]:
+def price(asked: dict[str, Any], payload: dict[str, Any], usage: dict[str, Any] | None, more: int | None = None) -> dict[str, Any]:
     """``{estimateUsd, maxUsd, mostOutput}`` of the one call. ``usage``: what the stored first request took. The maximum is of the
-    largest reply the call may write, thinking included, and of an input a third larger than its own size makes it."""
+    largest reply the call may write, thinking included, and of an input a third larger than its own size makes it. ``more``: how much
+    longer than the stored one its system text is, by itself this stage's block."""
     from app.services import credits
 
     model = asked["model"]
@@ -237,7 +238,7 @@ def price(asked: dict[str, Any], payload: dict[str, Any], usage: dict[str, Any] 
 
     def size(user: dict[str, Any], more: int = 0) -> int:
         return len(asked["system"]) + more + len(json.dumps(user, ensure_ascii=False)) + len(json.dumps(asked["schema"]))
-    was, now = size(asked["user"]), size(payload, len(prompt.text(True)) + 2)
+    was, now = size(asked["user"]), size(payload, len(prompt.text(True)) + 2 if more is None else more)
     took = {k: int((usage or {}).get(k) or 0) for k in ("inputTokens", "outputTokens", "thinkingTokens")}
     known = took["inputTokens"] > 0 and took["outputTokens"] > 0
     tokens = math.ceil(took["inputTokens"] * now / was) if known else now  # unknown: a token for every character
