@@ -69,6 +69,7 @@ from app.core.rc4_scene_restage import (
 from app.prompts import rc4_scene_split as prompt
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_shot_budget import budget_report
+from app.prompts.rc3_staging import RC3_BLOCKING_TEXT
 
 PART, STAGE = "split", "split_staging"
 NEEDS_SCRIPT = "needs_script"
@@ -514,9 +515,10 @@ def judge(doc: dict[str, Any], after: dict[str, Any], run: dict[str, Any] | None
 
 
 def staging_request(asked: dict[str, Any], after: dict[str, Any], run: dict[str, Any], scene_id: str, initial_state: dict[str, Any] | None,
-                    notes: list[dict[str, Any]], faces_on: bool, seeing: Any = None) -> dict[str, Any]:
+                    notes: list[dict[str, Any]], seeing: Any = None) -> dict[str, Any]:
     """The scene's first staging request (``rc4_scene_restage.stored_request``) with the new shots in it, and what in it is about its shots. Its
-    system text and its reply schema are the stored ones: nothing is told that a first staging is not told."""
+    system text and its reply schema are the stored ones: nothing is told that a first staging is not told. The faces a shot is to show go
+    with the stored text that has rules about them, whatever is switched on by now."""
     user = {k: v for k, v in asked["user"].items() if k not in (restage.prompt.PREVIOUS, "violations")}
     scene, shots = scene_of(run, scene_id), shots_in(after["direction"], scene_id)
     if initial_state is not None and canon(initial_state) != canon(user["initial_state"]):
@@ -532,7 +534,7 @@ def staging_request(asked: dict[str, Any], after: dict[str, Any], run: dict[str,
         user["scene"] = {**user["scene"], "timeline": rc3_watchers.staging_timeline(
             info, seeing.placed_in(scene_id, beats, shots),
             {w: seeing.acts_in(scene_id, beats, shots, w) for w in seeing.of(scene_id) if (str(scene_id), w) in seeing.eyes})}
-    faces = rc3_watchers.faces_without(rc3_direction_reading.faces_by_shot(notes), scene_id, shots, beats, seeing) if faces_on else None
+    faces = rc3_watchers.faces_without(rc3_direction_reading.faces_by_shot(notes), scene_id, shots, beats, seeing) if RC3_BLOCKING_TEXT in asked["system"] else None
     cast = rc3_staging._scene_cast(scene, shots) if faces else []
     user["shots"] = [rc3_staging._staged_shot(s, faces, cast) for s in shots]
     have = {a.get("asset_id") for a in user.get("assets") or []}

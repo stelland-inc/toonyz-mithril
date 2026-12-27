@@ -2994,9 +2994,9 @@ How it is held:
 | Status | Stage 4D |
 |---|---|
 | Free validation | Rehearsals of the prepared paid test with made-up replies: right 10 of 10 criteria; nothing done 3, careless 5, broken 2, as they should. 62 offline checks of the marking. 27,762 groups of random divisions: no certain place that is another shot's; 60,000 ordinary divisions per kind: where only the decided shot changes the place is always certain and right |
-| Tests | `tests/test_rc4_scene_split.py` 120, on the emulator with 4A to 4C 8, function classification 548, 4A and 4B 108, 4C 87, the page's parts 115. The full suite, three seeds and Python 3.11 are run once at the end of stage 4 |
+| Tests | `tests/test_rc4_scene_split.py` 122, on the emulator with 4A to 4C 8, function classification 548, 4A and 4B 108, 4C 87, the page's parts 115. The full suite, three seeds and Python 3.11 are run once at the end of stage 4 |
 | Independently reviewed | 2026-12-28, five rounds by one reviewer: NOT READY four times (High: a wrong division could pass, or a right one be refused after payment, around shots without a script line and shots that were moved), each fixed with tests; fifth: **READY WITH CONDITIONS**. Its two Medium (a right division refused) and one Low were fixed after it, with tests; those last changes were not reviewed again, and they can only turn a refusal into "please check yourself" |
-| Paid validation | Prepared, not run yet |
+| Paid validation | 2026-12-28, one run, $2.14 (the owner's budget of that day), four invented scenes and one that had to be refused: **11 of 12 criteria**. 11 of 11 decisions as chosen, four of four scenes approved whole and put back exactly, one request a step, the scene that needs another script refused. Missed: a reader noted a jump between two shots in three scenes (one allowed); all three were in the earlier Direction already, at cuts nobody decided about. It is no rate |
 
 Before it is turned on: (1) the lists of stages 4B and 4C. (2) The storyboard of the whole episode has to be made again after an approval, because
 it is current only while it has exactly the Direction's shots; the page says so. (3) Pictures of shots in later scenes that are planned from this

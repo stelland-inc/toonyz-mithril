@@ -104,8 +104,6 @@ def shown(at: Any, attempt: dict[str, Any]) -> dict[str, Any]:
 
 def plan_staging(at: Any, attempt: dict[str, Any], asked: dict[str, Any], usage: dict[str, Any] | None) -> dict[str, Any]:
     """The staging of the shots of ``attempt`` (step 1, looked at): the request and its price."""
-    from app.config import get_settings
-
     doc, scene_id = at.doc, attempt["sceneId"]
     if shown(at, attempt)["status"] != restage.READY:
         raise SceneRestageError("changed", "These shots cannot be used any more.")
@@ -114,7 +112,7 @@ def plan_staging(at: Any, attempt: dict[str, Any], asked: dict[str, Any], usage:
         state = rc3_state_review.initial_state(doc["sceneGraphs"], doc.get("stateChain"), scene_id)
     except rc3_state_review.StateReviewRefusedError as refused:
         raise SceneRestageError(refused.code, str(refused), refused.status) from refused
-    payload = core.staging_request(asked, after, at.run, scene_id, state, attempt["split"]["notes"], get_settings().rc3_blocking_prompt_enabled, seeing(at.run))
+    payload = core.staging_request(asked, after, at.run, scene_id, state, attempt["split"]["notes"], seeing(at.run))
     return {"wanted": wanted, "shots": [s["shot_id"] for s in payload["shots"]], "payload": payload, "price": restage.price(asked, payload, usage, more=0),
             "model": asked["model"], "timed": restage.timed(asked["schema"])}
 
@@ -125,7 +123,7 @@ def staging_price(at: Any, scene_id: str, asked: dict[str, Any], usage: dict[str
         state = rc3_state_review.initial_state(at.doc["sceneGraphs"], at.doc.get("stateChain"), scene_id)
     except rc3_state_review.StateReviewRefusedError as refused:
         raise SceneRestageError(refused.code, str(refused), refused.status) from refused
-    payload = core.staging_request(asked, at.doc, at.run, scene_id, state, [], False, seeing(at.run))
+    payload = core.staging_request(asked, at.doc, at.run, scene_id, state, [], seeing(at.run))
     return {k: v for k, v in restage.price(asked, payload, usage, more=0).items() if k != "mostOutput"}
 
 

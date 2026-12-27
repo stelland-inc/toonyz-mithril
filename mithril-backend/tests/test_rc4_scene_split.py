@@ -254,6 +254,19 @@ def test_the_staging_is_asked_as_a_first_staging_with_the_new_shots(split):
     assert set(sent["shots"][0]) == set(core.rc3_staging._SHOT_FIELDS)
 
 
+@pytest.mark.parametrize("rules", [True, False])
+def test_the_faces_of_the_new_shots_go_with_the_stored_rules_about_them(split, rules):
+    from app.prompts.rc3_staging import RC3_BLOCKING_TEXT
+
+    if rules:
+        split.files[S3_KEY.format(SCENE)]["request"]["system"] += "\n\n" + RC3_BLOCKING_TEXT
+    divided(split, lambda r: r["shots"][-1]["take"].update(faces_seen=[HOST]))
+    staged(split)
+    asked = split.provider.asked[-1]
+    sent = json.loads(asked["text"][asked["text"].index("{"):])
+    assert sent["shots"][-1].get("faces_seen") == ([HOST] if rules else None) and "faces_seen" not in sent["shots"][0]
+
+
 # --- what is refused ----------------------------------------------------------------------------------------------------------
 
 
