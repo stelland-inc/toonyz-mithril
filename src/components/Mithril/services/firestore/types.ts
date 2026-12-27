@@ -3245,6 +3245,8 @@ export interface Rc3DirectionApproval {
   viewpointsDigest?: string | null;
   /** Stage 2F: the Staging (who stands where) approved with it. */
   stagingDigest?: string | null;
+  /** Stage 4A: what had been decided about the positions, when anything had. */
+  positionsDigest?: string | null;
   /** Audit P0.3: the check errors the PD approved it with, and why. */
   override?: { reason?: string; codes?: string[] } | null;
 }
@@ -3800,6 +3802,10 @@ export interface Rc3Direction {
    * `digest` back, so positions that changed after they were shown are not approved unseen.
    */
   stagingRecord?: { schema?: string; digest?: string; changedAt?: string } | null;
+  /** Stage 4A: the answers to the position questions (backend `rc4_position_review`); `digest` names all that was decided. */
+  positionReview?: { schema?: string; digest?: string | null } | null;
+  /** Stage 4B: the latest scene staged again (backend `rc4_scene_restage`); the review says the rest. */
+  sceneRestaging?: { id: string; sceneId: string; status: string; startedAt?: string } | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
   /** One truth per shot (backend `rc4_shot_agreement`): what is still open, as its `AGREE:` check errors say. */

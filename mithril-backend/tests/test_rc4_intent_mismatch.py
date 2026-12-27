@@ -24,14 +24,17 @@ def readers(monkeypatch):
 
 
 def scene(entry="미나와 준호가 있다.", composition="투샷.", exit_state="", *, in_frame=BOTH, door="closed", events=(), postures=None,
-          absent=(), acting=((MINA, "듣는다."), (JUN, "말한다."))):
-    """One shot: Mina inside the flat, Jun in the corridor, a front door between them."""
+          absent=(), acting=((MINA, "듣는다."), (JUN, "말한다.")), timed=False, second=(), door_name="Front door", zone_of=None):
+    """One shot: Mina inside the flat, Jun in the corridor, a front door between them. ``timed``: staged with the fields that say
+    when each action happens and who is in a doorway (``rc3_first_picture``)."""
     postures = postures or {}
-    cast = [{**named(c, z), "posture": postures.get(c, "standing"), "present": c not in absent} for c, z in ((MINA, ENTRY), (JUN, HALL))]
-    g = graph("S1", cast, [shot("SH1", list(events), in_frame=in_frame), shot("SH2", [], in_frame=in_frame)],
+    cast = [{**named(c, z), "posture": postures.get(c, "standing"), "present": c not in absent} for c, z in {MINA: ENTRY, JUN: HALL, **(zone_of or {})}.items()]
+    g = graph("S1", cast, [shot("SH1", list(events), in_frame=in_frame), shot("SH2", list(second), in_frame=in_frame)],
               zones=WHERE,
               openings=[{"opening_id": "front_door", "state": door}])
-    g["scene"]["geography"]["openings"] = [{"opening_id": "front_door", "description": "Front door", "between": [ENTRY, HALL]}]
+    g["scene"]["geography"]["openings"] = [{"opening_id": "front_door", "description": door_name, "between": [ENTRY, HALL]}]
+    if timed:
+        g["scene"]["entry"]["burning"] = []
     walked = rc3_state_v2.evaluate_episode([scene_input(g, "S1", release="all", with_room=False, with_beats=False)])
     return {"direction": {"shots": [told("SH1", entry=entry, composition=composition, exit_state=exit_state, acting=acting), told("SH2")]},
             "sceneGraphs": {"S1": rc3_state_v2.scene_record(g, walked["scenes"][0])}, "assets": [], "sceneGraphDigest": "d",

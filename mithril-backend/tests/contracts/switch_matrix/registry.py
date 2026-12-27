@@ -310,6 +310,25 @@ SWITCHES: tuple[S, ...] = (
     # owner's paid check.
     S("rc4_direction_positions_enabled", "E", "03 and its editor also write where people and doors are at each shot's start and end, as "
       "data beside the words; nothing reads it but a comparison nothing calls yet"),
+    # Spatial ownership, stage 4A (2026-12-24): no request to a model changes. Off and on: tests/test_rc4_position_review.py.
+    S("rc4_position_review_enabled", "E", "where Direction's positions and the staging differ, Step 4 asks a person, and a question "
+      "nobody settled holds the approval"),
+    # Spatial ownership, stage 4B (2026-12-25): off and on, tests/test_rc4_scene_restage.py. Never turned on anywhere before the owner's
+    # paid check.
+    S("rc4_scene_restage_enabled", "E", "a person has one scene staged again with what they decided, sees the price first, and "
+      "approves what comes back or not"),
+    # Spatial ownership, stage 4C (2026-12-28): off and on, tests/test_rc4_direction_rewrite.py. Never turned on anywhere before the
+    # owner's paid check.
+    S("rc4_direction_rewrite_enabled", "E", "a person has the words of the shots they decided about written again in Direction, sees the "
+      "price first, and approves what comes back or not"),
+    # Spatial ownership, stage 4D (2026-12-28): off and on, tests/test_rc4_scene_split.py. Never turned on anywhere before the owner's
+    # paid check.
+    S("rc4_scene_split_enabled", "E", "a person has one scene divided into shots again where a decision cannot be told inside a shot, has "
+      "the new shots staged, and approves both together or not"),
+    # Consistency audit (2026-12-24): off and on, tests/test_rc4_position_names.py. Never turned on anywhere before the owner's paid
+    # check.
+    S("rc4_position_names_enabled", "E", "v4 staging also says which of its zones and openings the room and door names in Direction's "
+      "positions are, which only the comparison of the two reads, and a repair asks for nobody whom those positions say a shot does not show"),
     # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
     # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
     # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
@@ -768,9 +787,19 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Spatial ownership, stage 2F: read by the handlers, but it compares only a Direction that has the record, which the
     # matrix's episodes do not; no request changes. On and off: tests/test_rc4_staging_versions.py.
     "rc4_staging_versions_enabled",
+    # Asks a person and holds an approval: no request to a model.
+    "rc4_position_review_enabled",
+    # Its one request is made by its own task, on a person's press, which the matrix does not drive: tests/test_rc4_scene_restage.py.
+    "rc4_scene_restage_enabled",
+    # The same task and press: tests/test_rc4_direction_rewrite.py.
+    "rc4_direction_rewrite_enabled",
+    # And again: tests/test_rc4_scene_split.py.
+    "rc4_scene_split_enabled",
     # Spatial ownership, stage 3: read by the 03 handler, which the matrix does not drive. Its off and on requests are
     # tests/test_rc4_direction_positions.py.
     "rc4_direction_positions_enabled",
+    # Read by the same handler, on the v4 path with those positions. Its off and on requests are tests/test_rc4_position_names.py.
+    "rc4_position_names_enabled",
     # E-04: read by the 03 handler (03 and its staging pass) and the 05 handler, which the matrix does not drive, and only
     # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
     # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.

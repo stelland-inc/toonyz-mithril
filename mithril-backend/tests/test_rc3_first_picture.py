@@ -1209,6 +1209,38 @@ def test_whatever_the_reply_itself_calls_untrue_is_held(note):
     assert [n[:2] for n in notes_of(result)] == [("NOTE_AGAINST_STATE", "integrity")] and result["status"] == "review"
 
 
+@pytest.mark.parametrize("change,asked", [
+    ({}, False), ({"timing": "during"}, False), ({"entity_id": VISITOR, "what": "어느 방에 있는지 글에 없다"}, False),
+    ({"what": "has already gone out of the room, the text does not say when"}, False),   # it may be a real contradiction: still held
+    ({"why": "no_field"}, True),                                                  # it tells where, and the scene has it otherwise
+    ({"entity_id": CHEST, "what": "gone, nobody knows where to"}, True),          # that can be written: taken by "unknown"
+    ({"entity_id": None}, True), ({"replaces": "presence"}, True), ({"replaces": "posture", "what": "sits on the crate"}, True),
+])
+def test_where_a_person_is_when_the_text_leaves_it_open_is_for_a_person_to_say(change, asked):
+    """Found on the paid smoke test of 2026-12-25: somebody only heard "from the next room", where two rooms are next to it."""
+    result = noted({"entity_id": HOST, "what": "which of the two rooms the voice comes from", "why": "unclear", "replaces": "place", **change})
+    assert [n[:2] for n in notes_of(result)] == [("NOTE_AGAINST_STATE" if asked else "NOTE_WITHOUT_FIELD", "integrity")]
+    assert result["status"] == "review" and [i["answers"] for i in result["reviewItems"]] == [["keep_inherited", "restage"]]
+    [found] = [f for f in result["findings"] if f["rule"].startswith("NOTE_")]
+    assert ("leaves the place open" in found["message"]) is (not asked)
+
+
+@pytest.mark.asyncio
+async def test_a_place_left_open_costs_no_second_call_and_stays_held():
+    open_ = {"entity_id": HOST, "what": "which room this is", "timing": "before", "why": "unclear", "replaces": "place"}
+    for note, calls in ((open_, 1), ({**open_, "why": "no_field"}, 2)):
+        record, _sent = await repaired(([], [note]), ([], [note]), calls=calls)
+        assert record["repaired"] is (calls == 2) and record["stateValidation"]["status"] == "review"
+
+
+@pytest.mark.asyncio
+async def test_a_repair_does_not_get_away_by_calling_the_place_unclear():
+    """The review's M1 of 2026-12-25: moved somewhere else, and the note kept as one the text leaves open."""
+    note = {"entity_id": HOST, "what": "by the bed", "timing": "before", "why": "no_field", "replaces": "place"}
+    record, _sent = await repaired(([], [note]), ([ev("move", HOST, to=BED, **P1)], [{**note, "why": "unclear"}]))
+    assert record["stateValidation"]["status"] == "review"
+
+
 def test_two_notes_against_one_person_are_two_questions():
     result = noted({"entity_id": HOST, "what": "sits on the crate"}, {"entity_id": HOST, "what": "lies on the rug", "timing": "under_way"})
     assert len(notes_of(result)) == 2 and sorted(i["staged"] for i in result["reviewItems"]) == ["lies on the rug", "sits on the crate"]
@@ -1270,7 +1302,7 @@ async def test_a_note_an_event_of_its_shot_answers(first, second, ok):
         assert told["entity"] is None and set(told["now"]) == {VISITOR}  # who did change is told
 
 
-async def repaired(first, second, burning=None):
+async def repaired(first, second, burning=None, calls=2):
     from app.core import rc3_staging
 
     def reply(ev_, notes_):
@@ -1288,7 +1320,7 @@ async def repaired(first, second, burning=None):
         direction={"shots": [{"scene_id": "S1", "shot_id": i, "primary_beat_ids": [f"B{i}"]} for i in "AB"]},
         assets=[], paragraphs=[{"id": "P1", "text": "x"}], call_pass=call_pass, model={"provider": "none", "model": "none"},
         v4=rc3_staging.V4Staging(rooms={}, unavailable=frozenset(), enforcement=None), first_picture=True)
-    assert len(sent) == 2
+    assert len(sent) == calls
     return got["S1"], sent
 
 

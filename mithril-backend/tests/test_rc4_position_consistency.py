@@ -1,0 +1,276 @@
+"""When two values that differ are one moment and when they are not (the fixes of the consistency audit, 2026-12-24): an action under
+way, what "fallen" says, who passes a door, what an older staging could not record; and that a real contradiction stays one. Invented
+stories. Offline and $0."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from app.core import rc3_scene_graph as sg
+from app.core import rc3_state_v2
+from app.core import rc4_intent_mismatch as im
+from app.core import rc4_position_review as pr
+from tests.rc4_e1_support import ev
+from tests.test_rc4_direction_positions import PLAN, compared, person, said
+from tests.test_rc4_intent_mismatch import ENTRY, HALL
+from tests.test_rc4_position_review import RUN, answer, made
+from tests.test_rc4_shot_agreement import BOTH, JUN, MINA
+
+NOW = {"timing": "under_way"}
+
+
+@pytest.fixture(autouse=True)
+def readers(monkeypatch):
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    rc3_state_v2.register_readers()
+
+
+def start(told, what, who=MINA, *, doors=(), timed=True, **staged):
+    return compared(said([person(who, **told)] if told else [], doors=doors), timed=timed, **staged)[(what, im.START, who)]
+
+
+# --- an action under way ---------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("verb,staged,fits,not_that", [("sit", "standing", ("standing", "sitting"), "lying"), ("stand", "lying", ("lying", "standing"), "kneeling"),
+                                                       ("kneel", "standing", ("standing", "kneeling"), "lying")])
+def test_a_posture_on_its_way_is_the_one_before_and_the_one_after_and_no_other(verb, staged, fits, not_that):
+    scene = {"postures": {MINA: staged}, "events": [ev(verb, MINA, **NOW)]}
+    assert {start({"posture": p}, im.POSTURE, **scene) for p in fits} == {im.AGREE}
+    assert start({"posture": not_that}, im.POSTURE, **scene) == im.DIFFER
+
+
+@pytest.mark.parametrize("event", [ev("sit", MINA), ev("sit", MINA, timing="unclear"), ev("sit", JUN, **NOW)])
+def test_later_in_the_shot_unclear_or_somebody_else_excuses_nothing(event):
+    assert start({"posture": "sitting"}, im.POSTURE, events=[event]) == im.DIFFER
+
+
+def test_an_older_staging_has_no_time_for_an_action_so_it_excuses_nothing():
+    assert start({"posture": "sitting"}, im.POSTURE, timed=False, events=[ev("sit", MINA, **NOW)]) == im.DIFFER
+
+
+def test_an_action_the_engine_did_not_apply_excuses_nothing():
+    doc = made(said([person(MINA, posture="sitting")]), timed=True, events=[ev("sit", MINA, **NOW)])
+    assert pr.review(doc, RUN)["questions"] == []
+    entry = doc["sceneGraphs"]["S1"]
+    entry["stateValidation"] = {"reviewItems": [{"kind": "event", "shot": "SH1", "eventIndex": 0, "open": True}]}
+    assert [q["what"] for q in pr.review(doc, RUN)["questions"]] == [pr.POSTURE]
+
+
+def test_an_action_under_way_says_nothing_of_the_end():
+    got = compared(said([person(MINA)], [person(MINA, first=False, posture="standing")]), timed=True, events=[ev("sit", MINA, **NOW)])
+    assert got[(im.POSTURE, im.END, MINA)] == im.DIFFER
+
+
+@pytest.mark.parametrize("told", ["closed", "ajar", "open", "moving"])
+def test_a_door_being_opened_is_still_shut_and_already_open(told):
+    opening = [ev("open", MINA, target="front_door", **NOW)]
+    assert start(None, im.DOOR, "front_door", doors=[("front_door", told)], events=opening) == im.AGREE
+    if told in ("ajar", "open"):
+        assert start(None, im.DOOR, "front_door", doors=[("front_door", told)], events=[ev("open", MINA, target="front_door")]) == im.DIFFER
+
+
+def test_who_is_just_coming_in_is_seen_and_who_comes_in_later_is_not():
+    coming = {"absent": (JUN,), "door": "open"}
+    now = compared(said([person(JUN)]), timed=True, events=[ev("enter", JUN, to=HALL, **NOW)], **coming)
+    assert (now[(im.IN_PICTURE, im.START, JUN)], now[(im.PRESENT, im.START, JUN)]) == (im.AGREE, im.AGREE)
+    late = compared(said([person(JUN)]), timed=True, events=[ev("enter", JUN, to=HALL)], **coming)
+    assert late[(im.IN_PICTURE, im.START, JUN)] == im.DIFFER
+    nowhere = compared(said([person(JUN)]), timed=True, in_frame=BOTH[:1], events=[ev("enter", JUN, to=HALL, **NOW)], **coming)
+    assert nowhere[(im.IN_PICTURE, im.START, JUN)] == im.DIFFER, "the picture leaves him out altogether"
+
+
+def test_who_steps_through_a_door_is_in_its_doorway_and_in_both_rooms():
+    crossing = {"door": "open", "events": [ev("cross", MINA, target="front_door", to=HALL, **NOW)]}
+    assert start({"doorway": "front_door"}, im.PLACE, **crossing) == im.AGREE
+    assert start({"place": "복도"}, im.PLACE, **crossing) == im.DIFFER, "by its words alone nothing says that is where they go"
+    planned = compared(said([person(MINA, place="hall")]), PLAN, timed=True, **crossing)
+    assert planned[(im.PLACE, im.START, MINA)] == im.AGREE
+    later = {"door": "open", "events": [ev("cross", MINA, target="front_door", to=HALL)]}
+    assert start({"doorway": "front_door"}, im.PLACE, **later) == im.DIFFER
+    assert start({"place": "복도"}, im.PLACE, **later) == im.DIFFER
+
+
+# --- what a word says and does not say ------------------------------------------------------------------------------------------------
+
+
+def test_fallen_says_how_somebody_got_down_and_never_that_they_stand():
+    down = {"postures": {MINA: "fallen"}}
+    assert {start({"posture": p}, im.POSTURE, **down) for p in ("sitting", "kneeling", "lying")} == {im.AGREE}
+    assert start({"posture": "standing"}, im.POSTURE, **down) == im.DIFFER
+    assert start({"posture": "sitting"}, im.POSTURE, postures={MINA: "lying"}) == im.DIFFER, "lying is a posture of its own"
+
+
+def test_the_doorway_an_older_staging_could_not_record_is_not_known_and_elsewhere_is_a_difference():
+    assert start({"doorway": "front_door"}, im.PLACE, timed=False) == im.UNKNOWN
+    assert start({"doorway": "front_door"}, im.PLACE) == im.DIFFER, "this one was asked for doorways and has her beside it"
+
+
+@pytest.mark.parametrize("timed", [True, False])
+def test_who_walks_about_in_the_room_is_there(timed):
+    """The exception for somebody passing hid whoever took a step."""
+    got = compared(said([person(MINA, here=False, seen=None)], [person(MINA, first=False)]), timed=timed, events=[ev("move", MINA, to=ENTRY)])
+    assert got[(im.PRESENT, im.START, MINA)] == im.DIFFER
+    through = compared(said([person(MINA, here=False, seen=None)], [person(MINA, first=False)]), timed=timed, door="open",
+                       events=[ev("cross", MINA, target="front_door", to=HALL)])
+    assert through[(im.PRESENT, im.START, MINA)] == im.UNKNOWN, "told as somebody who comes in, staged as somebody who walks through"
+
+
+def test_outside_is_no_way_out_where_the_scene_is_played_outside():
+    """Everybody staged in the street was "perhaps on the way in" there, so nobody missing in the street was ever noticed."""
+    gone = said([person(MINA)], [person(JUN, first=False, here=False)])
+    assert compared(gone, timed=True)[(im.PRESENT, im.END, JUN)] == im.UNKNOWN, "he waits out in the corridor"
+    just = compared(said([person(JUN)], [person(JUN, first=False, here=False)]), timed=True)
+    assert just[(im.PRESENT, im.END, JUN)] == im.DIFFER, "he was there before, and stands where he stood"
+    with_her = compared(said([person(MINA), person(JUN, here=False, seen=None)]), timed=True, events=(), zone_of={MINA: HALL})
+    assert with_her[(im.PRESENT, im.START, JUN)] == im.DIFFER, "she is there, and he beside her"
+
+
+def test_every_fact_that_is_not_decided_says_why():
+    positions = said([person(MINA, side="center", place="다락", posture="기댐"), person(JUN, seen="later")], doors=[("욕실 문", "open"), ("front_door", "moving")])
+    doc = made(positions, timed=True)
+    facts = im.of_shot(doc, "SH1")
+    assert all(f.get("why") for f in facts if f["status"] == im.UNKNOWN)
+    whys = {(f["what"], f["who"]): f["why"] for f in facts if f["status"] == im.UNKNOWN and f["when"] == im.START}
+    assert whys[(im.SIDE, MINA)] == im.NEAR and whys[(im.PLACE, MINA)] == im.NAME and whys[(im.IN_PICTURE, JUN)] == im.WHEN_SEEN
+    assert whys[(im.DOOR, "front_door")] == im.MOVING and whys[(im.POSTURE, MINA)] == im.OWN_WORDS
+
+
+# --- one cause, one question ----------------------------------------------------------------------------------------------------------
+
+
+SWAPPED = [person(MINA, side="right"), person(JUN, side="left")]
+
+
+def groups(doc):
+    out = {}
+    for q in pr.review(doc, RUN)["questions"]:
+        out.setdefault(q["group"], []).append((q["shotId"], q["what"], q["who"]))
+    return list(out.values())
+
+
+def test_two_people_on_each_others_side_are_one_cause_also_in_a_later_shot():
+    doc = made(said(SWAPPED), said(SWAPPED))
+    assert [len(g) for g in groups(doc)] == [4]
+    assert pr.review(doc, RUN)["holding"] == 1 and pr.refusal(doc)[1].startswith("1 question") and len(pr.refusal(doc)[2]) == 1
+
+
+def test_two_rules_that_share_a_question_do_not_join_what_has_nothing_to_do_with_each_other():
+    """Found in review: Jun missing from one picture and Mina's distance in another were one question."""
+    doc = made(said([person(MINA, side="right"), person(JUN, seen="no")]), said([person(MINA, side="right", depth="back"), person(JUN, side="left")]))
+    found = groups(doc)
+    assert sorted(map(len, found)) == [1, 1, 2]
+    for group in found:
+        assert len({who for _, _, who in group}) == 1 or {what for _, what, _ in group} == {pr.SIDE}
+
+
+def test_a_door_and_who_stands_in_it_are_one_cause_and_another_thing_is_not():
+    doc = made(said([person(MINA, doorway="front_door"), person(JUN, posture="sitting")], doors=[("front_door", "open")]), timed=True)
+    assert sorted(len(g) for g in groups(doc)) == [1, 2]
+    assert pr.review(doc, RUN)["holding"] == 2
+
+
+def test_each_question_of_a_group_still_holds_until_it_is_answered():
+    doc = made(said(SWAPPED))
+    first, second = pr.review(doc, RUN)["questions"]
+    after = {**doc, **answer(doc, first, "both_fit")[1]}
+    assert pr.review(after, RUN)["holding"] == 1 and pr.refusal(after)[2] == [second["id"]]
+    done = {**after, **answer(after, second, "both_fit", decision_id="d2")[1]}
+    assert pr.refusal(done) is None
+
+
+def test_the_side_that_stands_alone_is_named_only_when_both_say_so_beside_it():
+    def alone(before, after):
+        nearby = [{"at": at, "said": s, "value": v} for at, two in (("before", before), ("after", after)) if two for s, v in [two]]
+        return pr._out_of_line({"what": pr.SIDE, "direction": {"value": "right"}, "staging": {"value": "left"}, "nearby": nearby})
+    here, there = ("left", "left"), ("right", "right")
+    assert (alone(here, here), alone(there, there)) == (pr.DIRECTION, pr.STAGING)
+    for two in ((None, here), (here, None), (here, there), (here, ("center", "left")), (here, (None, "left")), (None, None)):
+        assert alone(*two) is None, "it is not so on both sides of it"
+    q = pr.review(made(said([person(MINA, side="right")]), said([person(MINA, side="left")])), RUN)["questions"][0]
+    assert q["outOfLine"] is None and [(n["said"], n["value"]) for n in q["nearby"]] == [("left", "left")]
+    silent = made(said([person(MINA, side="right")]))
+    assert pr.review(silent, RUN)["questions"][0]["outOfLine"] is None
+    picture = made(said([person(MINA, seen="no")]), said([person(MINA)]))
+    assert pr.review(picture, RUN)["questions"][0]["outOfLine"] is None, "who is in the picture is chosen for each picture"
+
+
+# --- what was not checked -----------------------------------------------------------------------------------------------------------------
+
+
+def test_what_could_not_be_decided_is_listed_once_and_holds_nothing():
+    positions = said([person(MINA, place="다락"), person(JUN, place="다락")], [person(MINA, first=False, place="다락")], doors=[("욕실 문", "open")])
+    doc = made(positions, positions, timed=True)
+    got = pr.review(doc, RUN)
+    names = {(x["what"], x["name"]): x for x in got["unchecked"] if x["why"] == im.NAME}
+    assert names[(im.PLACE, "다락")]["shots"] == ["SH1", "SH2"] and names[(im.PLACE, "다락")]["who"] == [MINA, JUN]
+    assert len(names) == len([x for x in got["unchecked"] if x["why"] == im.NAME]), "each name once"
+    assert got["questions"] == [] and pr.refusal(doc) is None
+
+
+@pytest.mark.parametrize("told,events,status", [
+    ({}, [ev("exit", MINA, target="front_door", to=HALL)], im.UNKNOWN), ({"posture": "sitting"}, [ev("exit", MINA, target="front_door", to=HALL)], im.DIFFER),
+    ({}, [ev("disappear", MINA)], im.DIFFER), ({"doorway": "front_door"}, [ev("exit", MINA, target="front_door", to=HALL)], im.UNKNOWN),
+    ({"place": "복도"}, [ev("exit", MINA, target="front_door", to=HALL)], im.UNKNOWN)])
+def test_told_there_at_the_end_and_staged_gone_is_passing_only_on_their_feet_through_a_door(told, events, status):
+    facts = compared(said([person(MINA)], [person(MINA, first=False, **told)]), timed=True, events=events)
+    assert facts[(im.PRESENT, im.END, MINA)] == status
+
+
+def test_an_exit_that_names_no_door_is_in_no_doorway_for_sure_where_there_are_two():
+    begun = im._begun({"events": [ev("exit", MINA, **NOW)]}, {MINA: {"zone": ENTRY}},
+                      {k: {"opening_id": k, "description": d, "between": [ENTRY, HALL]} for k, d in (("front_door", "Front door"), ("bath_door", "Bathroom door"))},
+                      frozenset())
+    assert begun[(im._ONE_OF, MINA)] == {"front_door", "bath_door"}
+    assert (im.rc3_first_picture.DOORWAY, MINA) not in begun
+
+
+def test_a_posture_in_other_words_and_a_door_told_two_ways_are_listed_and_never_guessed():
+    doc = made(said([person(MINA, posture="쪼그려 앉음")], doors=[("front_door", "open"), ("현관문", "closed")]), timed=True)
+    got = pr.review(doc, RUN)
+    assert got["questions"] == [] and [(x["what"], x["why"], x["said"], x["staging"]) for x in got["unchecked"]] == [
+        (im.POSTURE, im.OWN_WORDS, "쪼그려 앉음", "standing"), (im.DOOR, im.TWICE, None, "closed")]
+    assert got["unchecked"][0]["who"] == [MINA] and got["unchecked"][1]["label"] == "Front door"
+
+
+def test_a_step_apart_and_seen_from_when_on_are_listed_too():
+    got = pr.review(made(said([person(MINA, side="center"), person(JUN, seen="later")]), timed=True), RUN)
+    assert got["questions"] == [] and {(x["what"], x["why"], x["said"], x["staging"]) for x in got["unchecked"]} == {
+        (im.SIDE, im.NEAR, "center", "left"), (im.IN_PICTURE, im.WHEN_SEEN, "later", "yes")}
+
+
+def test_where_somebody_is_without_whether_they_are_there_is_listed():
+    got = pr.review(made(said([person(MINA, here=None, seen=None, posture="lying")]), timed=True), RUN)
+    assert got["questions"] == [] and [(x["why"], x["who"]) for x in got["unchecked"]] == [(im.HALF_TOLD, [MINA])]
+
+
+@pytest.mark.parametrize("told,of", [
+    (said([person(MINA, here=False)]), [MINA]), (said([person(MINA, posture="sitting"), person(MINA, posture="lying")]), [MINA]),
+    (said([person(MINA, doorway="현관문")], doors=[("현관문", "closed")]), [MINA]), (said([person(MINA)], doors=[("현관문", "closed"), ("현관문", "open")]), [])])
+def test_what_was_set_aside_of_directions_own_data_is_listed(told, of):
+    got = [x for x in pr.review(made(told, timed=True), RUN)["unchecked"] if x["why"] == pr.SET_ASIDE]
+    assert [(x["who"], x["label"]) for x in got] == [(of, "" if of else "현관문")]
+
+
+def test_a_doorway_nobody_can_tie_to_a_door_is_listed_with_the_room_it_is_told_from():
+    got = pr.review(made(said([person(MINA, doorway="욕실 문", place="복도")]), timed=True), RUN)
+    assert [x["name"] for x in got["unchecked"] if x["why"] == im.NAME] == ["욕실 문, 복도"]
+
+
+def test_a_door_of_the_plan_the_staging_does_not_list_is_listed_by_its_name():
+    plan = {"L1": {**PLAN["L1"], "openings": [*PLAN["L1"]["openings"], {"openingId": "bath_door", "label": "Bathroom door"}]}}
+    got = pr.review(made(said([person(MINA)], doors=[("bath_door", "open")]), plan=plan, timed=True), RUN)
+    assert [x["name"] for x in got["unchecked"] if x["what"] == im.DOOR] == ["Bathroom door"]
+
+
+def test_what_nobody_told_is_not_listed():
+    assert pr.review(made(said([person(MINA)]), timed=True), RUN)["unchecked"] == []
+
+
+def test_the_comparison_changes_nothing_it_reads():
+    doc = made(said(SWAPPED), said(SWAPPED), timed=True)
+    before = copy.deepcopy(doc)
+    pr.review(doc, RUN)
+    assert doc == before

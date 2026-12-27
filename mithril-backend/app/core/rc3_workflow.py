@@ -207,8 +207,11 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
     it too (fail closed). Both are checked after the direction itself and its script, so those keep their refusal.
 
     Stage 2F (``rc4_staging_versions_enabled``): the approval names the Staging it is of. ``staging_seen``: the digest of the one
-    the page showed; another one now refuses (``staging_changed``), and so does a page that does not say once the Staging changed."""
-    from app.core import rc4_staging_versions
+    the page showed; another one now refuses (``staging_changed``), and so does a page that does not say once the Staging changed.
+
+    Stage 4A (``rc4_position_review_enabled``): a question about where people and doors are that nobody settled refuses it
+    (``positions_open``), and so do positions that can no longer be compared (``positions_not_compared``), whatever the reason; and the approval names what was decided."""
+    from app.core import rc4_position_review, rc4_staging_versions
 
     strict = strict or is_v4(doc)
     if doc.get("status") != "ready" or not doc.get("direction"):
@@ -220,6 +223,8 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
     staged = rc4_staging_versions.staged(doc)
     if staged is not None and staging_seen != staged.get("digest") and (staging_seen is not None or staged.get("changedAt")):
         raise ApprovalRefusedError(rc4_staging_versions.CHANGED, rc4_staging_versions.CHANGED_MESSAGE)
+    if rc4_position_review.on() and (open_positions := rc4_position_review.refusal(doc)):
+        raise ApprovalRefusedError(*open_positions)  # stage 4A: no written reason lifts it
     if sheets_unreadable:
         raise sheets_unreadable_refusal()
     if changed_sheets:
@@ -260,6 +265,8 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
         record["viewpointsDigest"] = viewpoints  # Slice 3: the camera sides the owner declared are approved with it
     if staged is not None:
         record[rc4_staging_versions.APPROVED] = staged.get("digest")
+    if (decided := rc4_position_review.approved_digest(doc)) is not None:
+        record[rc4_position_review.APPROVED] = decided
     return record
 
 

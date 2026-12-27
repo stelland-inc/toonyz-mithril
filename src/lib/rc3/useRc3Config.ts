@@ -112,6 +112,14 @@ export interface Rc3ServerConfig {
   voiceStages?: boolean;
   /** RC4 E4a: the owner's review answers (the v4 path), whether accepting is available, and the rules never accepted. */
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
+  /** Stage 4A: Step 4 asks about the positions the direction and the scene blocking tell differently. Sent only while on. */
+  positionReview?: boolean;
+  /** Stage 4B: one scene can be staged again with what was decided there. Sent only while on. */
+  sceneRestage?: boolean;
+  /** Stage 4C: the words of a shot can be written again as was decided. Sent only while on. */
+  directionRewrite?: boolean;
+  /** Stage 4D: a scene can be divided into shots again as was decided. Sent only while on. */
+  sceneSplit?: boolean;
   /** #1059: the advisory meaning review beside the script approval. */
   semanticReview?: boolean;
   /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */

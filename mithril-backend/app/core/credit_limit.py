@@ -133,8 +133,9 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     if job_type == "rc3_image_draw":
         each = picture_usd(bool(ctx.get("openai"))) + (ROOM_CHECK_USD if ctx.get("room_check") else 0.0)
         return each * max(int(ctx.get("count", 1)), 1)
-    # Voice Design is booked at a flat per-call setting; the route passes it in.
-    if job_type == "rc3_voice_design":
+    # Voice Design is booked at a flat per-call setting; the route passes it in. So is a scene staged again (stage 4B): the
+    # maximum the person was shown.
+    if job_type in ("rc3_voice_design", "rc4_scene_restage"):
         return max(float(ctx.get("usd", 0.0)), 0.0)
     # A reference sample is one short TTS line; a TTS preview (A4) is one clip's line, booked by the same price.
     if job_type in ("rc3_voice_reference", TTS_PREVIEW_JOB_TYPE):

@@ -2725,7 +2725,7 @@ stands in a doorway (`doorway`, their zone unchanged). A thing put down with no 
 (the four findings of held-out test 2, 2026-12-23): each thing and each part of the place burns and goes out by itself
 (`burning`; the condition words of a fire are written from it only); `kneel` is a verb; somebody may open from outside the
 door they come in by; a note says which recorded fact it makes untrue (`replaces`), changes nothing, and is held for review
-until an event changes the state (`NOTE_AGAINST_STATE`; `NOT_BURNING` for a fire nobody told of: `rc3_first_picture.GATES`,
+until an event changes the state (`NOTE_AGAINST_STATE`; `NOTE_WITHOUT_FIELD`, never sent to a repair, where no event or field could say it; `NOT_BURNING` for a fire nobody told of: `rc3_first_picture.GATES`,
 beside the engine's own lists, which the app serves); the presence check takes a shot's own end, never the next one's start.
 Since `first-v5` (found while the third held-out test was prepared, 2026-12-23): an injury somebody has as the scene starts names the
 paragraphs that tell of it (`told_in`), the evidence S5 C4 asks of an `injure` event, judged the same way; before, the prompt asked for it
@@ -2832,3 +2832,191 @@ Before it is turned on: (1) a reader of the data (stage 4): until then it costs 
 and nobody uses it. (2) Without a place plan only in and out of a door
 are told apart as places. (3) Not covered: what people hold, which way they face, how two of them stand to each other, and where in the picture
 they are at the end.
+
+## Spatial ownership, stage 4A: position differences as questions (`rc4_position_review_enabled`)
+
+Built 2026-12-24 behind `rc4_position_review_enabled`, **off in every environment and in no quality profile**. With it on, Step 4 gets a tab with
+each place where Direction (its data of stage 3) and the staging put a person or a door differently: what each side says, how the scene is just
+before and after, the script's lines, the options with where each comes from, anything else the staging can record, and own words. A person
+chooses what is right and which part is to be corrected, says that both mean the same, or puts it off. No model call and no price.
+
+Owner decisions, 2026-12-24: (1) the smallest unit to redo is one scene with its other shots locked (stage 4B); (2) open questions hold the
+approval of the Direction, and no written reason lifts it; what the staging cannot record only warns; (3) "something else" calls no model.
+
+Every decision is kept (`directions/{d}/positionDecisions`); the latest of each question stands on the Direction (`positionReview`) and counts
+only while both sides say what they said. The approval names the decisions it is of (`positionsDigest`) and lapses when one is made after it,
+whatever the switch says. Shots whose positions can no longer be compared (edited words, a staging of other words, a scene nobody can read) hold
+the approval too: undo the edit or make the Direction again.
+
+| Status | Stage 4A |
+|---|---|
+| Free validation | 54 stored shots of four stories: 10 questions, each one of the 11 differences known from stage 3 (two are one question), no note, nothing left uncompared. 3,000 invented Directions: no question asked twice, none where both sides agree, and every hold could be cleared. The switch changes no model request |
+| Independently reviewed | 2026-12-24, by one reviewer who did not write it: first NOT READY (two High: two names of one door asked a question no answer could settle; an edit of one character lifted the hold), then, both fixed, READY WITH CONDITIONS. The conditions (a window of the place plan asked about as a door; a late reply that emptied the page) and the Lows of the second round are fixed and tested, and were not reviewed again. Deferred: Low, number 4 below |
+| Regression | Step end, 2026-12-24, uncommitted on `b4575d725`: the full backend suite at seed 0, 40,217 passed, 31 failed: 30 known from stage 3 and one new, the switch missing from `registry.NOT_REACHED`. Declared since; that file alone then passed, 193 of 193, and the full suite was not run again. Emulator: 4 of 4 for the store of the answers. Page: 11,037 passed before the review's fixes, 8,018 of the parts concerned after them. Not run: three seeds and Python 3.11 (phase end) |
+| Paid validation | None: there is nothing to pay for |
+
+Before it is turned on: (1) `rc4_direction_positions_enabled` has to be on, or there are no questions. (2) **Stage 4B**: until then an answer
+that asks for a correction cannot be carried out, and the approval stays held. (3) Places and doors have the names the staging or the place plan
+gave them, often English in a Korean page. (4) An approval does not say which decisions its approver had seen: somebody else's answer
+between opening the page and approving counts (Low, deferred: it is recorded who decided what).
+
+## Spatial ownership, stage 4A: fixes of the consistency audit (`rc4_position_names_enabled`)
+
+Built 2026-12-24, after an audit found that about half of the position questions were false and that whole kinds of contradiction were never
+found. Part of it changes the comparison behind `rc4_position_review_enabled` and needs no switch of its own: nothing else reads it. The rest
+changes a request and is behind the new `rc4_position_names_enabled`, **off in every environment and in no quality profile**.
+
+What the comparison does now: an action staging has under way in the first picture makes the state before and after it both true, of that
+person or door only; "fallen" agrees with sitting, kneeling and lying, never with standing; somebody "passing" is only who goes through a door
+or is outside where the scene is played; what cannot be decided is listed on the page and holds nothing; differences of one cause are asked
+together, and each keeps its own answer.
+
+What the switch adds, for scenes without a place plan: staging is sent the short names Direction's positions use for rooms and doors, never who
+is where, and says in the same reply which of its zones and openings each is. No extra call. A link is dropped where both names say otherwise, and
+a fault in it never costs the staging. The staging repair then also asks for nobody in a shot whom Direction's positions say it does not show, and (2026-12-25) for nobody as a witness
+whom Direction does not have in the shot at all (its positions, acting and character assets; as before for a shot whose positions list nobody or
+name somebody who is not in the story). Whom it leaves out for that reason is stored (`repairs.presence.unlisted`), should Direction have
+forgotten them.
+
+Also 2026-12-25, behind `rc3_staging_first_picture_enabled` (off): a note that the text leaves open where a **person** is (`why`: "unclear",
+`replaces`: "place") stays held for a person (`NOTE_WITHOUT_FIELD`), but is no longer sent to a paid repair: somebody who is there always has one zone, so asked
+again the model could only choose again. The same note of a thing is still sent ("taken by unknown" can be written), and so is one about
+posture or presence. A scene staged before this with such a note does not replay to the same record: with that switch on it has to be staged
+again. None is stored but in test folders.
+
+| Status | Consistency fixes |
+|---|---|
+| Free validation | 146 stored shots: 31 questions became 22; all 14 real ones stayed, 9 of 15 false ones went; of 2,388 planted errors none that was caught before is missed. Ten new scenes (5 Korean, 5 English, 50 shots): see the report. **Staging was played by Claude there, not by Gemini** |
+| Independently reviewed | 2026-12-24: first NOT READY (two High: one answer for a group could approve content that was not on the screen; a wrong room link hid a real contradiction). Both fixed; second round READY WITH CONDITIONS, no High. Its condition (a second group arrived already answered) and its two Mediums (somebody told in the room staging has them leave; data set aside without a word) are fixed and tested, and were not reviewed again. Deferred, Low: a room name linked to every zone of a scene is taken when it is the only such name (it is right for a scene in one room); `open` that arrives, with `enter` only in the next shot, is asked rather than listed |
+| Regression | Targeted only, 2026-12-24, uncommitted on `48202cf4f`: the position, presence, first-picture and closure files, the switch matrix 194 of 194, the page parts concerned 7,213. Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
+| Repair triggers, 2026-12-25 | Found on the paid run below. Six stored Gemini replies played again as the real job: the findings sent to a repair went from 7 to 1, and the 1 is right. 26 stored first replies of 16 scenes: 13 different witnesses are no longer asked for, none of them named in the words of their shot; people who only watch a shot and whom Direction lists, taken out of its picture one at a time: 160 found before, 160 now (263 of 263 for people who act, whom the rule never touches). (Those test scenes give every shot every character asset, so assets were left out of `told_of` for the measuring; in the 20 real Direction shots of 2026-12-24 none of the 18 unlisted people was among the shot's assets, and one was named, in its sound) |
+| Repair triggers reviewed | 2026-12-25, independent: first NOT READY (High: a note calling a place unclear was only recorded, so a real contradiction could pass in silence; it is held now). Second round READY WITH CONDITIONS, no High; its conditions are met by the figures above and this list. Accepted, Low: a repair sent for something else that also settles a held place note and drops it is refused as a whole (it could as well be another guess; the scene stays held); a list with an empty or over-long name, or past the 200th dropped entry of an episode, counts as whole; somebody unlisted who is framed without a performance is not stored in `unlisted` |
+| Paid validation | 2026-12-25, $1.86, six new scenes, one request each, no repair sent: Gemini takes the schema; 18 of 18 room names and 8 of 8 door names linked rightly, no wrong link, 4 of 4 names the scene does not settle left open. Small: it does not show that 9 of 10 questions are real |
+
+Before it is turned on: (1) `rc4_direction_positions_enabled` and `rc4_position_review_enabled`. (2) Done 2026-12-25: the small
+paid check of the links. (3) Stage 4B, as above.
+
+## Spatial ownership, stage 4B: one scene staged again with what was decided (`rc4_scene_restage_enabled`)
+
+Built 2026-12-25 behind `rc4_scene_restage_enabled`, **off in every environment and in no quality profile**. It does nothing unless
+`rc4_staging_versions_enabled`, `rc4_position_review_enabled`, `rc3_constrained_staging_v4_enabled` and `rc3_state_v2_readers_enabled` are on too.
+With it on, the tab of stage 4A offers each scene whose decisions wait for the staging: the price is shown, a person agrees, the scene is asked
+for again **once**, and what comes back is shown beside what was there. Nothing changes before the person approves it, and an approved one can be
+put back exactly while nothing else has changed.
+
+How it is held:
+
+- **One paid call at most for each press.** No retry of any kind, no repair, no second provider call for a reply that is not JSON. The server
+  compares the most it can cost with the maximum the person was shown, and limits the length of the reply to match. A task delivered twice is taken once. Google's library is told not to resend by itself.
+- **Other shots cannot change.** The reply is not trusted about it: only the rows of the people and doors that were decided about, in the shots that
+  were, are taken from it; the rest is what was stored. A result in which anybody else would still be otherwise in another shot, of this scene or
+  a later one, is refused. **Not so with own words among the decisions**: code cannot know whom they mean, so that whole shot is taken, and the
+  other shots where somebody else changes are named for the person to look at. What follows for the corrected person is shown, never refused.
+- **The engine decides, not the reply.** The whole chain is evaluated again with the scene in place, and each decision is read from the states it
+  gives. A decision that is not so in the result is never offered for approval.
+- **Never late.** The basis (staging, words, decisions) is named at the preview and compared at the start, when the reply is judged and at the
+  approval, which is one transaction. Changed meanwhile: not used, and said so.
+
+| Status | Stage 4B |
+|---|---|
+| Free validation | Six stagings Gemini made earlier, played again with invented replies: 350 right corrections: 310 read as done, 40 refused, see (2) below; 350 replies that corrected nothing, none read as done; the same corrections among changes nobody asked for gave the same result, and none of those reached a locked shot |
+| Tests | Unit, page, switch matrix (195 of 195, no driven request changes) and closure files, on the final code; the backend parts concerned have one failure, which the base has too; emulator 7 of 7 (two starts at once, one task delivered twice, an approval and another change at once). Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
+| Independently reviewed | 2026-12-25, by one reviewer who did not write it. First NOT READY (three High: a result that had lost the chosen person was offered as "cannot be told"; somebody to be seen from the start could never be put there, and was charged each time; somebody else could change the whole next scene). Second round NOT READY (High: a right correction was refused when the person wore a bag with something in it). Third, narrow: READY WITH CONDITIONS, no High. Its condition (a change to what the corrected person carries was not said) is fixed and tested, and was not reviewed again. Accepted, Low: number (3) below |
+| Paid validation | One small trial, 2026-12-25, on the owner's yes, $1.04: six stored stagings with 13 planted mistakes, one request each. 13 of 13 decisions done as chosen, nothing else changed, six of six could be approved and undone exactly. It is no rate: short scenes, planted mistakes, no page, queue or store. An answer in own words that differs from the Direction makes the app ask once more |
+
+Before it is turned on: (1) a small paid check on real scenes, with its own permission. (2) A correction that makes a later, locked shot impossible
+(somebody moved out of the room whose door they open next) is refused **after** the call was paid for: the page says so, and another answer or an
+edit of the Direction is needed. (3) What the comparison of stage 4A leaves undecided (a room by a word its description does not
+settle, ajar for open, the center of the picture for a side) is offered with "please check yourself" and both values, not refused; whether it
+should be refused is the owner's to say. A storyboard made before the change still counts as current, as it does after an answer of the state review;
+drawings and clips go stale (`rc4_staging_versions_enabled`), the approval of the Direction lapses. (4) A scene that was sent the injuries of an
+earlier one cannot be made again alone once those have changed. (5) That the reply's length limit counts the model's thinking, on which the
+maximum price rests, is to be confirmed in the paid check. (6) A Direction staged before the switches it
+needs, or whose stored scenes today's engine no longer reproduces, cannot have one scene made again: the page says the whole Direction has to be.
+
+## Spatial ownership, stage 4C: the words of one shot written again as was decided (`rc4_direction_rewrite_enabled`)
+
+Built 2026-12-28 behind `rc4_direction_rewrite_enabled`, **off in every environment and in no quality profile**. It does nothing unless all
+of stage 4B is on, `rc4_scene_restage_enabled` included. With it on, a decision that Direction's own words are wrong can be carried out: the
+shots it is about are written again **once** for a price shown before, the page has every changed text beside the one before, and nothing
+changes before the person approves. An approved one can be put back exactly while nothing else has changed. The price, the one call, the
+approval and the undo are stage 4B's.
+
+How it is held:
+
+- **Only words and positions of the shots a decision is about.** Shot number, script lines, purpose, length, who acts and every other shot are
+  never taken from the reply. What is said aloud stays word for word. A shot that cannot tell it without a cut says so and is refused
+  (`needs_split`, stage 4D).
+- **Code never says that a sentence tells the choice.** It checks that the positions beside the words have it and that a sentence of that moment
+  was changed, and refuses a sentence that plainly tells another thing. The page then says "recorded as you chose, please read the sentence" and
+  shows the sentence of each moment. A reader that did say "done" was tried and removed: in three rounds of review ordinary sentences
+  passed it ("In the photograph, the host is standing").
+- **Nobody else.** Data about anybody no decision is about is put back where no new sentence names them. What contradicts it is refused, and
+  every sentence that came or went and is not surely about the decided alone is listed to be read.
+- **The staging is kept**, and a decision that neither side had goes on to stage 4B without being asked again.
+
+| Status | Stage 4C |
+|---|---|
+| Free validation | Seven tries on six stored scenes with invented replies: right ones pass all marks; replies that change nothing, change more than was asked, or are broken are all caught |
+| Tests | 2026-12-28, on the final code: 87 of its own, 55 of the word reader, stage 4B 57, closure 548, switch matrix 196 of 196, emulator 5 of 5, page 110 of the parts concerned, types and lint clean. Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
+| Independently reviewed | 2026-12-28, by one reviewer who did not write it, four rounds. The first three NOT READY; the High of the last two was one and the same: code said "done" for sentences that did not say it. Closed by taking that answer away. Fourth: READY WITH CONDITIONS, no High. Its two Mediums (data that leaves the choice out or has another word was offered; unchanged texts that may contradict were not shown) are fixed and tested, and were not reviewed again, as the reviewer advised. Accepted, Low, beside the list below: an approval can count again when, after an undo, the very same words are approved a second time; a true sentence with two steps about somebody else ("sits, then gets up") is refused |
+| Paid validation | One small trial, 2026-12-28, within the owner's $10 for the rest of stage 4: $0.73, seven tries on six scenes with 15 planted mistakes, one request each, and one staging after it. 15 of 15 decisions are in the positions as chosen, six of six could be approved and undone exactly, nothing locked changed, the one that needs a cut was refused. A reader who did not know what was right found 15 of 17 decided things in the new words by the frozen marking, which asked for 16: **that mark failed**. Both misses are "bar" for "the bar"; by meaning it is 17 of 17. No corrected shot contradicts itself, three of the planted ones did. It is no rate: short scenes, planted mistakes, no page, queue or store |
+
+Before it is turned on: (1) stage 4B's list. (2) Accepted, Low: a reply that corrects only the positions, because the sentence was right all
+along, is refused after it was paid for (the prompt asks for the sentence to be written plainly in any case; accepting it would let an approval
+given before an undo stand after it); speech after a colon without quotation marks is not protected; a new sign or note in quotation marks is
+refused; a fuller sentence about somebody else with fuller data is refused; that the words come before the staging is kept by the page
+only, the server would take them the other way round.
+
+## Spatial ownership, stage 4D: one scene divided into shots again as was decided (`rc4_scene_split_enabled`)
+
+Built 2026-12-28 behind `rc4_scene_split_enabled`, **off in every environment and in no quality profile**. It does nothing unless all of
+stage 4C is on, `rc4_direction_rewrite_enabled` included. Where stage 4C says that one shot cannot tell a decision, the scene can be
+divided into shots again. That is **two steps with one paid call each, each at a price shown before it**: Direction divides the scene, the
+person looks at the new shots, then their staging is made. One approval at the end uses both; before it nothing changes, and after it everything
+can be put back exactly while nothing else has changed. The price, the one call, the approval and the undo are stage 4B's.
+
+How it is held:
+
+- **Only this scene.** Every other scene's shots, numbers, words and staging are the stored ones. A shot that comes back word for word is the
+  earlier shot whole: its data, purpose and camera are not taken from the reply.
+- **New numbers.** Code names the new shots with numbers the scene never had, also not in a division that was undone, so a picture or clip of an
+  earlier shot is never taken for one of a new shot.
+- **Every script line once and in order**, and everything in quotation marks is said as before, by the same person: nothing new, lost or doubled.
+- **Where a decision was made is found by code**, not by the model: at the first or last script line of its shot, with a new shot without a line
+  right beside it where the earlier neighbour stayed as it was. What was chosen has to be so at that very point. As soon as the place can be read
+  in two ways (a shot moved, joined over the point, or a shot without a line whose it is nobody can tell), the app says "please check yourself"
+  and lists the sentences of every place it may be. As in stage 4C it never says that a sentence tells it.
+- **What cannot come along is said first.** Other answers about the scene's earlier shots end with those shots. They are listed, with what the
+  person wrote, before anything is paid and before the approval. Where the new staging differs from the new words, it is asked again.
+- **What the script does not have** is refused (`needs_script`), and nothing is offered to pay for while that is so.
+
+| Status | Stage 4D |
+|---|---|
+| Free validation | Rehearsals of the prepared paid test with made-up replies: right 10 of 10 criteria; nothing done 3, careless 5, broken 2, as they should. 62 offline checks of the marking. 27,762 groups of random divisions: no certain place that is another shot's; 60,000 ordinary divisions per kind: where only the decided shot changes the place is always certain and right |
+| Tests | `tests/test_rc4_scene_split.py` 122, on the emulator with 4A to 4C 8, function classification 548, 4A and 4B 108, 4C 87, the page's parts 115. The full suite, three seeds and Python 3.11 are run once at the end of stage 4 |
+| Independently reviewed | 2026-12-28, five rounds by one reviewer: NOT READY four times (High: a wrong division could pass, or a right one be refused after payment, around shots without a script line and shots that were moved), each fixed with tests; fifth: **READY WITH CONDITIONS**. Its two Medium (a right division refused) and one Low were fixed after it, with tests; those last changes were not reviewed again, and they can only turn a refusal into "please check yourself" |
+| Paid validation | 2026-12-28, one run, $2.14 (the owner's budget of that day), four invented scenes and one that had to be refused: **11 of 12 criteria**. 11 of 11 decisions as chosen, four of four scenes approved whole and put back exactly, one request a step, the scene that needs another script refused. Missed: a reader noted a jump between two shots in three scenes (one allowed); all three were in the earlier Direction already, at cuts nobody decided about. It is no rate |
+
+Before it is turned on: (1) the lists of stages 4B and 4C. (2) The storyboard of the whole episode has to be made again after an approval, because
+it is current only while it has exactly the Direction's shots; the page says so. (3) Pictures of shots in later scenes that are planned from this
+scene's earlier shots count as out of date (stage 2F's rule); the page lists those shots. (4) Accepted, Low: a rule nobody may accept that was there
+before for the same person is not counted again when it appears in more of the new shots; the price of the second step is not shown before the
+first; the server does not ask for a `needs_split` before a scene is divided, only the page does; stage 4C is offered again when an attempt on
+another scene became the latest one; the comparison with the first version shows a person's division as a change. A line that an
+unseen voice says is not noticed when it is given to another unseen voice, or when it repeats an acted line. An audio text that quoted only the
+beginning of an acted line and drops it is refused. A door with another name counts as the scene's only door where no name links exist (stage 4A's
+rule).
+
+### Phase end of stage 4 (4A to 4D), 2026-12-28, on `c9555e999`
+
+| Check | Result |
+|---|---|
+| Full backend suite, seeds 0, 1, 12345 | 40,969 tests each; 0 new failures against the base `887761f9a` and against stage 3 |
+| Python 3.11 | 40,772 tests, the 29 failures of stage 3 and no other; the gate's own verdict is FAIL, because this step has no run of the base beside it. The switch matrix alone with 4 GB: 197 of 197 |
+| Emulator, every suite | 141 of 141 |
+| Front end (on `2b1acd9d3`; nothing of it changed since) | 11,090 tests, type check clean, lint without errors on the changed folders |
+
+A first run on `2b1acd9d3` had one new failure (stage 4D read the staging prompt switch itself); fixed in `c9555e999`, then everything was run again.
+**Not shown by any of this:** that nine of ten questions the app asks are real ones on new scenes, and how all of it works through the real page
+and queue. Every switch of stages 2F to 4D stays off.

@@ -19,7 +19,7 @@ script may also say, whatever the action and the language, and code only checks 
 - an event's ``actor`` may be nobody in the cast (``DOERS``): ``unknown``, somebody the text does not name, or ``nobody``, no person's
   doing. Without it a change the text tells of could only be written by naming a person who, as far as the text goes, did not do it;
 - a note's ``replaces``: which recorded fact it makes untrue. A note never changes a state. One that speaks against it is held for
-  review (``against_state``), and one about a thing no event of its shot touches is recorded as not checked.
+  review (``against_state``; without asking the model again where no event or field could say it), and one about a thing no event of its shot touches is recorded as not checked.
 
 Somebody may open a door from outside the picture when the next thing they do is come in by it (``arrives``). A door whose opening
 or closing is under way is ajar in the first picture. Who leaves goes on their feet, so nobody comes back sitting as they sat.
@@ -678,9 +678,11 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
     """``{rule, who, attribute, message, evidence}`` for each note the recorded state does not hold. The state is as it was, whatever
     the note says. ``NOTE_AGAINST_STATE``, held for a person: the reply itself says that the note makes a recorded fact untrue, of
     whomever and whenever; or it surely tells another posture than the recorded one. ``NOTE_WITHOUT_FIELD``, held as well: it makes a
-    posture untrue and tells one no event brings about ("carried"). ``NOTE_UNVERIFIED``, recorded: it tells a posture
-    of somebody who is away, or perhaps another posture, or something of a thing that no event of its shot touches. A note is read
-    against the picture its ``timing`` is of."""
+    posture untrue and tells one no event brings about ("carried"); or it makes a person's place untrue and says the text leaves that
+    place open (``why``: "unclear"). Somebody who is there always has one zone, so asked again the model could only choose again; whether
+    the choice will do, or they are not there at all, a person sees. Of a thing the model is asked: "taken by nobody knows whom" can be
+    written. ``NOTE_UNVERIFIED``, recorded: it tells a posture of somebody who is away, or perhaps another posture, or something of a
+    thing that no event of its shot touches. A note is read against the picture its ``timing`` is of."""
     out: list[dict[str, Any]] = []
     touched = {e.get(k) for e in shot.get("events") or [] if isinstance(e, dict) for k in ("target", "to")}
     for n, note in enumerate(shot.get(NOT_STAGED) or []):
@@ -688,13 +690,15 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
         state = end if timing == DURING else start
         person = state["characters"].get(who)
         said, sure, rule, attribute = None, False, None, replaces or "state"
+        left_open = replaces == "place" and person is not None and note.get("why") == UNCLEAR
         if person is not None:
             said, sure = _posture(what, [c["name"] for k, c in state["characters"].items() if k != who and c.get("name")])
         if replaces:
             holds = replaces == "posture" and said and said == _posture_of(state, who)
             nowhere = replaces == "place" and who in state["props"] and not _recorded(state, who, "place")  # its place is recorded as not known
             nowhere = nowhere or replaces == "holder" and _taken(state, who, what)
-            rule = None if holds or nowhere else NO_FIELD if replaces == "posture" and person is not None and _beyond_events(what) else AGAINST_STATE
+            beyond = left_open or replaces == "posture" and person is not None and _beyond_events(what)
+            rule = None if holds or nowhere else NO_FIELD if beyond else AGAINST_STATE
         elif timing not in (BEFORE, UNDER_WAY, DURING):
             continue
         elif person is not None:
@@ -707,7 +711,8 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
             rule = "NOTE_UNVERIFIED"
         if rule:
             recorded = _recorded(state, who, attribute)
-            answer = "No posture here says it, so a person decides" if rule == NO_FIELD else \
+            answer = "The text leaves the place open and no field here says so, so a person decides" if left_open else \
+                "No posture here says it, so a person decides" if rule == NO_FIELD else \
                 "A note changes nothing: write the change as an event or a field, with its source"
             if rule == AGAINST_STATE and attribute in ("place", "holder", "condition"):
                 answer += (f'. When the text does not tell who did it, that event\'s actor is "{UNKNOWN}"; when no person did, "{NOBODY}"; '
@@ -774,3 +779,9 @@ def unanswered(first: dict[str, Any], result: dict[str, Any], shot_ids: list[Any
         else:
             why.append(f"{f.get('shot')}: the note {had.get('staged')!r} speaks against {who or 'the place'} {attribute}, and the repair does not change it")
     return why, told_
+
+
+def was_asked(scene: dict[str, Any]) -> bool:
+    """Whether this staging was asked when each action happens and who is in a doorway: it then always has ``burning``. Without it
+    an action has no time of its own, and that nobody is in a doorway says nothing."""
+    return isinstance((scene.get("entry") or {}).get(BURNING), list)

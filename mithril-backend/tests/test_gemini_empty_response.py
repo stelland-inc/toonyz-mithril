@@ -122,3 +122,48 @@ def test_importing_app_pins_the_genai_api_version():
 def test_an_explicit_api_version_wins():
     env = {**os.environ, "GOOGLE_GENAI_API_VERSION": "v1alpha"}
     assert _api_version_after_import(env) == "v1alpha"
+
+
+@pytest.mark.parametrize("reply", [_reply("", finish="OTHER"), _reply("not json {"), _reply('{"a": "x"}')])
+def test_once_sends_one_request_whatever_comes_back(reply):
+    client = _ScriptedClient([reply, _reply('{"a": "second"}')])
+    try:
+        result, _ = asyncio.run(generate_structured_with_client(
+            client, "gemini-2.5-pro", "p", SCHEMA, max_retries=1, initial_delay_ms=0, once=True, meta={"stage": "t"}))
+        assert result == {"a": "x"}
+    except ValueError:
+        assert reply.text != '{"a": "x"}'
+    assert client.calls == 1
+
+
+def test_a_reply_that_is_not_json_keeps_what_it_cost():
+    client = _ScriptedClient([_reply("not json {")])
+    with pytest.raises(ValueError, match="not JSON") as raised:
+        asyncio.run(generate_structured_with_client(client, "gemini-2.5-pro", "p", SCHEMA, max_retries=1, once=True, meta={"stage": "t"}))
+    assert raised.value.usage.input_tokens == 1
+
+
+def test_a_dropped_connection_is_not_sent_again_by_googles_library():
+    """Its library sends a request again by itself when the connection drops: the first one may have been at work already, and is billed.
+    A real connection to this machine, in a process of its own."""
+    code = """
+import asyncio, os
+hits = 0
+async def drop(reader, writer):
+    global hits
+    await reader.readuntil(b"\\r\\n\\r\\n")
+    hits += 1
+    writer.close()
+async def main():
+    server = await asyncio.start_server(drop, "127.0.0.1", 0)
+    os.environ["GOOGLE_GEMINI_BASE_URL"] = "http://127.0.0.1:%d" % server.sockets[0].getsockname()[1]
+    from app.providers.llm.gemini import GeminiLLMProvider
+    try:
+        await GeminiLLMProvider().generate_structured("gemini-2.5-pro", "p", {"type": "object"}, api_key="none", max_retries=1, once=True)
+    except Exception as error:
+        print("ended with", type(error).__name__)
+    print("requests", hits)
+asyncio.run(main())
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={**os.environ, "GEMINI_API_KEY": ""})
+    assert "requests 1" in done.stdout and "ended with" in done.stdout, done.stdout + done.stderr

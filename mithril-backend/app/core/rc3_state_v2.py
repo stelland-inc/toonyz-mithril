@@ -282,7 +282,8 @@ def _description(prop: dict[str, Any]) -> dict[str, Any]:
     return {"description": text} if isinstance(text, str) and text.strip() else {}
 
 
-def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: dict[str, Any] | None) -> dict[str, Any]:
+def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: dict[str, Any] | None,
+                     geo: dict[str, Any] | None = None) -> dict[str, Any]:
     """SA-P4 (spec §6 P4-A): the ``initial_state`` of the next v4 staging call, from the previous scene's **verified**
     effective exit (``evaluate_scene(...)["effectiveExit"]``), never from staging's own end state. ``room`` is the next
     scene's Bible room (``rooms_by_place`` entry), or None.
@@ -296,7 +297,9 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
     has the prop's non-empty ``description`` (U2-O1 option C, v4.2), from the same verified state; openings never do.
     A temporary part ``until: time_skip`` ends at a released start, as the engine's entry composition ends it. With a
     room, an ID the room does not have (a zone, a space or an opening) is never passed on: nothing unmapped or
-    unverified reaches the payload."""
+    unverified reaches the payload.
+
+    ``geo``: the room as ``derive_room`` gave it, in place of ``room``: a stored scene keeps only that (stage 4B)."""
     if release == "all" or not effective_exit:
         return {"release": "all", "characters": [], "objects": []}
     if release in EPISODE_MODES:
@@ -306,7 +309,7 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
     if not _is_v2_state(effective_exit):
         raise TypeError("initial_state_v2 takes a v2 state (the verified effective exit), not a v1 state")
     state = effective_exit
-    geo = derive_room(room)
+    geo = derive_room(room) if geo is None else geo
     roomed = not geo["roomless"]
 
     def placed(zone: Any) -> Any:

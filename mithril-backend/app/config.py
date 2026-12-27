@@ -629,6 +629,39 @@ class Settings(BaseSettings):
     # everywhere and in no quality profile. Off, every request and every stored field is byte-identical
     # (tests/test_rc4_direction_positions.py).
     rc4_direction_positions_enabled: bool = False
+    # Spatial ownership, stage 4A (2026-12-24, ``app/core/rc4_position_review.py``): where Direction's positions (stage 3) and the
+    # staging differ, the page asks a person what is right, with what each side says. The answers are kept and correct nothing yet
+    # (stage 4B, 4C): a question holds the approval of the Direction until nothing differs or a person says both mean the same,
+    # and no written reason lifts it. No call, no price. OFF everywhere and in no quality profile. Off, nothing is read, asked or
+    # held (tests/test_rc4_position_review.py). Of no use without ``rc4_direction_positions_enabled``.
+    rc4_position_review_enabled: bool = False
+    # Spatial ownership, stage 4A fixes (2026-12-24, ``app/core/rc4_position_names.py``): where a place has no plan, staging is also sent
+    # the short names Direction's positions use for its rooms and doors, never who is where, and says in the same reply which of its
+    # own zones and openings each one is, so that the comparison need not guess by words. No extra call, a slightly longer request and
+    # reply, and a schema the provider has never been sent: turning it on anywhere needs the owner's paid check first. OFF everywhere and
+    # in no quality profile. Off, every request and every stored field is byte-identical (tests/test_rc4_position_names.py).
+    # Of no use without ``rc4_direction_positions_enabled``. On, the repair of a staging also asks for nobody in a shot whom those
+    # positions say it does not show, and for nobody as a witness whom Direction does not have in the shot (``rc3_presence.check``).
+    rc4_position_names_enabled: bool = False
+    # Spatial ownership, stage 4B (2026-12-25, ``app/core/rc4_scene_restage.py``): a person has one scene staged again with what they
+    # decided (stage 4A). They see the price first; one call at most is made for it, and never again by itself. Of the reply only what
+    # a decision is about is taken, the whole chain of scenes is worked out again, and nothing is used before they approve it; it can be
+    # undone. A PAID call of a form the provider has never been sent: turning it on anywhere needs the owner's paid check first. Works
+    # only with ``rc4_position_review_enabled``, ``rc4_staging_versions_enabled`` and the v4 staging with its readers. OFF everywhere and
+    # in no quality profile. Off, its addresses answer 404 and nothing else changes (tests/test_rc4_scene_restage.py).
+    rc4_scene_restage_enabled: bool = False
+    # Spatial ownership, stage 4C (2026-12-28, ``app/core/rc4_direction_rewrite.py``): a person has the words of the shots they decided
+    # about written again in Direction, the same way stage 4B stages a scene again: the price first, one call at most, nothing used before
+    # they approve it, and it can be undone. Shot numbers, script lines, shot boundaries and every other shot are kept by code. A PAID call:
+    # turning it on anywhere needs the owner's paid check first. Works only with ``rc4_scene_restage_enabled`` and all that needs. OFF
+    # everywhere and in no quality profile. Off, nothing changes (tests/test_rc4_direction_rewrite.py).
+    rc4_direction_rewrite_enabled: bool = False
+    # Spatial ownership, stage 4D (2026-12-28, ``app/core/rc4_scene_split.py``): where a decision cannot be told inside a shot, a person has
+    # that one scene divided into shots again, sees the new shots, has them staged, and approves both together; it can be undone. Every other
+    # scene keeps its shots, and the new ones get numbers no shot of the scene ever had. Two PAID calls, one for each step: turning it on
+    # anywhere needs the owner's paid check first. Works only with ``rc4_direction_rewrite_enabled`` and all that needs. OFF everywhere and in no
+    # quality profile. Off, nothing changes (tests/test_rc4_scene_split.py).
+    rc4_scene_split_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

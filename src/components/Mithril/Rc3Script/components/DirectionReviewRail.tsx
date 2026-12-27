@@ -273,6 +273,11 @@ export interface ReviewContext {
   nameOf: (id: string) => string;
   onOpenShot: (shotId: string) => void;
   onOpenStaging: () => void;
+  /** Stage 4A: how many position questions hold the approval, and where they are answered. */
+  holding?: number;
+  /** Shots whose positions can no longer be compared: they hold it too. */
+  unsure?: number;
+  onOpenPositions?: () => void;
   onGoToSheets?: () => void;
 }
 
@@ -300,6 +305,19 @@ export function reviewFindings(t: (key: TranslationKey) => string, ctx: Omit<Rev
       title: interpolate(t(budget.over ? "rc3_direction_shot_budget_over" : "rc3_direction_shot_budget_under"), { shots: budget.shots, target: budget.targetSec, low: budget.low, high: budget.high }),
       testId: "direction-shot-budget",
       action: t("rc3_review_budget_action"),
+    });
+  }
+  if (direction.direction && (ctx.holding || ctx.unsure) && ctx.onOpenPositions) {
+    items.push({
+      key: "positions",
+      severity: "blocker",
+      group: "blockers",
+      title: ctx.holding
+        ? interpolate(t("rc4_positions_review_title"), { count: String(ctx.holding) })
+        : interpolate(t("rc4_positions_review_unsure"), { count: String(ctx.unsure) }),
+      testId: "direction-positions-count",
+      why: t(ctx.holding ? "rc4_positions_review_why" : "rc4_positions_review_unsure_why"),
+      open: { label: t("rc4_positions_open"), onClick: ctx.onOpenPositions },
     });
   }
   const waiting = direction.stateValidationSummary?.reviewScenes?.length ?? 0;
@@ -639,7 +657,7 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
           testId="direction-review"
         />
 
-        {direction.direction && checks.length === 0 && (
+        {direction.direction && checks.length === 0 && !findings.some((item) => item.severity === "blocker") && (
           <p className="flex items-center gap-2 text-sm font-medium text-status-completed">
             <CheckCircle className="size-4 shrink-0" aria-hidden />
             {t("rc3_direction_check_clean")}

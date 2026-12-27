@@ -220,7 +220,7 @@ def test_the_same_positions_agree_and_what_is_left_empty_is_unknown():
     ({"side": "right"}, im.SIDE), ({"place": "hall"}, im.PLACE), ({"doorway": "front_door"}, im.PLACE), ({"posture": "sitting"}, im.POSTURE),
     ({"seen": "no"}, im.IN_PICTURE), ({"here": False, "seen": "no"}, im.PRESENT)])
 def test_each_other_position_is_a_difference(told, what):
-    got = compared(said([person(MINA, **told)]), PLAN)
+    got = compared(said([person(MINA, **told)]), PLAN, timed=True)
     assert got[(what, im.START, MINA)] == im.DIFFER
 
 
@@ -268,7 +268,7 @@ def test_a_doorway_is_of_both_its_rooms_and_a_moving_door_may_still_be_shut():
     doc = scene()
     s = sg._scene(sg._current_graph_with(doc, "SH1"))
     plan = {"rooms": {ENTRY: "flat", HALL: "hall"}, "doors": {"front_door": "Front door"}}
-    fact = im._where(person(MINA, doorway="front_door", place="hall"), c, sg._zones(s), sg._openings(s), plan, im.START, set())
+    fact = im._where(person(MINA, doorway="front_door", place="hall"), c, sg._zones(s), sg._openings(s), plan, im.START, set(), {}, None, True)
     assert fact["status"] == im.AGREE
 
 
