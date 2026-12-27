@@ -41,6 +41,7 @@ RC3_PREFIXES = (
     "/api/v1/rc3-semantic-review-jobs",
     "/api/v1/rc3-series-assets",
     "/api/v1/rc3-step3-records",
+    "/api/v1/rc3-finished-video-jobs",  # #1186
     "/api/v1/rc3-duration-advice",  # production overhaul 2026-12-18: the optional length suggestion
 )
 

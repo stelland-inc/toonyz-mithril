@@ -6,7 +6,10 @@ the approved facts of the episodes before it. Nothing here writes or approves a 
 
 v2 adds to an entry: ``key`` (which facet: ``injury``, ``hair``, ``whole``), ``detail``,
 ``permanence`` (``permanent`` | ``lasting`` | ``temporary`` | ``scene``), ``validUntil``
-(``{projectId, sceneId}``, set by the PD), ``timeline`` and ``origin`` (``staging`` | ``pd``).
+(``{projectId, sceneId}``, set by the PD), ``revealAt`` (same shape, passed through as stored, never added: where the story shows the
+fact to the audience; absent means no reveal timing, so old entries read and write as before), ``knowsFrom``
+(``{entityKey: {projectId, sceneId}}``, when each character learns the fact; passed through like ``revealAt`` and read
+by ``knows``), ``timeline`` and ``origin`` (``staging`` | ``pd``).
 ``value`` stays text, so v1 readers keep working.
 """
 
@@ -71,6 +74,29 @@ def normalize(entry: dict[str, Any]) -> dict[str, Any]:
     out["timeline"] = entry.get("timeline") or "main"
     out["origin"] = entry.get("origin") or "staging"
     return out
+
+
+def revealed_by(entries: list[dict[str, Any]], visible: Any) -> list[dict[str, Any]]:
+    """P2-8: the entries a script for the current episode may see. ``visible`` is the project IDs up to and including
+    the current episode. An entry with no ``revealAt`` always passes; one revealed in a project outside ``visible`` (a
+    later episode, or one the order cannot place) is withheld. A malformed ``revealAt`` is withheld too, never guessed."""
+    visible = set(visible)
+    out = []
+    for e in entries:
+        at = e.get("revealAt")
+        if at is None or (isinstance(at, dict) and (at.get("projectId") or e.get("projectId")) in visible):
+            out.append(e)
+    return out
+
+
+def knows(entry: dict[str, Any], character: str, visible: Any) -> bool:
+    """P2-7: does ``character`` (its ``entityKey``, the same in every episode) know this entry's fact at the current
+    episode? ``visible`` is as for ``revealed_by``: what was learned in an earlier episode stays known, and learning it
+    anywhere in the current one counts (scenes are ignored). False also when nothing records it or the record is
+    malformed: knowledge is never guessed."""
+    known = entry.get("knowsFrom")
+    at = known.get(character) if isinstance(known, dict) else None
+    return isinstance(at, dict) and (at.get("projectId") or entry.get("projectId")) in set(visible)
 
 
 def ranks_from_nearest(project_ids: list[str]) -> dict[str, int]:

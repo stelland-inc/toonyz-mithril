@@ -2,13 +2,14 @@
  "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
-   "config": "4db299336849727a59c14108d775a06635c0a7300b45e970ee984b212a94c802",
+   "config": "a2798ff355ad2a887584b4c90ca6cb7b9677a2798d8adccf7b9a003ee0b5ceb1",
    "keys": [
     "backgroundSetText",
     "clipCost",
     "correctionSignals",
     "durationPlanner",
     "exportContract",
+    "exportFree",
     "fidelityContract",
     "frameUsd",
     "identityAssets",
@@ -39,13 +40,14 @@
    ]
   },
   "config:records": {
-   "config": "b15c9206d76410049a3d36cc904b50d4749af3ff85c4bc3fef4befa5d5c54eba",
+   "config": "38d627dfff0ee42194dfe9dcef5f5c560b9ed510c866a4c877e60c53ed66598b",
    "keys": [
     "backgroundSetText",
     "clipCost",
     "correctionSignals",
     "durationPlanner",
     "exportContract",
+    "exportFree",
     "fidelityContract",
     "frameUsd",
     "identityAssets",

@@ -1333,6 +1333,7 @@
     "rc3_step5_request_fixes_enabled": true,
     "rc3_story_reasoning_enabled": true,
     "rc3_story_repair_enabled": true,
+    "rc3_video_storyboard_enabled": true,
     "rc3_world_guide_enabled": true,
     "rc3_world_model_enabled": true,
     "rc4_action_time_enabled": true,
@@ -133797,6 +133798,14 @@
    "refused": null,
    "set": {
     "rc3_transitions_enabled": false
+   },
+   "with": {}
+  },
+  "rc3_video_storyboard_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_video_storyboard_enabled": true
    },
    "with": {}
   },

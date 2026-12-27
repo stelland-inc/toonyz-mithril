@@ -17,6 +17,16 @@ vi.mock('../services/firestore', () => ({
   getIdConverter: (...args: unknown[]) => getIdConverter(...args),
 }));
 
+const hasRc3Storyboard = vi.fn();
+vi.mock('../services/firestore/rc3Runs', () => ({
+  hasRc3Storyboard: (...args: unknown[]) => hasRc3Storyboard(...args),
+}));
+
+let serviceOn = false;
+vi.mock('@/lib/rc3/useRc3Config', () => ({
+  useRc3Config: () => (serviceOn ? { videoStoryboard: true } : null),
+}));
+
 vi.mock('../auth/MithrilAuthContext', () => ({
   useMithrilAuth: () => ({ user: { id: 'u1', role: 'user' } }),
 }));
@@ -194,5 +204,39 @@ describe('RenameProjectModal content language (#1122 R10)', () => {
   it('shows no field for a non-RC3 type', () => {
     renderModal(project());
     expect(screen.queryByRole('button', { name: 'English' })).toBeNull();
+  });
+});
+
+describe('RenameProjectModal video storyboard switch (#1186 R25)', () => {
+  const rc3 = () => project({ projectType: 'text-to-video-rc3' as ProjectMetadata['projectType'] });
+  const box = () => screen.queryByRole('checkbox');
+  afterEach(() => {
+    serviceOn = false;
+  });
+
+  it('is hidden while the service switch is off', () => {
+    renderModal(rc3());
+    expect(box()).toBeNull();
+  });
+
+  it('saves at once when there is no work to hide', async () => {
+    serviceOn = true;
+    hasRc3Storyboard.mockResolvedValue(false);
+    renderModal(rc3());
+    fireEvent.click(box()!);
+    save();
+    await waitFor(() => expect(updateProject).toHaveBeenCalledWith('p1', { videoStoryboard: true }, expect.anything()));
+  });
+
+  it('asks first when a storyboard would be hidden', async () => {
+    serviceOn = true;
+    hasRc3Storyboard.mockResolvedValue(true);
+    renderModal(rc3());
+    fireEvent.click(box()!);
+    save();
+    await screen.findByRole('alert');
+    expect(updateProject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: t('series_change_confirm_ok') }));
+    await waitFor(() => expect(updateProject).toHaveBeenCalled());
   });
 });

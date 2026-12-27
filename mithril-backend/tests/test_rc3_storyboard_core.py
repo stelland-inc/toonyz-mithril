@@ -156,6 +156,13 @@ def test_projects_drawing_style_wins_over_image_gen_and_brief():
     assert (settings["stylePrompt"], settings["stylePromptSource"]) == ("watercolor", "project")
 
 
+def test_sheets_style_wins_over_project_style():
+    settings = core.resolve_image_settings({}, None, {}, " ink wash ", art_style=" watercolor ")
+    assert (settings["stylePrompt"], settings["stylePromptSource"]) == ("watercolor", "project")
+    settings = core.resolve_image_settings({}, None, {}, " ink wash ", art_style=" ")
+    assert (settings["stylePrompt"], settings["stylePromptSource"]) == ("ink wash", "project")
+
+
 @pytest.mark.parametrize("art_style", [None, "", "   "])
 def test_unset_drawing_style_changes_nothing(art_style):
     for image_gen in ({"stylePrompt": "ink"}, {}):

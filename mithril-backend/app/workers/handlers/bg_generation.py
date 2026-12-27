@@ -29,6 +29,7 @@ from app.providers.image.base import ImageGenerateRequest
 from app.core.person_exclusion import find_person_assoc, person_assoc_message
 from app.services.firestore import get_job_queue_service, get_bg_angle_service
 from app.services.s3 import generate_bg_filename, upload_image, download_image
+from app.workers.handlers.place_text import place_text
 from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,20 @@ settings = get_settings()
 # the reroll cost. Add a rule's `item` name (e.g. "banned_words") here — and
 # supply the per-sheet reroll callbacks to run_targeted_reroll — to enable it.
 REROLL_RULES: frozenset[str] = frozenset()
+
+
+# RC3 place drawings (#1161): the picture stays on the job and the page applies it to the place.
+RC3_SOURCE = "rc3"
+RC3_PLACE_TASK = "location_image"
+
+
+def _is_rc3(job: JobDocument) -> bool:
+    return job.source == RC3_SOURCE
+
+
+def _draw_task(job: JobDocument) -> str:
+    """The model-routing task that draws this job's picture."""
+    return RC3_PLACE_TASK if _is_rc3(job) and job.task == RC3_PLACE_TASK else "background_image"
 
 
 class CancellationRequested(Exception):
@@ -170,7 +185,7 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 
     from app.providers.image.openai import draw_provider_id
 
-    if not settings.gemini_api_key and draw_provider_id(task="background_image") != "openai":
+    if not settings.gemini_api_key and draw_provider_id(task=_draw_task(job)) != "openai":
         raise VideoJobError.invalid_request("No Gemini API key configured")
     return settings.gemini_api_key
 
@@ -198,7 +213,16 @@ async def _stage_prepare(
 
     # Fetch reference images if provided
     reference_images: list[bytes] = []
-    if job.reference_urls:
+    if _is_rc3(job):
+        # An RC3 place has one reference: the picture of the home it is part of, or the place it opens onto.
+        url = (job.home or {}).get("url")
+        if url:
+            try:
+                reference_images.append(await download_image(url))
+            except Exception as e:
+                # Drawn without it, as the page route did.
+                logger.warning(f"[BG-GEN] {job.id} - home picture not used ({url}): {e}")
+    elif job.reference_urls:
         logger.info(f"[BG-GEN] {job.id} - Fetching {len(job.reference_urls)} reference images from S3")
         for i, url in enumerate(job.reference_urls):
             logger.debug(f"[BG-GEN] {job.id} - Fetching reference {i+1}/{len(job.reference_urls)}: {url}")
@@ -242,10 +266,19 @@ async def _stage_generate(
         raise VideoJobError.invalid_request(person_assoc_message(person_hit))
 
     # Build request with reference images for style consistency
+    rc3 = _is_rc3(job)
+    task = _draw_task(job)
+    if rc3:
+        # The page route's text (place_text.py): connected places, "Do not include", then the home line.
+        # The home picture follows the text bare, as the route sent it: the home line already names it.
+        prompt = place_text(job.prompt, job.negatives, job.connected_places, job.home, home_used=bool(reference_images))
+    else:
+        prompt = job.prompt
     request = ImageGenerateRequest(
-        prompt=job.prompt,
+        prompt=prompt,
         style_prompt=None,  # No style prompt for backgrounds
         reference_images=reference_images,  # Master reference for style consistency
+        reference_bare=rc3,
         aspect_ratio=job.aspect_ratio,
         stage="bg_generation",
     )
@@ -257,8 +290,15 @@ async def _stage_generate(
 
     # A job that brought its own Gemini key pays Gemini with it: it stays on Gemini.
     own_key = bool(api_key) and api_key != (settings.gemini_api_key or "")
-    drawer = gemini_image_provider if own_key else draw_provider(gemini_image_provider, task="background_image")
-    drawn_by = "gemini" if own_key else draw_provider_id(task="background_image")
+    if own_key:
+        drawer = gemini_image_provider
+    elif rc3:
+        drawer = draw_provider(gemini_image_provider, task=RC3_PLACE_TASK)
+    else:
+        drawer = draw_provider(gemini_image_provider, task="background_image")
+    drawn_by = "gemini" if own_key else draw_provider_id(task=task)
+    if rc3:
+        job.provider_id = drawn_by  # written to the job on completion (D3): credits and provenance name who drew it
 
     # Validate
     validation_error = drawer.validate_request(request)
@@ -287,7 +327,7 @@ async def _stage_generate(
         _cost = get_credit_cost(job.type.value, drawn_by)
         # 12-17 (cost ledger): the draw's own usage when the provider reported it (its real cost, not the flat
         # per-image price); the flat price and a plain record otherwise, as before.
-        _ledger = image_ledger(job, drawn_by, task="background_image", call_key=uuid.uuid4().hex)
+        _ledger = image_ledger(job, drawn_by, task=task, call_key=uuid.uuid4().hex)
         if _ledger is not None and _ledger.actual_cost_usd is not None:
             _cost = _ledger.cost_usd
         else:
@@ -399,7 +439,8 @@ async def _stage_complete(
     # The angle as on success, and its failed form carrying the saved image: if the job's write never lands, the angle
     # still shows the result (S1R-M-2).
     record = record_failed = None
-    if job.bg_id and job.bg_angle:
+    # An RC3 job leaves the place alone (D5): the page applies the picture, and keeps the replaced one in its history.
+    if job.bg_id and job.bg_angle and not _is_rc3(job):
         angle = {"project_id": job.project_id, "bg_id": job.bg_id, "angle": job.bg_angle}
         saved = {"imageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id}
         record = partial(bg_angle_service.update_angle_status, **angle, status="completed", **saved)
@@ -416,16 +457,17 @@ async def _stage_complete(
         s3_file_name=result["s3_file_name"],
         progress=1.0,
         qa_report=qa_report,
+        **({"provider_id": job.provider_id} if _is_rc3(job) else {}),
     ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[BG-GEN] {job.id} - Job queue updated")
 
     # Update background angle in project Firestore
-    if job.bg_id and job.bg_angle:
+    if record is not None:
         logger.debug(f"[BG-GEN] {job.id} - Updating background angle in project/{job.project_id}/bgSheet/backgrounds/{job.bg_id}")
         await write_record(job.id, record, output=output, what=what)
         logger.info(f"[BG-GEN] {job.id} - Background angle updated")
     else:
-        logger.warning(f"[BG-GEN] {job.id} - No bg_id/bg_angle, skipping angle update")
+        logger.info(f"[BG-GEN] {job.id} - No angle record to write (RC3 job or no bg_id/bg_angle), skipping")
 
 
 async def _handle_cancellation(
@@ -462,8 +504,9 @@ async def _handle_error(
     # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
     # landed (fail it with its saved output, record as on success): never retried, never raises. CD-102: an error
     # after the paid output fails the job with it (the angle failed), never retried.
+    writes_angle = bool(job.bg_id and job.bg_angle) and not _is_rc3(job)  # an RC3 job never touches the place (D5)
     angle = (partial(bg_angle_service.update_angle_status, project_id=job.project_id, bg_id=job.bg_id,
-                     angle=job.bg_angle, status="failed") if job.bg_id and job.bg_angle else None)
+                     angle=job.bg_angle, status="failed") if writes_angle else None)
     settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=angle,
                                  record_fields={"image_url": "imageRef", "s3_file_name": "s3FileName"})
     if settled is not None:
@@ -499,7 +542,7 @@ async def _handle_error(
         )
 
         # Update background angle status to show error
-        if job.bg_id and job.bg_angle:
+        if writes_angle:
             await bg_angle_service.update_angle_status(
                 project_id=job.project_id,
                 bg_id=job.bg_id,
@@ -540,7 +583,7 @@ async def _handle_error(
         )
 
         # Update background angle status
-        if job.bg_id and job.bg_angle:
+        if writes_angle:
             await bg_angle_service.update_angle_status(
                 project_id=job.project_id,
                 bg_id=job.bg_id,

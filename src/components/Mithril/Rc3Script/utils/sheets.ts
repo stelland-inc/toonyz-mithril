@@ -78,6 +78,16 @@ export interface Rc3SheetRow {
    */
   reached?: boolean;
   /**
+   * Character rows only: `false` = the row exists only because `allStoryCharacters` adds every story-pack character, and
+   * no beat of the script reaches it. Draw all leaves it out; its own card still draws it. Absent = in the script.
+   */
+  inScript?: boolean;
+  /**
+   * When a series sheet was copied onto this entry (`seriesSource.at`, ms). A reuse keeps the source's `sheetDrawnAt`,
+   * so this is when its picture landed here. Absent = never reused.
+   */
+  seriesReusedAt?: number;
+  /**
    * #1013: false = the script uses this ID but the glossary has no entry. true when the glossary
    * is empty (nothing to compare). Badge checks `=== false`.
    */
@@ -189,6 +199,13 @@ function descriptionEnFields(
     : {};
 }
 
+/** `seriesSource.at` of a doc a series sheet was copied onto, in ms; nothing when absent or unreadable. */
+function seriesReusedAtOf(doc: unknown): { seriesReusedAt?: number } {
+  const source = (doc as { seriesSource?: { at?: unknown } } | undefined)?.seriesSource;
+  const at = typeof source?.at === 'string' ? Date.parse(source.at) : NaN;
+  return Number.isNaN(at) ? {} : { seriesReusedAt: at };
+}
+
 function propSheetFields(prop: PropDocument | undefined) {
   // S3-004b CP4.2: only when the PD chose Keep, so a row is otherwise exactly as before.
   const kept = text(prop?.rc3LookSuggestionKept);
@@ -203,6 +220,7 @@ function propSheetFields(prop: PropDocument | undefined) {
     promptBasis: text(prop?.designSheetPromptBasis) || null,
     referenceImageRefs: (prop?.referenceImageRefs ?? []).filter((u) => text(u) !== ''),
     sheetDrawnAt: typeof prop?.sheetDrawnAt === 'number' ? prop.sheetDrawnAt : null,
+    ...seriesReusedAtOf(prop),
     currentDraw: prop ? currentDrawOf('prop', prop) : null,
     history: prop ? historyList(prop) : [],
   };
@@ -370,6 +388,18 @@ function firstAngleImage(background: BackgroundDocument): string | null {
   return null;
 }
 
+/**
+ * Draw all (spec D7): marks the character rows no beat of the script reaches (`inScript: false`), those only
+ * `allStoryCharacters` added. A separate step, so `buildRc3SheetRows` keeps the exact rows the goldens pin.
+ */
+export function markCharactersOutsideScript(
+  rows: Rc3SheetRow[],
+  args: { script: Rc3Run['script']; glossary: IdConverterEntity[] | null | undefined; sourceItemRefs?: Rc3Run['sourceItemRefs'] }
+): Rc3SheetRow[] {
+  const scripted = new Set(withGlossaryItemActors(scriptRefs(args.script, args.sourceItemRefs), args.glossary).characters);
+  return rows.map((row) => (row.kind === 'character' && !scripted.has(row.id) ? { ...row, inScript: false } : row));
+}
+
 /** One row per script actor, then one per script place. */
 export function buildRc3SheetRows(args: {
   script: Rc3Run['script'];
@@ -442,6 +472,7 @@ export function buildRc3SheetRows(args: {
       promptBasis: text(medium?.promptBasis) || null,
       referenceImageRefs: [],
       sheetDrawnAt: typeof medium?.sheetDrawnAt === 'number' ? medium.sheetDrawnAt : null,
+      ...seriesReusedAtOf(background),
       currentDraw: background ? currentDrawOf('background', background) : null,
       history: background ? historyList(background) : [],
     });

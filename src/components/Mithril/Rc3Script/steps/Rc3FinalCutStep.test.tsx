@@ -1167,6 +1167,15 @@ describe('Rc3FinalCutStep: the timeline is kept and exported as shown (final-cut
     expect(edit.shots.map((s) => s.shotId)).toEqual(['SH1', 'SH2']);
   });
 
+  it.each([true, undefined])('passes on whether the server says the export is free (%s)', async (exportFree) => {
+    state.config = { ...state.config, exportFree } as never;
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { free?: boolean }).free).toBe(exportFree);
+  });
+
   it('"Not now" to the export or the music is no failure', async () => {
     const no = { success: false, error: t('paid_cancelled_notice') };
     state.submitJob.mockResolvedValueOnce(no as never);

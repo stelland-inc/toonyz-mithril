@@ -32,6 +32,8 @@ function series(overrides: Partial<UseRc3SeriesAssets> = {}): UseRc3SeriesAssets
     busy: null,
     error: null,
     offerFor: () => OFFER,
+    reuseFor: () => OFFER,
+    referenceFor: () => null,
     apply: vi.fn(async () => true),
     ...overrides,
   };

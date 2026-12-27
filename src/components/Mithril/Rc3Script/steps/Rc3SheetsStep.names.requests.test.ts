@@ -221,6 +221,11 @@ vi.mock('../../services/firestore/jobQueue', async (importOriginal) => ({
     svc.jobs.set(projectId, onJobs);
     return () => svc.jobs.delete(projectId);
   },
+  // #1161: Step 3 also watches the project's place drawings (nothing is drawn in these runs).
+  subscribeToProjectBgJobs: (projectId: string) => {
+    svc.rec('subscribeToProjectBgJobs', [projectId]);
+    return () => {};
+  },
 }));
 vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -650,6 +655,7 @@ const BASE_REQUESTS: string[] = [
 const BASE_SERVICES: Record<string, number> = {
   getProject: 2,
   subscribeToProjectPropDesignJobs: 1,
+  subscribeToProjectBgJobs: 1,
   subscribeRc3Voices: 1,
   getIdConverter: 3,
   getProps: 2,

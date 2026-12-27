@@ -31,6 +31,7 @@ from app.core import (
     rc3_world_model,
     story_entities,
     story_position,
+    story_state,
 )
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
@@ -65,6 +66,7 @@ from app.models.job import (
     Rc3FrameJobSubmitRequest,
     Rc3ClipJobSubmitRequest,
     Rc3CutJobSubmitRequest,
+    Rc3FinishedVideoJobSubmitRequest,
     Rc3MusicJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
@@ -969,6 +971,11 @@ class JobQueueService:
             bg_angle=request.bg_angle,
             bg_name=request.bg_name,
             reference_urls=reference_urls,  # Master reference image for style consistency
+            source=request.source,
+            task=request.task,
+            negatives=request.negatives,
+            connected_places=request.connected_places,
+            home=request.home.model_dump() if request.home else None,
             max_retries=2,  # Fewer retries for backgrounds
             correlation_id=current_correlation_id(),
         )
@@ -3697,6 +3704,21 @@ class JobQueueService:
             },
         )
         logger.info(f"Created RC3 music job {job.id} for plan {request.plan_id}")
+        return job
+
+    async def create_rc3_finished_video_job(
+        self,
+        request: Rc3FinishedVideoJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that finds the cuts of a finished video for one direction (#1186).
+
+        The route checks the direction first. The video's address goes to the worker as a task argument, and the
+        result is written on the direction (``finishedVideo``) only when the job succeeds.
+        """
+        job = self._rc3_job(JobType.RC3_FINISHED_VIDEO, request, user_id)
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        logger.info(f"Created RC3 finished video job {job.id} for direction {request.direction_id}")
         return job
 
     async def create_rc3_semantic_review_job(
@@ -8870,7 +8892,7 @@ class Rc3RunService:
         async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
             if doc.id != project_id:
                 out.extend({**entry, "projectId": doc.id} for entry in await self.list_ledger(doc.id))
-        return out
+        return story_state.revealed_by(out, [*await self.earlier_projects(project_id), project_id])  # P2-8
 
     async def earlier_projects(self, project_id: str, limit: int = 200) -> list[str]:
         """W0: the projects before this one in its series, nearest first, by ``predecessorId``.
@@ -9019,9 +9041,10 @@ class Rc3RunService:
         """W0: the ledger entries of the earlier episodes only, each with its ``projectId``; a
         later episode's facts never reach an earlier one."""
         out: list[dict] = []
-        for earlier in await self.earlier_projects(project_id):
+        earlier_ids = await self.earlier_projects(project_id)
+        for earlier in earlier_ids:
             out.extend({**entry, "projectId": earlier} for entry in await self.list_ledger(earlier))
-        return out
+        return story_state.revealed_by(out, [*earlier_ids, project_id])  # P2-8: nothing revealed after this episode
 
     # --- RC4 SA-P4 N2-1a-3b-1: the condition guard and the transactional readers -----------------------------------
 

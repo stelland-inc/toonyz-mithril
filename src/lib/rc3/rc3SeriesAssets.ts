@@ -14,9 +14,22 @@ export interface Rc3SeriesSheetOffer {
   source?: "canon";
 }
 
+/** A character's sheet at another age in the series: never offered for reuse, only a face reference for a draw. */
+export interface Rc3SeriesSheetReference {
+  entityId: string;
+  fromProjectId: string;
+  fromEpisode: number | null;
+  fromId: string;
+  docId: string;
+  imageRef: string;
+  approved: boolean;
+}
+
 export interface Rc3SeriesAssets {
   seriesId: string | null;
   offers: Rc3SeriesSheetOffer[];
+  /** Nearest episode first. Absent from a backend that predates it. */
+  references?: Rc3SeriesSheetReference[];
   join: { ids: number; recurring: number; recurringWithSheet: number } | null;
 }
 

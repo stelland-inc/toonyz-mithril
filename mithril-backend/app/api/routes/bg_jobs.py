@@ -7,11 +7,14 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
+from app.api.rc3_spend import enforce_spend
 from app.core.bg_sheet_qa import (
     build_bg_sheet_qa_report,
     repair_novel_view_clause,
     resolve_glossary_bg_id,
 )
+from app.core.person_exclusion import find_person_assoc, person_assoc_message
 from app.models.job import (
     BgBatchSubmitRequest,
     BgBatchSubmitResponse,
@@ -24,11 +27,40 @@ from app.models.job import (
     JobType,
 )
 from app.services.firestore import get_bg_angle_service, get_job_queue_service
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_bg_job
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/bg-jobs", tags=["bg-jobs"])
+
+
+async def _create_rc3_place_job(request: BgJobSubmitRequest, user: AuthenticatedUser) -> JobDocument:
+    """The checks of an RC3 place drawing, in order (spec D7), then the job.
+
+    A prompt with a person in it is 400 (the page drops the person sentences and retries); a connected place name with
+    one is left out; then the project (403), a drawing of this place already running (409) and the balance (402).
+    """
+    hit = find_person_assoc(request.prompt)
+    if hit:
+        logger.warning(f"[BG-API] person-exclusion rejected prompt for bg {request.bg_id}: {hit!r}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "person_in_prompt", "message": person_assoc_message(hit)},
+        )
+    request.connected_places = [name for name in request.connected_places if not find_person_assoc(name)]
+
+    await require_project_access(request.project_id, user)
+    target = {"bg_id": request.bg_id, "bg_angle": request.bg_angle}
+    await refuse_if_running(request.project_id, "background", target)
+    if not request.api_key:  # a draw on the user's own key bills nothing to the app
+        await enforce_spend(user.uid, "rc3_image_draw", {"count": 1})
+    return await create_once(
+        request.project_id,
+        "background",
+        target,
+        lambda: get_job_queue_service().create_bg_job(request, user.uid),
+    )
 
 
 @router.post("/submit", response_model=JobSubmitResponse)
@@ -54,7 +86,11 @@ async def submit_bg_job(
 
     # Create job in Firestore
     logger.debug(f"[BG-API] Creating job in Firestore...")
-    job = await job_queue_service.create_bg_job(request, user.uid)
+    if request.source == "rc3":
+        # #1161: an RC3 place drawing makes the checks its page route made, before a job exists or anything is charged.
+        job = await _create_rc3_place_job(request, user)
+    else:
+        job = await job_queue_service.create_bg_job(request, user.uid)
     logger.info(f"[BG-API] Job created: {job.id}")
 
     # Queue for processing (pass API key through task queue, not stored in DB)

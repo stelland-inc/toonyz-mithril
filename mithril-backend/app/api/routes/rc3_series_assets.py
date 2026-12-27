@@ -50,7 +50,7 @@ async def get_series_assets(project_id: str, user: AuthenticatedUser) -> dict[st
     await require_project_and_series_access(project_id, user)  # Phase 0 P0-4g (SR-22, SR-26)
     found = await rc3_series_assets.view(project_id)
     if not found:
-        return {"seriesId": None, "offers": [], "join": None}
+        return {"seriesId": None, "offers": [], "references": [], "join": None}
     return found[0]
 
 

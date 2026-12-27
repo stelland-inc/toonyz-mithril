@@ -94,7 +94,9 @@ def series_index(
     registries: dict[str, dict[str, Any]] | None = None,
     order: list[str] | None = None,
 ) -> dict[str, Any]:
-    """``{projects, keys: {projectId: {variantId: entityKey}}, entities, issues, summary}``.
+    """``{projects, keys: {projectId: {variantId: entityKey}}, ages, entities, issues, summary}``.
+
+    ``ages`` is ``{projectId: {variantId: ageCategory}}`` for the character variants that name a known age.
 
     ``order`` (W1) lists the projects first-to-last; the rest follow by id. An entity's display
     name is the first one seen in that order.
@@ -104,9 +106,11 @@ def series_index(
     projects = ordered + sorted(p for p in glossaries if p not in ordered)
     named = _named_characters(glossaries, registries.get("character") or {})
     keys: dict[str, dict[str, str]] = {}
+    ages: dict[str, dict[str, str]] = {}
     entities: dict[str, dict[str, Any]] = {}
     for project_id in projects:
         keys[project_id] = {}
+        ages[project_id] = {}
         for entity in glossaries.get(project_id) or []:
             letter = KIND_LETTER.get(entity.get("type"))
             if not letter:
@@ -120,6 +124,13 @@ def series_index(
             ids = _ids(entity)
             for variant_id in ids:
                 keys[project_id].setdefault(variant_id, entity_key)
+            if letter == "C":
+                for variant in entity.get("variants") or []:
+                    if not isinstance(variant, dict):
+                        continue
+                    age = variant.get("ageCategory")
+                    if variant.get("id") and isinstance(age, str) and age and age != "unknown":
+                        ages[project_id].setdefault(variant["id"], age)
             row = entities.setdefault(
                 entity_key,
                 {"entityKey": entity_key, "kind": letter, "key": key, "name": name, "names": [],
@@ -137,6 +148,7 @@ def series_index(
     return {
         "projects": projects,
         "keys": keys,
+        "ages": ages,
         "entities": entities,
         "issues": issues,
         "summary": {

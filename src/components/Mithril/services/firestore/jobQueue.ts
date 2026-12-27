@@ -91,6 +91,12 @@ export interface JobQueueDocument {
   bg_id?: string;
   bg_angle?: string;
   bg_name?: string;
+  /** #1161: "rc3" = a Step 3 place drawing; the worker leaves the place alone and the page applies the picture. */
+  source?: 'rc3';
+  task?: 'location_image';
+  negatives?: string;
+  connected_places?: string[];
+  home?: { url: string; name?: string; relation?: 'home' | 'connected' } | null;
   // Prop design sheet-specific fields
   prop_id?: string;
   prop_name?: string;
@@ -2627,6 +2633,24 @@ export function subscribeToRc3DirectionJobs(
     } as JobQueueDocument));
 
     callback(jobs);
+  });
+}
+
+/** #1186: the jobs that find the cuts of one direction's uploaded video. The result is on the direction. */
+export function subscribeToRc3FinishedVideoJobs(
+  projectId: string,
+  directionId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_finished_video'),
+    where('rc3_direction_id', '==', directionId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    callback(snapshot.docs.map((d) => ({ ...d.data(), id: d.id }) as JobQueueDocument));
   });
 }
 

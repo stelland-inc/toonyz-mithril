@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, connectedPlacesOf, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
+import { buildRc3SheetRows, markCharactersOutsideScript, connectedPlacesOf, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
 
 const script = {
   scenes: [
@@ -154,6 +154,14 @@ describe('buildRc3SheetRows', () => {
     expect(rows.filter((r) => r.kind === 'character').map((r) => r.id)).toEqual(['C_MINA', 'C_JUN', 'C_SORA', 'C_GUARD']);
   });
 
+  it('marks the characters only the story pack added as outside the script, and changes nothing else (draw all)', () => {
+    const listener = { entities: [{ entity_id: 'C_GUARD' }] } as unknown as Parameters<typeof buildRc3SheetRows>[0]['storyPack'];
+    const rows = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [], allStoryCharacters: true });
+    const marked = markCharactersOutsideScript(rows, { script, glossary });
+    expect(marked.filter((r) => r.inScript === false).map((r) => r.id)).toEqual(['C_GUARD']);
+    expect(rows.some((r) => 'inScript' in r)).toBe(false);
+  });
+
   it('reuses existing entries by name / matchedLocationId, preferring a drawn one', () => {
     const rows = buildRc3SheetRows({
       script,
@@ -194,6 +202,20 @@ describe('buildRc3SheetRows items', () => {
     backgrounds: [],
     sourceItemRefs: { P1: ['I_SWORD'] },
   };
+
+  it('reads when a series sheet was reused onto an entry, and adds nothing to one never reused (#1182)', () => {
+    const rows = buildRc3SheetRows({
+      script, storyPack, glossary,
+      props: [
+        prop({ id: 'p1', name: 'C_MINA', designSheetImageRef: 'https://cdn/m.png', seriesSource: { at: '2026-12-21T10:05:00+00:00' } } as never),
+        prop({ id: 'p2', name: 'C_JUN', designSheetImageRef: 'https://cdn/j.png' }),
+      ],
+      backgrounds: [bg({ id: 'b1', matchedLocationId: 'L_CAFE', seriesSource: { at: 'not a date' } } as never)],
+    });
+    expect(rows.find((r) => r.id === 'C_MINA')!.seriesReusedAt).toBe(Date.parse('2026-12-21T10:05:00Z'));
+    expect('seriesReusedAt' in rows.find((r) => r.id === 'C_JUN')!).toBe(false);
+    expect('seriesReusedAt' in rows.find((r) => r.id === 'L_CAFE')!).toBe(false);
+  });
 
   it('a sheet linked to a renamed ID stands for it, and unused drawn sheets are offered on missing rows (batch 12)', () => {
     const drawnBg = (id: string, place: string, aliases?: string[]) =>

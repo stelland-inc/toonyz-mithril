@@ -1,0 +1,22 @@
+{
+  "status": "OK",
+  "candidates": [
+    {
+      "subject": "해랑",
+      "field": "whereabouts",
+      "origin": "unknown"
+    }
+  ],
+  "run_log": {
+    "analyzer": "rlm",
+    "model": "gemini-3.8-flash",
+    "prompt_version": "rlm-analyzer.v0-draft",
+    "tokens_in": 319827,
+    "tokens_out": 16484,
+    "usd": 0.603371,
+    "seconds": 193.16,
+    "model_calls": 28,
+    "sub_calls": 3,
+    "fallbacks": []
+  }
+}

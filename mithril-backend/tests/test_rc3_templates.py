@@ -55,18 +55,18 @@ def test_ids_versions_and_registration():
     assert ids["rc3_story_understanding"] is t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
     # v9: PD prompt edit 2026-12-04 (00_common); v8 sandbox's PD wording (merge #1057).
-    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v9"
+    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v10"
     # v10: PD 02 edit 2026-12-04 (world-building); v9 00_common + 02; v8 PD 02 edit.
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v10"
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v11"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
-    assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v3"
+    assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v4"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
-    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v3"
+    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v4"
     assert ids["rc3_video_request"] is t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT
     assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v3"
     assert ids["rc3_semantic_review"] is t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT
     # v2: PD prompt edit 2026-12-04 (00_common + 07).
-    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v3"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):

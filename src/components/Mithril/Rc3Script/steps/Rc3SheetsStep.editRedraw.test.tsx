@@ -72,7 +72,7 @@ vi.mock('../hooks/useRc3StyleProfile', () => ({ useRc3StyleProfile: () => ({
   save: async () => {},
 }) }));
 vi.mock('../hooks/useRc3SeriesAssets', () => ({
-  useRc3SeriesAssets: () => ({ assets: null, busy: null, error: null, offerFor: () => null, apply: async () => false }),
+  useRc3SeriesAssets: () => ({ assets: null, busy: null, error: null, offerFor: () => null, reuseFor: () => null, referenceFor: () => null, apply: async () => false }),
 }));
 vi.mock('../hooks/useRc3VoiceProfiles', () => ({ useRc3VoiceProfiles: () => [] }));
 vi.mock('../components/VoiceCastPanel', () => ({ VoiceCastPanel: () => null }));

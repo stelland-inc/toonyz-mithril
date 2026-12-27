@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 from enum import Enum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -93,6 +93,7 @@ class JobType(str, Enum):
     RC3_CLIP = "rc3_clip"
     RC3_CUT = "rc3_cut"
     RC3_MUSIC = "rc3_music"
+    RC3_FINISHED_VIDEO = "rc3_finished_video"  # #1186: cut times of an uploaded finished video
     RC3_SEMANTIC_REVIEW = "rc3_semantic_review"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
@@ -360,6 +361,12 @@ class JobDocument(BaseModel):
     bg_id: str | None = None  # Background ID
     bg_angle: str | None = None  # Angle: "Front View", "Worm View", etc.
     bg_name: str | None = None  # Background name for display
+    # RC3 place drawings (#1161); see BgJobSubmitRequest.
+    source: str | None = None
+    task: str | None = None
+    negatives: str | None = None
+    connected_places: list[str] = []
+    home: dict | None = None  # {"url", "name", "relation"}
 
     # Prop design sheet-specific fields (for type=PROP_DESIGN_SHEET)
     prop_id: str | None = None  # Prop ID
@@ -813,6 +820,14 @@ class ImageBatchSubmitResponse(BaseModel):
 # ============================================================================
 
 
+class BgHomeReference(BaseModel):
+    """The picture of the place an RC3 place is part of (``home``) or opens onto (``connected``)."""
+
+    url: str
+    name: str = ""
+    relation: Literal["home", "connected"] = "home"
+
+
 class BgJobSubmitRequest(BaseModel):
     """Request model for submitting a background angle generation job."""
 
@@ -824,6 +839,12 @@ class BgJobSubmitRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     reference_url: str | None = None  # Master reference image URL for style consistency
     api_key: str | None = None
+    # RC3 place drawings (#1161). All optional: without ``source`` a job is exactly what it was.
+    source: Literal["rc3"] | None = None  # "rc3": drawn like the page route did; the page applies the picture
+    task: Literal["location_image"] | None = None  # the model-routing task that draws it
+    negatives: str | None = None  # the "Do not include any of these" text (style + base negative)
+    connected_places: list[str] = []  # names of the places this one opens onto
+    home: BgHomeReference | None = None
 
 
 class BgJobStatusResponse(BaseModel):
@@ -2582,6 +2603,30 @@ class Rc3MusicJobSubmitRequest(BaseModel):
     # raises anything under RC3_MUSIC_MIN_SEC.
     length_sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
     shots: list[Rc3MusicShot] | None = Field(default=None, max_length=500)
+
+
+_DOC_ID = r"^[A-Za-z0-9_-]{1,128}$"
+
+
+class Rc3FinishedVideoJobSubmitRequest(BaseModel):
+    """Request model for finding the cuts of a finished video uploaded for one direction (#1186)."""
+
+    project_id: str
+    run_id: str = Field(pattern=_DOC_ID)  # one path segment each
+    direction_id: str = Field(pattern=_DOC_ID)
+    s3_video_url: str = Field(min_length=1, max_length=2000)
+
+
+class Rc3FinishedVideoCutsRequest(BaseModel):
+    """The cuts a person fixed (#1186 D14). ``app.core.finished_video.check_cuts`` checks them against the shots."""
+
+    project_id: str
+    run_id: str = Field(pattern=_DOC_ID)  # one path segment each
+    direction_id: str = Field(pattern=_DOC_ID)
+    job_id: str  # of the video being edited; another one means it was replaced
+    cuts: list[float] = Field(max_length=500)
+    guessed_cuts: list[float] = Field(default_factory=list, max_length=500)
+    picks: dict[str, Annotated[float, Field(ge=0, le=1)]] | None = Field(default=None, max_length=500)
 
 
 class Rc3MusicJobStatusResponse(BaseModel):

@@ -140,7 +140,8 @@ const RULES: Rule[] = [
   { kind: 'music', path: /^\/api\/rc3-music\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.music },
   // The export lays the sound bed, Foley and voices when those are on (rc3_sound.lay_sound books the ElevenLabs
   // cost); sounds made before are reused. The cost is not known before it runs.
-  { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
+  // The page sends `free` when the server says those are off (`exportFree`); without it the export asks.
+  { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/, when: (b) => b.free !== true },
   { kind: 'first_viewer', path: /^\/api\/rc3-cut\/orchestrator\/first-viewer$/, estimate: (b) => firstViewerUsd(num(b.durationSec)) },
   // Stages 4B to 4D: the server's own price for this scene, as its free preview gave it.
   {
@@ -184,7 +185,14 @@ const RULES: Rule[] = [
     estimate: () => PAID_ESTIMATE_USD.sheet,
     estimateMax: () => PAID_ESTIMATE_USD.sheet_max,
   },
-  { kind: 'sheet_draw', path: /^\/api\/bg\/orchestrator\/submit$/ },
+  // #1161: Step 3 draws a place as a job marked `source: "rc3"`: one picture, priced like the sheet. The other callers
+  // (Stage 6, the bg tool) send no `source` and keep no estimate (a batch makes many).
+  {
+    kind: 'sheet_draw',
+    path: /^\/api\/bg\/orchestrator\/submit$/,
+    estimate: (b) => (b.source === 'rc3' ? PAID_ESTIMATE_USD.sheet : null),
+    estimateMax: (b) => (b.source === 'rc3' ? PAID_ESTIMATE_USD.sheet_max : null),
+  },
   {
     kind: 'image_draw',
     path: /^\/api\/rc3-world\/orchestrator$/,
@@ -235,6 +243,7 @@ const TARGET_FIELDS = [
   'backgroundId',
   // Step 3 sheets: each card is its own item, so one sheet still starting never holds the Draw of another.
   'propId',
+  'bgId',
   'speakerId',
   'stageKey',
   'kind',

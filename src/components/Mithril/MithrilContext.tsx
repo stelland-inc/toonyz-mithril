@@ -19,6 +19,7 @@ import {
 import { newSettingsWriteCounter, writePipelineSettings } from "./storySetup/settingsWrite";
 import { rc3StepKeyOf, type Rc3Prerequisite, type Rc3StepOverview } from "./storySetup/stepStatus";
 import { useRc3StepOverview } from "./storySetup/useRc3StepOverview";
+import { useVideoStoryboardProject } from "@/lib/rc3/rc3VideoStoryboard";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { followsSavedSettingsLive, settingsFromServer } from "./storySetup/settingsLive";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
@@ -354,6 +355,8 @@ interface MithrilContextProps {
   rc3ScriptDone: boolean;
   /** RC3: the real state of every step and what each one needs first (null for the old workflow). */
   rc3StepOverview: Rc3StepOverview | null;
+  /** #1186: the storyboard, video and final cut steps show the uploaded-video pages. */
+  videoStoryboardProject: boolean;
   /**
    * What a stage needs from the steps before it. The rail shows a lock with the reason when it is missing (the stage
    * still opens as a preview), and Next is held by the same rule. Always met for the old workflow.
@@ -2938,7 +2941,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // The real state of every RC3 step, read once here for the rail, Next and Finish (one set of subscriptions).
   const isRc3Project = isRc3ProjectType(projectType);
+  const videoStoryboardProject = useVideoStoryboardProject(currentProject);
   const rc3StepOverview = useRc3StepOverview({
+    videoStoryboard: videoStoryboardProject,
     projectId: currentProjectId,
     enabled: isRc3Project && isRc3Enabled(),
     selection: rc3Selection,
@@ -3094,6 +3099,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         isStageComplete,
         rc3ScriptDone,
         rc3StepOverview,
+        videoStoryboardProject,
         stagePrerequisite,
         setStorySetupSaveState,
         storySetupStatus: storySetupSnapshot.status,

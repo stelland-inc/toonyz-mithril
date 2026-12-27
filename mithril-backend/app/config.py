@@ -1348,6 +1348,10 @@ class Settings(BaseSettings):
     # Default: nobody.
     rc3_step3_records_writers_csv: str = ""
 
+    # #1186: a project may fill its storyboard, video and final cut steps from one uploaded video. Each project turns it
+    # on for itself (``videoStoryboard`` on the project). Default OFF: the routes answer 404.
+    rc3_video_storyboard_enabled: bool = False
+
     @property
     def rc3_step3_records_projects(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.rc3_step3_records_projects_csv.split(",") if x.strip())
@@ -1821,6 +1825,14 @@ class Settings(BaseSettings):
     # editor once more (stage rc3_direction_editor, recorded as ``storyRepair``); issues from the script stay notes. At
     # most one extra paid call. Off: the review runs at the end and changes nothing (tests/test_rc4_story_repair.py).
     rc3_story_repair_enabled: bool = False
+
+    # RLM PoC (P1-8, 2026-12-22): which analyzer reads the source for Step 3 candidates. ``none``: no analyzer; nothing
+    # reads this and the pipeline is as it was. ``rag`` and ``rlm`` are built in P2-3 and P1-9; until then they are
+    # refused where the analyzer is asked to run (app/core/source_analyzer.py). Not part of any quality profile.
+    source_analyzer: Literal["none", "rag", "rlm"] = "none"
+    # RLM PoC (P1-9): the PoC venv's python that runs poc/rlm-analyzer/rlm_analyzer.py (pinned RLM, whose google-genai
+    # clashes with ours, so it runs as its own process). Empty: ``rlm`` is refused as not built.
+    rlm_analyzer_python: str = ""
     # --- The place plan (owner decision 2026-12-19). Append-only; off by default, for every project (no list). ----------
     # With it on, Step 3 can work out each place from the script in one text call the person says yes to
     # (POST /rc3-places/plan, stage rc3_place_plan): what stands on each wall, the doors, and the spaces behind them, each

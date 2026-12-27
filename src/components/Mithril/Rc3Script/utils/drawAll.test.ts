@@ -13,7 +13,7 @@ const view = (rows: Row[], list: Rc3IdentityList | null = null, drawing: string[
   rows, list, drawing: (key) => drawing.includes(key),
 });
 const ids = (rows: readonly Row[]) => rows.map((r) => r.id);
-const none = () => false;
+const none = () => null;
 
 describe('planDrawAll (#1158)', () => {
   it('takes every kind without a picture, and nothing drawn, drawing or unprepared', () => {
@@ -25,8 +25,28 @@ describe('planDrawAll (#1158)', () => {
   });
 
   it('leaves out a reusable sheet, and a character linked to it', () => {
-    const plan = planDrawAll(view([row('character', 'ADULT'), row('character', 'CHILD')], links({ CHILD: 'ADULT' })), (r) => r.id === 'ADULT');
-    expect([ids(plan.draw), ids(plan.series), ids(plan.blocked)]).toEqual([[], ['ADULT'], ['CHILD']]);
+    const plan = planDrawAll(view([row('character', 'ADULT'), row('character', 'CHILD')], links({ CHILD: 'ADULT' })), (r) => (r.id === 'ADULT' ? 'reuse' : null));
+    // The reused base is coming (spec D8), so the linked character is drawn, not blocked.
+    expect([ids(plan.draw), ids(plan.reuse), ids(plan.blocked)]).toEqual([['CHILD'], ['ADULT'], []]);
+  });
+
+  it('puts each entry in one group: outside first, then reuse, unapproved, reference, draw (R7)', () => {
+    const rows = [
+      row('character', 'LEON'), row('character', 'ELISA'), row('character', 'WILLIAM', { inScript: false }),
+      row('character', 'STORYONLY', { inScript: false }), row('item', 'IDLE', { reached: false }), row('background', 'PALACE'),
+      row('character', 'NEWCOMER'),
+    ];
+    const kind = (r: Row) => (['LEON', 'ELISA', 'STORYONLY'].includes(r.id) ? 'reuse' : r.id === 'WILLIAM' ? 'reference' : null);
+    const plan = planDrawAll(view(rows), kind);
+    expect([ids(plan.reuse), ids(plan.outside), ids(plan.reference), ids(plan.draw)]).toEqual([
+      ['LEON', 'ELISA'], ['WILLIAM', 'STORYONLY', 'IDLE'], [], ['PALACE', 'NEWCOMER'],
+    ]);
+  });
+
+  it('draws a reference entry with the paid ones, and keeps a linked one after its base', () => {
+    const rows = [row('character', 'OLD'), row('character', 'YOUNG')];
+    const plan = planDrawAll(view(rows, links({ YOUNG: 'OLD' })), (r) => (r.id === 'OLD' ? 'reference' : null));
+    expect([ids(plan.reference), ids(plan.draw), ids(plan.blocked)]).toEqual([['OLD'], ['YOUNG'], []]);
   });
 
   it('follows a chain of links, and never takes a loop or a base that gets no sheet', () => {

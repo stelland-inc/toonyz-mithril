@@ -1,0 +1,69 @@
+{
+  "status": "OK",
+  "candidates": [
+    {
+      "subject": "윤오",
+      "field": "occupation",
+      "origin": "source",
+      "text": {
+        "ko": "윤오는 섬을 돌며 고장 난 물건을 고치는 떠돌이 수선공이다."
+      },
+      "evidence": {
+        "episode": "ep02",
+        "paragraph": "P0009",
+        "quote": "\"윤오라고 합니다. 섬을 돌며 고장 난 물건을 고치는 떠돌이 수선공이지요.\" 남자는 부두에 모인 사람들에게 꾸벅 인사했다."
+      }
+    },
+    {
+      "subject": "윤오",
+      "field": "real_name",
+      "origin": "source",
+      "text": {
+        "ko": "윤오의 진짜 이름은 해랑이다."
+      },
+      "evidence": {
+        "episode": "ep06",
+        "paragraph": "P0005",
+        "quote": "\"서하 씨한테는 말해야 할 것 같네요.\" 그가 천천히 장갑을 벗었다. \"제 진짜 이름은 해랑입니다.\""
+      }
+    },
+    {
+      "subject": "윤오",
+      "field": "identity",
+      "origin": "source",
+      "text": {
+        "ko": "윤오는 과거 청람호 침몰 당시 시신조차 찾지 못했던 섬주인의 아들이다."
+      },
+      "evidence": {
+        "episode": "ep06",
+        "paragraph": "P0006",
+        "quote": "서하는 숨을 멈추었다. 마 부인이 시신조차 찾지 못했다던 섬주인의 아들이, 지금 눈앞에 서 있었다."
+      }
+    },
+    {
+      "subject": "윤오",
+      "field": "physical_feature",
+      "origin": "source",
+      "text": {
+        "ko": "윤오의 왼손 등에는 손등 전체를 덮은 오래된 화상 자국이 있다."
+      },
+      "evidence": {
+        "episode": "ep02",
+        "paragraph": "P0011",
+        "quote": "윤오의 왼손 등에는 오래된 화상 자국이 있었다. 손등 전체를 덮은 매끈하고 붉은 흉터였다."
+      }
+    }
+  ],
+  "run_log": {
+    "analyzer": "rlm",
+    "model": "gemini-3.8-flash",
+    "prompt_version": "rlm-analyzer.v0-draft",
+    "tokens_in": 95081,
+    "tokens_out": 7137,
+    "usd": 0.196149,
+    "seconds": 96.48,
+    "model_calls": 12,
+    "sub_calls": 0,
+    "fallbacks": []
+  }
+}

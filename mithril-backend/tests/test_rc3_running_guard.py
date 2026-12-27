@@ -147,6 +147,15 @@ async def test_a_claim_that_cannot_be_written_lets_the_submit_through():
     assert await guard.create_once("proj", "rc3_script", {"part_index": None}, ok, finder=finder, claims=Broken()) == "ok"
 
 
+def test_a_place_is_one_target_per_angle():
+    """#1161: one drawing of a place (bg id + angle) at a time; another place or angle is a different target."""
+    jobs = [job(bg_id="kitchen", bg_angle="Front View")]
+    target = {"bg_id": "kitchen", "bg_angle": "Front View"}
+    assert guard.running_match(jobs, "background", target, NOW)["id"] == "j1"
+    assert guard.running_match(jobs, "background", {**target, "bg_id": "garden"}, NOW) is None
+    assert guard.running_match(jobs, "background", {**target, "bg_angle": "Worm View"}, NOW) is None
+
+
 # --- routes: a second start is refused before anything is created -----------------------------------------------------
 
 from types import SimpleNamespace  # noqa: E402

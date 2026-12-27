@@ -1,0 +1,13 @@
+# P1-11 / T09, 2026-12-22T05:06:40Z, git 3497860f0 + uncommitted P1-11/P1-12 files
+# cd mithril-backend && PYTHONHASHSEED=0 .venv/bin/python -m pytest -v -p no:cacheprovider tests/test_rlm_guard_t09.py -k 'not t11'
+============================= test session starts ==============================
+platform darwin -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /Users/stella/Documents/GitHub/toonyz-mithril/mithril-backend/.venv/bin/python
+rootdir: /Users/stella/Documents/GitHub/toonyz-mithril/mithril-backend
+configfile: pyproject.toml
+plugins: platformdirs-4.16.0, cov-7.1.0, anyio-4.16.0, huggingface_hub-2.8.0, asyncio-1.5.0, xdist-3.9.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items / 1 deselected / 1 selected
+
+tests/test_rlm_guard_t09.py::test_conflict_waits_for_the_owner_and_stored_record_is_unchanged PASSED [100%]
+
+======================= 1 passed, 1 deselected in 0.96s ========================

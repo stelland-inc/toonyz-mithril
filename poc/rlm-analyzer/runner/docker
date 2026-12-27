@@ -1,0 +1,19 @@
+#!/bin/sh
+# Shim for the pinned RLM DockerREPL, which runs a bare `docker run` (default bridge, root, no limits, writable fs).
+# Put this directory first on PATH when running RLM; it adds the limits to every `docker run` and passes the rest through.
+# The real `docker` is found by skipping this directory.
+here=$(cd "$(dirname "$0")" && pwd)
+real=$(PATH=$(printf %s "$PATH" | tr ':' '\n' | grep -vx "$here" | paste -sd: -) command -v docker) || { echo "no real docker" >&2; exit 127; }
+if [ "$1" = "run" ]; then
+  shift
+  # Run as the host user: RLM's /workspace is a mkdtemp dir (0700, owned by that user), so any other uid cannot use it.
+  [ "$(id -u)" != 0 ] || { echo "refusing: run RLM as a non-root host user, the container runs as the same uid" >&2; exit 1; }
+  exec "$real" run \
+    --network "${RLM_RUNNER_NETWORK:-rlm-runner}" \
+    --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,size=64m,noexec \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --memory 512m --memory-swap 512m --cpus 1 --pids-limit 128 \
+    --ulimit nofile=256 --ulimit fsize=33554432 \
+    "$@"
+fi
+exec "$real" "$@"

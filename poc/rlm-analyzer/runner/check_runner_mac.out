@@ -1,0 +1,16 @@
+# check_runner.sh on the dev Mac, 2026-12-22: Docker Desktop 29.10.2, macOS 15.1, PROXY_PORT=40000 (stand-in proxy), commit 986702040.
+# Synthetic data only. The two 'no internet' FAILs are expected: Docker Desktop has no DOCKER-USER chain (see README).
+# Spot checks: container uid=501 (host user); 900 MB allocation killed with exit 137, 200 MB ok; 1.1.1.1:443 reachable.
+PASS not root
+PASS root fs read-only
+PASS no exec from /tmp
+PASS no caps
+FAIL no internet (IP)
+FAIL no internet (DNS)
+PASS no ANTHROPIC/OPENAI keys
+PASS only /workspace mounted
+PASS workspace usable
+PASS memory limit set
+PASS pids limit set
+PASS memory bomb is killed
+PASS gateway reachable

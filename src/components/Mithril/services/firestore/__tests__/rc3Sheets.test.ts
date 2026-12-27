@@ -46,6 +46,7 @@ import type { JobQueueDocument } from '../jobQueue';
 import {
   applyBackgroundSheetDraw,
   applyPropSheetDraw,
+  markBackgroundSheetDrawPending,
   markPropSheetDrawPending,
   Rc3SheetRestoreError,
   restoreBackgroundSheet,
@@ -67,6 +68,34 @@ const job = (id: string, url: string, completedAt: string, extra: Partial<JobQue
     created_at: completedAt,
     ...extra,
   }) as JobQueueDocument;
+
+/** The old direct arguments of a place draw, as the job #1161 makes of them. */
+const drawBg = (a: {
+  imageRef: string;
+  prompt: string;
+  description: string | null;
+  descriptionEn?: string | null;
+  drawnAt: number;
+  bgName?: string;
+  keepEdit?: boolean;
+  jobId?: string;
+}) =>
+  applyBackgroundSheetDraw(
+    'proj',
+    'b1',
+    {
+      id: a.jobId ?? `j${a.drawnAt}`,
+      bg_id: 'b1',
+      type: 'background',
+      source: 'rc3',
+      status: 'completed',
+      image_url: a.imageRef,
+      prompt: a.prompt,
+      completed_at: new Date(a.drawnAt).toISOString(),
+      created_at: new Date(a.drawnAt).toISOString(),
+    } as JobQueueDocument,
+    { description: a.description, descriptionEn: a.descriptionEn, bgName: a.bgName }
+  );
 
 const propDoc = (extra: Partial<PropDocument> = {}) => ({
   id: 'p1',
@@ -374,7 +403,7 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
 
   it('rebuilds only the medium angle with the A merge rules and leaves other angles and fields', async () => {
     store.set(BG_PATH, bgDoc());
-    await applyBackgroundSheetDraw('proj', 'b1', {
+    await drawBg({
       imageRef: 'https://cdn/m1.webp',
       prompt: 'p1',
       description: 'bg desc',
@@ -383,12 +412,13 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     });
     const doc = bg();
     expect(doc.angles[0]).toEqual(wide);
-    // Basis survives; the Korean source does not, because the prompt changed.
+    // #1161: the PD's edit (a basis is on the angle) stays as they wrote it, with its Korean.
     expect(doc.angles[1]).toEqual({
       angle: 'medium',
       imageRef: 'https://cdn/m1.webp',
-      prompt: 'p1',
+      prompt: 'p0',
       promptBasis: 'basis',
+      promptSourceKo: 'ko0',
       sheetDrawnAt: 1000,
     });
     expect(doc).toMatchObject({
@@ -410,15 +440,24 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     ]);
   });
 
+  it('takes the drawn prompt and drops the Korean source when the PD never edited the angle', async () => {
+    store.set(BG_PATH, {
+      ...bgDoc(),
+      angles: [wide, { angle: 'medium', imageRef: 'https://cdn/m0.webp', prompt: 'p0', promptSourceKo: 'ko0' }],
+    });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
+    expect(bg().angles[1]).toEqual({ angle: 'medium', imageRef: 'https://cdn/m1.webp', prompt: 'p1', sheetDrawnAt: 1000 });
+  });
+
   it('keeps the Korean source when the prompt is unchanged', async () => {
     store.set(BG_PATH, bgDoc());
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p0', description: null, drawnAt: 1 });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p0', description: null, drawnAt: 1 });
     expect(bg().angles[1].promptSourceKo).toBe('ko0');
   });
 
   it('R-6 (keepEdit): an edit saved while it drew stays, with its Korean; the record says what was drawn', async () => {
     store.set(BG_PATH, bgDoc());
-    const res = await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1, keepEdit: true });
+    const res = await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1, keepEdit: true });
     expect(bg().angles[1]).toMatchObject({ imageRef: 'https://cdn/m1.webp', prompt: 'p0', promptSourceKo: 'ko0', promptBasis: 'basis' });
     expect(bg().sheetDraw).toMatchObject({ prompt: 'p1', promptSourceKo: null });
     expect(res).toMatchObject({ prompt: 'p0', promptSourceKo: 'ko0' });
@@ -427,20 +466,20 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
   it('R-6 (keepEdit): an angle the PD never edited takes the drawn prompt, as before', async () => {
     const doc = bgDoc();
     store.set(BG_PATH, { ...doc, angles: [wide, { angle: 'medium', imageRef: 'https://cdn/m0.webp', prompt: 'p0' }] });
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1, keepEdit: true });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1, keepEdit: true });
     expect(bg().angles[1]).toMatchObject({ prompt: 'p1' });
   });
 
   it('creates the doc when missing, with no history', async () => {
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1 });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1 });
     expect(bg()).toMatchObject({ name: 'Background b1', description: '', sheetHistory: [] });
     expect(bg().angles).toHaveLength(1);
   });
 
   it('one entry per draw; a restore swaps, keeps the length, resets referenceImageRef and other angles stay', async () => {
     store.set(BG_PATH, bgDoc());
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m2.webp', prompt: 'p2', description: 'd', drawnAt: 2000 });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
+    await drawBg({ imageRef: 'https://cdn/m2.webp', prompt: 'p2', description: 'd', drawnAt: 2000 });
     expect(bg().sheetHistory?.map((e) => e.imageRef)).toEqual(['https://cdn/m0.webp', 'https://cdn/m1.webp']);
 
     const res = await restoreBackgroundSheet('proj', 'b1', {
@@ -462,7 +501,7 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     const doc = bgDoc();
     doc.angles[1] = { ...doc.angles[1], imageRef: fixed };
     store.set(BG_PATH, { ...doc, referenceImageRef: fixed });
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
     expect(bg().sheetHistory?.map((e) => e.imageRef)).toEqual([fixed]);
 
     // Pipeline A redraws: the same fixed key, no ?t=, sheetDraw untouched.
@@ -470,7 +509,7 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     afterA.angles = afterA.angles.map((a) => (a.angle === 'medium' ? { ...a, imageRef: fixed, prompt: 'A prompt' } : a));
     store.set(BG_PATH, afterA as unknown as Record<string, unknown>);
 
-    const res = await applyBackgroundSheetDraw('proj', 'b1', {
+    const res = await drawBg({
       imageRef: 'https://cdn/m2.webp',
       prompt: 'p2',
       description: 'd',
@@ -479,12 +518,12 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     expect(bg().sheetHistory?.map((e) => e.imageRef)).toEqual([fixed]);
     // The existing entry is kept, not replaced by the second snapshot.
     expect(bg().sheetHistory?.[0]).toMatchObject({ prompt: 'p0' });
-    expect(res.history.map((e) => e.imageRef)).toEqual([fixed]);
+    expect(res!.history.map((e) => e.imageRef)).toEqual([fixed]);
   });
 
   it("writes a stamp past the medium angle's sheetDrawnAt when the passed one is behind", async () => {
     store.set(BG_PATH, bgDoc());
-    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 2000 });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 2000 });
     const res = await restoreBackgroundSheet('proj', 'b1', {
       entryImageRef: 'https://cdn/m0.webp',
       baseImageRef: 'https://cdn/m1.webp',
@@ -634,11 +673,11 @@ describe('#1097 D12: descriptionEn follows its own picture through merge writes'
     const medium = (imageRef: string) => ({ angle: 'medium', imageRef, prompt: 'p' });
     const stored = { id: 'b1', name: 'Hall', description: '복도', angles: [medium(B)], referenceImageRef: B, sheetDraw: drawB };
     store.set(BG_PATH, stored);
-    const res = await applyBackgroundSheetDraw('proj', 'b1', { imageRef: C, prompt: 'p2', description: 'Hall', drawnAt: 30 });
+    const res = await drawBg({ imageRef: C, prompt: 'p2', description: 'Hall', drawnAt: 30 });
     expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
     const after = firestoreMerge(stored, lastSet()) as Record<string, any>;
     expect('descriptionEn' in after.sheetDraw).toBe(false);
-    expect(res.currentDraw).not.toHaveProperty('descriptionEn');
+    expect(res!.currentDraw).not.toHaveProperty('descriptionEn');
 
     const before = { ...stored, sheetHistory: [drawA] };
     store.set(BG_PATH, before);
@@ -651,5 +690,76 @@ describe('#1097 D12: descriptionEn follows its own picture through merge writes'
       sheetDrawPending: { jobId: 'j3', description: 'card', references: [] } }));
     await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
     expect(JSON.stringify(mockTxSet.mock.calls)).not.toContain('descriptionEn');
+  });
+});
+
+describe('place draws as jobs (#1161)', () => {
+  const bgBefore = () => ({
+    id: 'b1',
+    name: 'Hall',
+    description: 'row text',
+    angles: [{ angle: 'medium', imageRef: 'https://cdn/m0.webp', prompt: 'p0', sheetDrawnAt: 500 }],
+    referenceImageRef: 'https://cdn/m0.webp',
+  });
+
+  it('records what the draw started from, and fails on a place that is gone', async () => {
+    await expect(
+      markBackgroundSheetDrawPending('proj', 'b1', { jobId: 'j1', description: 'd', prompt: 'p' })
+    ).rejects.toThrow('not-found');
+    store.set(BG_PATH, bgBefore());
+    await markBackgroundSheetDrawPending('proj', 'b1', { jobId: 'j1', description: 'd', descriptionEn: 'den', prompt: 'p' });
+    expect(store.get(BG_PATH)?.sheetDrawPending).toEqual({
+      jobId: 'j1',
+      description: 'd',
+      descriptionEn: 'den',
+      references: [],
+      prompt: 'p',
+    });
+  });
+
+  it('applies a job once: picture, history of the replaced one, stamp of completed_at, pending cleared', async () => {
+    store.set(BG_PATH, {
+      ...bgBefore(),
+      sheetDrawPending: { jobId: 'j1', description: 'started from', references: [] },
+    });
+    const res = await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'row text', drawnAt: 1000, jobId: 'j1' });
+    expect(res).toMatchObject({ imageRef: 'https://cdn/m1.webp', sheetDrawnAt: 1000 });
+    const doc = bg();
+    expect(doc.angles[0]).toMatchObject({ imageRef: 'https://cdn/m1.webp', sheetDrawnAt: 1000 });
+    expect(doc.sheetDraw).toMatchObject({ imageRef: 'https://cdn/m1.webp', description: 'started from', drawnAt: 1000 });
+    expect(doc.sheetHistory?.map((e) => e.imageRef)).toEqual(['https://cdn/m0.webp']);
+    expect(store.get(BG_PATH)?.sheetDrawPending).toBeNull();
+  });
+
+  it('a replay writes nothing and returns null (reload, second tab)', async () => {
+    store.set(BG_PATH, bgBefore());
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000, jobId: 'j1' });
+    mockTxSet.mockClear();
+    const again = await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000, jobId: 'j1' });
+    expect(again).toBeNull();
+    expect(mockTxSet).not.toHaveBeenCalled();
+    expect(bg().sheetHistory).toHaveLength(1);
+  });
+
+  it('a job older than the picture on the place is not applied', async () => {
+    store.set(BG_PATH, bgBefore());
+    expect(await drawBg({ imageRef: 'https://cdn/old.webp', prompt: 'p', description: 'd', drawnAt: 400, jobId: 'old' })).toBeNull();
+  });
+
+  it("uses the row's text when the pending record is for another job", async () => {
+    store.set(BG_PATH, { ...bgBefore(), sheetDrawPending: { jobId: 'other', description: 'not mine', references: [] } });
+    await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'row text', drawnAt: 1000, jobId: 'j1' });
+    expect(bg().sheetDraw).toMatchObject({ description: 'row text' });
+  });
+
+  it('keeps a prompt edited while the place drew', async () => {
+    store.set(BG_PATH, {
+      ...bgBefore(),
+      angles: [{ angle: 'medium', imageRef: 'https://cdn/m0.webp', prompt: 'my words', promptBasis: 'basis', sheetDrawnAt: 500 }],
+    });
+    const res = await drawBg({ imageRef: 'https://cdn/m1.webp', prompt: 'sent', description: 'd', drawnAt: 1000, jobId: 'j1' });
+    expect(bg().angles[0]).toMatchObject({ prompt: 'my words', promptBasis: 'basis' });
+    expect(bg().sheetDraw).toMatchObject({ prompt: 'sent' });
+    expect(res).toMatchObject({ prompt: 'my words' });
   });
 });

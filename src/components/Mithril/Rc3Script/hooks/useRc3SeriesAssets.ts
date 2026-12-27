@@ -7,6 +7,7 @@ import {
   applyRc3SeriesSheet,
   type Rc3SeriesAssets,
   type Rc3SeriesSheetOffer,
+  type Rc3SeriesSheetReference,
 } from '@/lib/rc3/rc3SeriesAssets';
 
 export interface UseRc3SeriesAssets {
@@ -15,6 +16,13 @@ export interface UseRc3SeriesAssets {
   busy: string | null;
   error: { entityId: string; message: string } | null;
   offerFor: (entityId: string) => Rc3SeriesSheetOffer | null;
+  /**
+   * The series sheet of this person at another age, for a draw to anchor on (never offered for reuse). A canon offer
+   * counts as one (spec D4): the master sheet's age is unknown.
+   */
+  referenceFor: (entityId: string) => Rc3SeriesSheetReference | null;
+  /** The offer a batch reuses: an episode's own sheet, never a canon one. */
+  reuseFor: (entityId: string) => Rc3SeriesSheetOffer | null;
   apply: (offer: Rc3SeriesSheetOffer) => Promise<boolean>;
 }
 
@@ -46,6 +54,33 @@ export function useRc3SeriesAssets(projectId: string | null, enabled: boolean, r
     [assets]
   );
 
+  const reuseFor = useCallback(
+    (entityId: string) => {
+      const offer = offerFor(entityId);
+      return offer && offer.source !== 'canon' ? offer : null;
+    },
+    [offerFor]
+  );
+
+  const referenceFor = useCallback(
+    (entityId: string): Rc3SeriesSheetReference | null => {
+      const own = assets?.references?.find((reference) => reference.entityId === entityId);
+      if (own) return own;
+      const offer = offerFor(entityId);
+      if (!offer || offer.source !== 'canon' || offer.kind !== 'character') return null;
+      return {
+        entityId,
+        fromProjectId: offer.fromProjectId,
+        fromEpisode: offer.fromEpisode,
+        fromId: offer.fromIds[0] ?? entityId,
+        docId: offer.docId,
+        imageRef: offer.imageRef,
+        approved: offer.approved,
+      };
+    },
+    [assets, offerFor]
+  );
+
   const apply = useCallback(
     async (offer: Rc3SeriesSheetOffer) => {
       if (!projectId) return false;
@@ -65,5 +100,5 @@ export function useRc3SeriesAssets(projectId: string | null, enabled: boolean, r
     [projectId, load]
   );
 
-  return { assets, busy, error, offerFor, apply };
+  return { assets, busy, error, offerFor, reuseFor, referenceFor, apply };
 }

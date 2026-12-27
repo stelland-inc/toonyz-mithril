@@ -46,8 +46,10 @@ export function useRc3StepOverview(args: {
   selection: Rc3Selection;
   story: SourceState | null;
   setupBlock: StorySetupBlock | null;
+  /** #1186: the last three steps are read from the direction's uploaded video. */
+  videoStoryboard?: boolean;
 }): Rc3StepOverview | null {
-  const { projectId, enabled, selection, story, setupBlock } = args;
+  const { projectId, enabled, selection, story, setupBlock, videoStoryboard } = args;
   const live = enabled && projectId !== null;
   const up = useRc3Upstream(projectId, live, 3, selection, story);
 
@@ -135,8 +137,9 @@ export function useRc3StepOverview(args: {
           return { state: of.state, checked: of.state !== 'approved' || of.changes !== null };
         });
     const finalCut = up.storyboard ? rc3FinalCutFacts({ parts: partStates, cuts: plan ? cuts : [] }) : null;
-    return rc3StepOverview({ setupBlock, script, sheets, direction, storyboard, video, finalCut });
+    const finishedVideo = videoStoryboard ? (up.direction?.finishedVideo ?? null) : undefined;
+    return rc3StepOverview({ setupBlock, script, sheets, direction, storyboard, video, finalCut, finishedVideo });
     // `finals.ofPart` is rebuilt every render; its inputs are the ones listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, up, story, setupBlock, plans, plan, clips, cuts, finals.loading, finals.visible, finalLive, partCount, assetSources]);
+  }, [live, up, story, setupBlock, plans, plan, clips, cuts, finals.loading, finals.visible, finalLive, partCount, assetSources, videoStoryboard]);
 }

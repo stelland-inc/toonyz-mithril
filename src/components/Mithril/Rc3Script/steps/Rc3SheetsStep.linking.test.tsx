@@ -118,6 +118,7 @@ vi.mock('../../services/firestore/jobQueue', async (importOriginal) => ({
       if (fs.jobs.get(projectId) === onJobs) fs.jobs.delete(projectId);
     };
   },
+  subscribeToProjectBgJobs: () => () => {},
 }));
 vi.mock('../../hooks/useTranslateOnSave', () => ({ useTranslateOnSave: () => ({ save: fs.translate }) }));
 // Panels of this page that are not about linking.

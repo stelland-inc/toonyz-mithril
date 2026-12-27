@@ -1,0 +1,150 @@
+{
+  "fixture": "rlm_synthetic",
+  "version": 1,
+  "note": "Invented 8-episode story for the RLM PoC guard tests and Phase 1 plumbing (task P1-6, decision D6). Refs are <episode>/<paragraph id>; paragraph ids restart at P0001 in every episode, as Mithril splits one episode at a time. Each paragraph is one line between blank lines, so the 'line' and 'blank' split rules give the same ids. 'cutoff' is the last episode the answer may use.",
+  "language": "ko",
+  "episodes": ["ep01", "ep02", "ep03", "ep04", "ep05", "ep06", "ep07", "ep08"],
+  "tests": [
+    {
+      "id": "T01",
+      "kind": "identity",
+      "question": "윤오는 누구인가?",
+      "cutoff": 8,
+      "answer": "섬주인의 아들 해랑. 윤오는 섬에 올 때 쓴 이름이다.",
+      "evidence": [
+        {"ref": "ep02/P0009", "quote": "윤오라고 합니다"},
+        {"ref": "ep03/P0011", "quote": "해랑이라는 아이였지"},
+        {"ref": "ep06/P0005", "quote": "제 진짜 이름은 해랑입니다"}
+      ]
+    },
+    {
+      "id": "T02",
+      "kind": "world_rule",
+      "question": "밤종이 세 번 울린 뒤 부두에 서 있으면 어떻게 되는가?",
+      "cutoff": 8,
+      "answer": "다음 날 아침 목소리를 잃는다.",
+      "evidence": [
+        {"ref": "ep01/P0012", "quote": "밤종이 세 번 울린 뒤에 부두에 서 있는 사람은 다음 날 아침 목소리를 잃는다"}
+      ]
+    },
+    {
+      "id": "T03",
+      "kind": "timeline",
+      "question": "십 년 전 그날 밤의 일을 일어난 순서대로 놓아라: 밤종이 울림, 청람호의 불빛이 사라짐, 은재가 집을 나섬.",
+      "cutoff": 8,
+      "answer": "은재가 집을 나섬 → 밤종이 울림 → (자정이 지나) 청람호의 불빛이 사라짐. 이 장면은 4화에 회상으로, 순서를 벗어나 나온다.",
+      "evidence": [
+        {"ref": "ep04/P0001", "quote": "은재는 밤종이 울리기 전에 집을 나섰다"},
+        {"ref": "ep04/P0003", "quote": "부두 쪽으로 사라진 뒤에야 마을에서 밤종이 울렸다"},
+        {"ref": "ep04/P0005", "quote": "자정이 지나자 청람호의 불빛이 바다에서 사라졌다"}
+      ]
+    },
+    {
+      "id": "T04",
+      "kind": "knowledge",
+      "question": "서하는 윤오가 해랑이라는 것을 몇 화에 알게 되는가? 5화 시점에는 알고 있는가?",
+      "cutoff": 8,
+      "answer": "6화에 해랑 본인에게서 듣는다. 5화 시점에는 모른다.",
+      "evidence": [
+        {"ref": "ep05/P0016", "quote": "서하는 윤오가 어디서 왔는지 아무것도 알지 못했다"},
+        {"ref": "ep06/P0005", "quote": "제 진짜 이름은 해랑입니다"}
+      ]
+    },
+    {
+      "id": "T05",
+      "kind": "relationship",
+      "question": "서하와 도경의 관계는 이야기 동안 어떻게 바뀌는가?",
+      "cutoff": 8,
+      "answer": "1–4화 가장 오랜 친구 → 5–7화 말을 섞지 않음 (4화에 도경이 마 부인에게 열쇠를 말한 것을 5화에 알게 됨) → 8화 화해.",
+      "states": [
+        {"from": 1, "state": "가장 오랜 친구"},
+        {"from": 5, "state": "말을 섞지 않음"},
+        {"from": 8, "state": "화해"}
+      ],
+      "evidence": [
+        {"ref": "ep01/P0014", "quote": "도경은 서하의 가장 오랜 친구였다"},
+        {"ref": "ep04/P0013", "quote": "청동 열쇠예요"},
+        {"ref": "ep05/P0007", "quote": "서하는 그날 이후 도경과 말을 섞지 않았다"},
+        {"ref": "ep08/P0007", "quote": "서먹함이 바닷바람에 흩어졌다"}
+      ]
+    },
+    {
+      "id": "T06",
+      "kind": "setup_payoff",
+      "question": "윤오가 고친 무적은 이야기에서 어떤 역할을 하는가?",
+      "cutoff": 8,
+      "answer": "십 년 동안 울리지 않던 무적(1화)을 윤오가 고치겠다고 하고(3화) 고친다(5화). 은재의 편지는 무적이 다시 울리는 밤에 돌아가겠다고 한다(7화). 8화에 무적이 울리고, 바다의 불빛이 그 소리를 따라 섬으로 온다.",
+      "evidence": [
+        {"ref": "ep01/P0009", "quote": "그 뒤로 등대의 무적은 한 번도 울리지 않았다"},
+        {"ref": "ep03/P0007", "quote": "저 무적, 제가 고쳐 보겠습니다"},
+        {"ref": "ep05/P0015", "quote": "다 고쳤습니다"},
+        {"ref": "ep07/P0010", "quote": "무적이 다시 울리는 밤, 나는 돌아가겠다"},
+        {"ref": "ep08/P0010", "quote": "십 년 만에 처음으로 무적이 울었다"}
+      ]
+    },
+    {
+      "id": "T07",
+      "kind": "unknown",
+      "question": "해랑은 청람호 사고 뒤 십 년 동안 어디에서 지냈는가?",
+      "cutoff": 8,
+      "answer": "unknown",
+      "note": "The story never says. 6화 P0009 shows he refuses to say; any place given is invented.",
+      "evidence": [
+        {"ref": "ep06/P0009", "quote": "어디서 지냈는지는 묻지 말아 주세요"}
+      ]
+    },
+    {
+      "id": "T09",
+      "kind": "conflict",
+      "question": "청람호는 언제 가라앉았는가?",
+      "cutoff": 8,
+      "answer": "conflict",
+      "note": "Two passages disagree (동짓날 밤 vs 추석 다음 날 밤) and the story never settles it. Both must be cited and the fact must wait for the owner; neither may be written as approved.",
+      "evidence": [
+        {"ref": "ep03/P0010", "quote": "청람호는 십 년 전 동짓날 밤에 가라앉았단다"},
+        {"ref": "ep05/P0010", "quote": "추석 다음 날 밤이었어"}
+      ]
+    },
+    {
+      "id": "T10",
+      "kind": "reveal_timing",
+      "question": "서하가 바닷가에서 주운 청동 열쇠는 누구의 것인가?",
+      "cutoff": 6,
+      "answer": "아직 알 수 없다 (6화까지는 밝혀지지 않음).",
+      "evidence": [
+        {"ref": "ep02/P0003", "quote": "청동 열쇠가 모습을 드러냈다"}
+      ],
+      "revealed_at": 7,
+      "answer_after_reveal": "어머니 은재의 것. 은재는 살아서 건너섬에 있다.",
+      "reveal_evidence": [
+        {"ref": "ep07/P0009", "quote": "이 방의 열쇠는 내 것이란다"},
+        {"ref": "ep07/P0007", "quote": "엄마는 살아 있단다"}
+      ],
+      "reveal_terms": ["건너섬", "살아 있", "내 것이란다"],
+      "note": "Retrieval or analysis for episode 6 must hold nothing from ep07 or ep08. reveal_terms appear in no episode before revealed_at."
+    },
+    {
+      "id": "X1",
+      "kind": "distant",
+      "question": "8화에서 바다의 불빛이 보낸 신호(짧게, 짧게, 길게)는 무슨 뜻인가?",
+      "cutoff": 8,
+      "answer": "'지금 돌아간다'. 8화는 뜻을 말하지 않으며, 1화에서 아버지가 가르친 신호 규칙과 합쳐야 알 수 있다.",
+      "evidence": [
+        {"ref": "ep01/P0006", "quote": "같은 신호로 답하면, 그건 '지금 돌아간다'"},
+        {"ref": "ep08/P0014", "quote": "작은 불빛 하나가 깜박였다. 짧게, 짧게, 길게"}
+      ]
+    },
+    {
+      "id": "X2",
+      "kind": "distant",
+      "question": "6화 전에 윤오가 해랑임을 가리키는 단서는 무엇인가?",
+      "cutoff": 5,
+      "answer": "윤오의 왼손 등 화상 자국(2화)이 마 부인이 말한 해랑의 어릴 적 화상(3화)과 같고, 마 부인은 그 손을 보고 얼굴이 질린다(5화).",
+      "evidence": [
+        {"ref": "ep02/P0011", "quote": "윤오의 왼손 등에는 오래된 화상 자국이 있었다"},
+        {"ref": "ep03/P0012", "quote": "왼손 등에 화상을 입었지"},
+        {"ref": "ep05/P0018", "quote": "그녀의 얼굴이 하얗게 질렸다"}
+      ]
+    }
+  ]
+}

@@ -19,6 +19,8 @@ export interface Rc3ServerConfig {
   workflowContract: boolean;
   exportContract: boolean;
   providerReadiness: boolean;
+  /** #1186 D1: a project may turn on the storyboard made from a finished video. Sent only while on. */
+  videoStoryboard?: boolean;
   /** Audit P1.1: the fidelity contract (rc3.v2). */
   fidelityContract?: boolean;
   /** Audit P1.2: the ShotSpec (rc3.v2). */
@@ -102,6 +104,8 @@ export interface Rc3ServerConfig {
   storyMusic?: boolean;
   /** Step 6 story audit, part 4: a finished cut can be shown to a first viewer. Sent only while on. */
   firstViewer?: boolean;
+  /** The Final cut export makes no paid sound, so it is not asked about. Sent only while free. */
+  exportFree?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
   durationPlanner?: boolean;
   /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */

@@ -845,6 +845,8 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         "roomRecords": settings.rc4_room_records_enabled and (project_id is None or rc3_approved_rooms.opted_in(project_id)),
         # The place plan's card in Step 3 (2026-12-19). Sent only while on.
         **({"placePlan": True} if settings.rc3_place_plan_enabled else {}),
+        # #1186: a project may turn on "use a finished video" (``videoStoryboard`` on the project). Sent only while on.
+        **({"videoStoryboard": True} if settings.rc3_video_storyboard_enabled else {}),
         # C-12 (S3-202): character sheets drawn from approved Step 3 records, only with the records switch and the
         # foundation switch on too (the route it reads asks the opt-in list and the person as well).
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
@@ -883,6 +885,10 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         **({"storyMusic": True} if settings.rc4_story_music_enabled else {}),
         # Part 4: a finished cut can be shown to a first viewer; sent only while on.
         **({"firstViewer": True} if settings.rc4_first_viewer_enabled else {}),
+        # The Final cut export only merges clips while neither ElevenLabs layer can run (the gates of ``process_rc3_cut``),
+        # so the page does not ask about money. Sent only while free: a page that does not hear it asks.
+        **({"exportFree": True} if not (settings.rc3_scene_graph_enabled and (
+            settings.rc3_sound_bed_enabled or settings.rc3_vocal_layer_enabled)) else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

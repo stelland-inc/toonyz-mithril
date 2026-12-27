@@ -36,6 +36,11 @@ class ImageGenerateRequest(BaseModel):
     # Introduce the references without their numbers: with five pictures of one place, the numbers were drawn into the
     # frame beside the things they show (S04_SH02 of the 2026-12-19 paid test). Not part of the request's record.
     reference_unnumbered: bool = Field(default=False, exclude=True)
+    # Send the references right after the prompt, with no header and no line of their own: the prompt already says what
+    # each picture is and what to take from it. An RC3 place (#1161) is drawn this way, as the page route drew it; the
+    # usual header ("reproduce the subject faithfully", "named references") would contradict its home line. Not part
+    # of the request's record.
+    reference_bare: bool = Field(default=False, exclude=True)
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
     # A finished image to EDIT rather than take inspiration from. Sent unlabelled: the

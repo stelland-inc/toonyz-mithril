@@ -26,7 +26,7 @@ vi.mock('../../MithrilContext', () => ({
 }));
 const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
 vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => rc3Config.value }));
-vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe }));
+vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe, subscribeToProjectBgJobs: () => () => {} }));
 vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: vi.fn(),
