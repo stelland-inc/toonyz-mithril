@@ -2907,7 +2907,7 @@ put back exactly while nothing else has changed.
 How it is held:
 
 - **One paid call at most for each press.** No retry of any kind, no repair, no second provider call for a reply that is not JSON. The server
-  compares the most it can cost with the maximum the person was shown, and limits the length of the reply to match. A task delivered twice is taken once.
+  compares the most it can cost with the maximum the person was shown, and limits the length of the reply to match. A task delivered twice is taken once. Google's library is told not to resend by itself.
 - **Other shots cannot change.** The reply is not trusted about it: only the rows of the people and doors that were decided about, in the shots that
   were, are taken from it; the rest is what was stored. A result in which anybody else would still be otherwise in another shot, of this scene or
   a later one, is refused. **Not so with own words among the decisions**: code cannot know whom they mean, so that whole shot is taken, and the
@@ -2922,7 +2922,7 @@ How it is held:
 | Free validation | Six stagings Gemini made earlier, played again with invented replies: 350 right corrections: 310 read as done, 40 refused, see (2) below; 350 replies that corrected nothing, none read as done; the same corrections among changes nobody asked for gave the same result, and none of those reached a locked shot |
 | Tests | Unit, page, switch matrix (195 of 195, no driven request changes) and closure files, on the final code; the backend parts concerned have one failure, which the base has too; emulator 7 of 7 (two starts at once, one task delivered twice, an approval and another change at once). Not run: the full backend suite, three seeds, Python 3.11 (one phase end is planned for all of stage 4) |
 | Independently reviewed | 2026-12-25, by one reviewer who did not write it. First NOT READY (three High: a result that had lost the chosen person was offered as "cannot be told"; somebody to be seen from the start could never be put there, and was charged each time; somebody else could change the whole next scene). Second round NOT READY (High: a right correction was refused when the person wore a bag with something in it). Third, narrow: READY WITH CONDITIONS, no High. Its condition (a change to what the corrected person carries was not said) is fixed and tested, and was not reviewed again. Accepted, Low: number (3) below |
-| Paid validation | **None yet.** Whether Gemini corrects what it is asked to is not known; the invented replies only show what is done with an answer |
+| Paid validation | One small trial, 2026-12-25, on the owner's yes, $1.04: six stored stagings with 13 planted mistakes, one request each. 13 of 13 decisions done as chosen, nothing else changed, six of six could be approved and undone exactly. It is no rate: short scenes, planted mistakes, no page, queue or store. An answer in own words that differs from the Direction makes the app ask once more |
 
 Before it is turned on: (1) a small paid check on real scenes, with its own permission. (2) A correction that makes a later, locked shot impossible
 (somebody moved out of the room whose door they open next) is refused **after** the call was paid for: the page says so, and another answer or an

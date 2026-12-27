@@ -141,3 +141,29 @@ def test_a_reply_that_is_not_json_keeps_what_it_cost():
     with pytest.raises(ValueError, match="not JSON") as raised:
         asyncio.run(generate_structured_with_client(client, "gemini-2.5-pro", "p", SCHEMA, max_retries=1, once=True, meta={"stage": "t"}))
     assert raised.value.usage.input_tokens == 1
+
+
+def test_a_dropped_connection_is_not_sent_again_by_googles_library():
+    """Its library sends a request again by itself when the connection drops: the first one may have been at work already, and is billed.
+    A real connection to this machine, in a process of its own."""
+    code = """
+import asyncio, os
+hits = 0
+async def drop(reader, writer):
+    global hits
+    await reader.readuntil(b"\\r\\n\\r\\n")
+    hits += 1
+    writer.close()
+async def main():
+    server = await asyncio.start_server(drop, "127.0.0.1", 0)
+    os.environ["GOOGLE_GEMINI_BASE_URL"] = "http://127.0.0.1:%d" % server.sockets[0].getsockname()[1]
+    from app.providers.llm.gemini import GeminiLLMProvider
+    try:
+        await GeminiLLMProvider().generate_structured("gemini-2.5-pro", "p", {"type": "object"}, api_key="none", max_retries=1, once=True)
+    except Exception as error:
+        print("ended with", type(error).__name__)
+    print("requests", hits)
+asyncio.run(main())
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={**os.environ, "GEMINI_API_KEY": ""})
+    assert "requests 1" in done.stdout and "ended with" in done.stdout, done.stdout + done.stderr

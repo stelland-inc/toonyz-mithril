@@ -580,8 +580,12 @@ class GeminiLLMProvider(LLMProvider):
         once: bool = False,
     ) -> tuple[Any, Usage]:
         from google import genai
+        from google.genai import types
 
-        client = genai.Client(api_key=api_key)
+        # Google's own library sends a request again when the connection drops, unless it is told how often it may: one that was
+        # already at work would be paid twice.
+        only = {"http_options": types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))} if once else {}
+        client = genai.Client(api_key=api_key, **only)
         result, usage_metadata = await generate_structured_with_client(
             client,
             model,
