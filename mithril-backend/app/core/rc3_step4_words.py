@@ -305,17 +305,23 @@ _EN_COME = (r"(?<!not )(?<!never )(?<!without )\breveal(?:s|ing|ed)?\s(?:the|an?
             r"(?:(?!(?:by|near|with|at|in|on|under|behind|beside|and|of|from|to|as|that|over|against)\b)[\w-]+\s){0,2}?")
 
 
+# what may follow the name, so that "the bed sheets" and "침대 시트" are not the bed
+_KO_AFTER = r"(?=[이가을를은는에로도과와]|\s(?:앞|뒤|옆|위|아래|안|속|쪽)|\s*(?:[.,;:!?\n)]|$))"
+_EN_AFTER = (r"(?=\s*(?:[.,;:!?\n)]|$)|\s(?:by|near|with|at|in|inside|on|under|behind|beside|beyond|and|from|to|as|that|which|standing|"
+             r"lying|leaning|hidden)\b)")
+
+
 def comes_to_light(direction: dict[str, Any] | None, shot_id: str, record: dict[str, Any]) -> set[str]:
     """The things of the place that this shot itself brings to light, by its approved words after the opening ("he parts the branches, and
-    the carrier shows"): its first picture has them hidden still. Never what its opening, or any words of a shot of the scene before it, name."""
+    the carrier shows"), never those of the framing, which tell what is in plain sight: its first picture has them hidden still. Never what its opening, or any words of a shot of the scene before it, name."""
     shots = (direction or {}).get("shots") or []
     shot = next((s for s in shots if s.get("shot_id") == shot_id), None)
     if not shot:
         return set()
-    told = "\n".join(str(x) for x in (*(shot.get(k) or "" for k in ("composition", "focus", "camera_movement", "exit_state")),
+    told = "\n".join(str(x) for x in (*(shot.get(k) or "" for k in ("camera_movement", "exit_state")),
                                       *(a.get("instruction") or "" for a in shot.get("acting") or [] if isinstance(a, dict))))
     out = {key for pattern, key in _names(record)
-           if re.search(f"(?:{pattern}){_KO_COMES}|{_KO_COME}(?:{pattern})(?!의)|(?:{pattern}){_EN_COMES}|{_EN_COME}(?:{pattern})(?!['’]s| of\\b)", told, re.I)}
+           if re.search(f"(?:{pattern}){_KO_COMES}|{_KO_COME}(?:{pattern}){_KO_AFTER}|(?:{pattern}){_EN_COMES}|{_EN_COME}(?:{pattern}){_EN_AFTER}", told, re.I)}
     if out:
         out -= {k for k, v in named({"entry_state": shot.get("entry_state")}, record).items() if v["first"]}
         for s in shots[:shots.index(shot)]:

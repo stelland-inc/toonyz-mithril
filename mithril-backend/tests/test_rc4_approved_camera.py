@@ -114,6 +114,12 @@ def test_two_who_hold_the_same_one_do_not_stand_in_each_other():
     assert len(held) == 2 and _between({"placed": out}, "C_A", "C_G") >= 2 * wm.BODY and out["C_B"] == placed["C_B"]
 
 
+@pytest.mark.parametrize("said", ["넓은 구도에 지게가 선명하게 드러난다.", "A wide shot reveals the back-carrier with rice around them."])
+def test_the_framing_tells_what_is_in_plain_sight(said):
+    shot = {"shot_id": "S1", "scene_id": "A", "entry_state": "Ana waits.", "composition": said, "focus": said, "acting": []}
+    assert words.comes_to_light({"shots": [shot]}, "S1", CACHE) == set()
+
+
 def test_only_who_is_in_the_picture_is_in_the_way_of_two():
     """He hid under the mat, on record right between the two (paid test 5D-4 S01_SH06)."""
     placed = _at(C_A=(4, 6, "standing"), C_G=(4.5, 6, "standing"), C_B=(5, 6, "standing"))
@@ -322,10 +328,11 @@ CACHE = {"objects": [{"objectId": "carrier", "label": "back-carrier with rice", 
     ("Ana waits.", "From behind the old willow tree appears the edge of the roof.", set()),
     ("Ana waits.", "It never reveals the back-carrier with rice.", set()),
     ("막동이 서 있다.", "지게가 놓인 마당에 드러눕는다.", set()), ("막동이 서 있다.", "나타난 남자가 지게에 앉는다.", set()),
+    ("Ana waits.", "The cloth slips, revealing the willow tree branches.", set()), ("막동이 서 있다.", "드러난 지게 끈을 잡는다.", set()),
     ("막동이 서 있다.", "지게가 드러나지 않는다.", set()), ("막동이 서 있다.", "버드나무가 선 길로 남자가 모습을 드러낸다.", set()),
     ("막동이 서 있다.", "드러난 버드나무의 그늘에 남자가 있다.", set())])
 def test_what_the_shot_brings_to_light_is_hidden_in_its_first_picture(opening, later, hidden):
-    direction = {"shots": [{"shot_id": "S1", "scene_id": "A", "entry_state": opening, "composition": later}]}
+    direction = {"shots": [{"shot_id": "S1", "scene_id": "A", "entry_state": opening, "exit_state": later}]}
     assert words.comes_to_light(direction, "S1", CACHE) == hidden
     marked = ap.without_hidden(CACHE, {"direction": direction}, "S1", {"holding": {}, "stayedAt": {}})["objects"]
     assert {o["objectId"] for o in marked if o.get(wm.LEFT_OUT)} == hidden
