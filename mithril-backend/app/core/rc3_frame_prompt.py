@@ -689,10 +689,30 @@ FIXED_PLACE = ("The place is the same in every picture: only the camera moves, a
 FRONT_AREA = 0.01  # of the picture: smaller, and which way it faces hardly shows
 
 
+def _pictured_too(record: dict[str, Any], plan: dict[str, Any], whole: set[str], at_hand: set[str] | frozenset[str],
+                  in_hands: list[str] | None = None) -> list[str]:
+    """What the whole picture of a room shows, and this picture is not to: the thing marked for it (``wm.LEFT_OUT``) and what is clearly
+    outside this frame. The request was silent on a fallen rack, the room's picture was not, and it was drawn (paid test 5D-2, 2026-12-28).
+    Not what is called the same as something that does show, or that somebody has with them (``in_hands``)."""
+    things = [o for o in record.get("objects") or [] if o.get("room") in whole and o.get("label") and not o.get("doorOf")]
+    kept = {it["id"] for it in plan["view"]["items"]} | set(at_hand)
+    called = {it.get("label") for it in plan["view"]["items"]} | {o["label"] for o in things if o["objectId"] in at_hand}
+    away = [o for o in things if o.get(wm.LEFT_OUT)] + wm.out_of_sight(record, plan)
+    return [o["label"] for o in away if o in things and o["objectId"] not in kept and o["label"] not in called and not _with_them(o["label"], in_hands)]
+
+
+def _with_them(label: str, in_hands: list[str] | None) -> bool:
+    """Whether somebody has a thing of this name with them: a request that has it in her hand cannot say it is not drawn."""
+    from app.core import rc4_clip_story  # noqa: PLC0415 - it reads this module
+
+    return any(rc4_clip_story.same_thing(label, said) for said in in_hands or [])
+
+
 def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str], whole: set[str],
-                named: set[str] | None = None, at_hand: set[str] | frozenset[str] = frozenset()) -> list[str]:
-    """What is in the frame and where. ``pictured``: the things whose own picture goes with this request (it shows how
-    they look, so no words say it again); ``whole``: the rooms whose picture does, and so their walls and floor."""
+                named: set[str] | None = None, at_hand: set[str] | frozenset[str] = frozenset(), from_approved: bool = False,
+                in_hands: list[str] | None = None) -> list[str]:
+    """What is in the frame and where. ``from_approved``, ``in_hands`` (stage 5): ``_pictured_too``. ``pictured``: the things
+    whose own picture goes with this request (it shows how they look, so no words say it again); ``whole``: the rooms whose picture does, and so their walls and floor."""
     rooms, cam, seen = wm._rooms(record), plan["camera"], plan["view"]
     entered = wm.in_doorway(record, plan)
     room = rooms.get(entered or cam["room"]) or {}
@@ -794,6 +814,10 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
         gone = [g for g in gone if g not in held]
     # what a picture sent with this shows of this room and this camera does not
     gone += [o["label"] for o in wm.out_of_sight(record, plan) if o["objectId"] in pictured and o["label"] not in gone]
+    if from_approved:
+        shown_there = {t["label"] for gap in plan.get("gaps") or [] for t in rc4_background.told(gap, named)}
+        more = _pictured_too(record, plan, whole, at_hand, in_hands)
+        gone = [g for g in dict.fromkeys([*gone, *(g for g in more if g not in shown_there)]) if not _with_them(g, in_hands)]
     if gone:
         out.append(f"- In the room's picture but out of sight from here, so not drawn: {', '.join(gone)}.")
     for room_id in plan["references"]["missing"]:
@@ -887,9 +911,11 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
                     words=words, beyond_door=behind_doors(record, plan), now=now, acted=acted,
                     nearer=door_is_nearer(record, plan), touching=touching, doorways=wm.doorway_lines(record, plan))
-    at_hand = at_their_hands(record, plan, contacts or [], {str(c["name"]) for c in cast}, set(rc3_step4_words.named(words, record)) if words else None)
+    at_hand = at_their_hands(record, plan, contacts or [], {str(c["name"]) for c in cast}, set(rc3_step4_words.named(words, record)) if words else None,
+                             pictured | {str(o["objectId"]) for o in record.get("objects") or [] if o.get("room") in whole})
     held_ids = {c["id"] for c in at_hand}
-    place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None, at_hand=held_ids)
+    place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None, at_hand=held_ids,
+                        from_approved=contacts is not None, in_hands=[str(p.get("description") or "") for p in spec.get("props") or [] if p.get("heldBy")])
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))
     held = [x for x in staged["held"] if any(str(c["name"]) in x for c in cast) and not wm.in_doorway(record, plan)
@@ -971,10 +997,11 @@ def _roomy(plan: dict[str, Any], cast: list[dict[str, Any]]) -> bool:
 
 
 def at_their_hands(record: dict[str, Any], plan: dict[str, Any], contacts: list[dict[str, str]], cast: set[str],
-                   named: set[str] | None = None) -> list[dict[str, str]]:
+                   named: set[str] | None = None, pictured: set[str] | frozenset[str] = frozenset()) -> list[dict[str, str]]:
     """``[{"id", "line"}]``: the things and doors of the place somebody of this picture touches while the plan does not show them. The
     place's drawing has them metres away, or behind the very person; the request then said "grips the red wheel" and "leave the red
-    wheel out" at once, and a second wheel was drawn (paid test 5D, 2026-12-28)."""
+    wheel out" at once, and a second wheel was drawn (paid test 5D, 2026-12-28). ``pictured``: the things a picture sent with the request
+    shows; it still put the wheel on its wall as well in one of two (5D-2)."""
     hidden = set(plan.get("hiddenBy") or {})
     seen = {it["id"] for it in plan["view"]["items"]} | {t["id"] for gap in plan.get("gaps") or [] for t in rc4_background.told(gap, named)}
     labels = {**{o["objectId"]: o.get("label") for o in record.get("objects") or []},
@@ -992,6 +1019,10 @@ def at_their_hands(record: dict[str, Any], plan: dict[str, Any], contacts: list[
             alone = sum(str(x or "") == label for x in labels.values()) == 1
             out[c["id"]] = {"id": c["id"], "line": f"{said} {f'That is the only {label} of this picture: it' if alone else 'It'} is right there at "
                                                    f"{c['name']}, drawn once where the frame shows that part{', and nowhere else' if alone else ''}."}
+    fixed = {str(o["objectId"]) for o in record.get("objects") or []}
+    for key, c in out.items():
+        if key in pictured and key in fixed and "nowhere else" in c["line"]:
+            c["line"] += " It is the same one the room's picture shows: not copied from there a second time."
     return list(out.values())
 
 
