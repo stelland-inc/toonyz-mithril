@@ -426,6 +426,24 @@ describe('Rc3Script page', () => {
     expect(screen.queryByText(partLabel(1, 1))).toBeNull();
   });
 
+  it('marks a run by what its source analyzer did, and leaves a run without one unmarked (RLM PoC)', async () => {
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([
+        { ...partRun('rlm-lost', 0, 'A'), sourceAnalyzer: { analyzer: 'rlm', status: 'FAILED', facts: [] } },
+        { ...partRun('rlm', 0, 'B'), sourceAnalyzer: { analyzer: 'rlm', status: 'OK', facts: [{}, {}] } },
+        { ...partRun('rag', 0, 'C'), sourceAnalyzer: { analyzer: 'rag', status: 'STOPPED', facts: [] } },
+        partRun('none', 0, 'D'),
+      ]);
+      return () => {};
+    });
+    renderPage();
+    const row = (seq: number) => screen.getByText(partLabel(1, seq)).closest('button')?.textContent;
+    await waitFor(() => expect(row(4)).toContain(t('rc3_script_analyzer_failed').replace('{name}', 'RLM')));
+    expect(row(3)).toContain(t('rc3_script_analyzer_facts').replace('{name}', 'RLM').replace('{n}', '2'));
+    expect(row(2)).toContain(t('rc3_script_analyzer_failed').replace('{name}', 'RAG'));
+    expect(row(1)).not.toMatch(/RLM|RAG/);
+  });
+
   it('will not approve a script of an earlier story, and says why (audit RC3-03)', async () => {
     mithrilState.storySourceState = { digests: null, revision: 'now', appliedAt: null };
     const run = (id: string, revision: string, story: string) => ({

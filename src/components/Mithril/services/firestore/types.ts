@@ -5135,6 +5135,8 @@ export interface Rc3Run {
   sceneTimelineAnchors?: Record<string, { start?: boolean; projectId?: string; sceneId?: string | null }>;
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  /** RLM PoC: the analyzer that read the episodes so far for this script (backend `source_analyzer`). Absent when off. */
+  sourceAnalyzer?: { analyzer: 'rag' | 'rlm'; status: 'OK' | 'STOPPED' | 'FAILED'; facts: unknown[] };
   storyPack: Record<string, unknown> | null;
   storyIssues: Rc3Issue[];
   script: Record<string, unknown> | null;

@@ -728,6 +728,22 @@ isRc3VoiceoverEnabled() ? (
                   <span className={cn("font-mono text-xs", active ? "text-ink" : muted ? "text-ink-subtle" : "text-ink-muted")}>
                     {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
                   </span>
+                  {run.sourceAnalyzer && (
+                    // RLM PoC: what happened on this run, not the setting; a failed analyzer leaves a script without facts.
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                        run.sourceAnalyzer.status === "OK"
+                          ? "border-line text-ink-muted"
+                          : "border-status-draft/30 bg-status-draft/10 text-status-draft"
+                      )}
+                    >
+                      {interpolate(
+                        t(run.sourceAnalyzer.status === "OK" ? "rc3_script_analyzer_facts" : "rc3_script_analyzer_failed"),
+                        { name: run.sourceAnalyzer.analyzer.toUpperCase(), n: run.sourceAnalyzer.facts.length }
+                      )}
+                    </span>
+                  )}
                   {runSourceMatch(run, storySourceState) === "outdated" && (
                     <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
                       {t(
