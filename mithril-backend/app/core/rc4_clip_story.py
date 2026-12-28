@@ -414,6 +414,39 @@ def same_thing(one: str, other: str) -> bool:
     return any(noun(a, b) and (not about_a or not about_b or bool(about_a & about_b)) for a, about_a in of(one) for b, about_b in of(other))
 
 
+# such a name says what it shows, not where it is
+_SHOWS_IT = re.compile(r"사진|그림|지도|초상|조각|인형|\b(?:statue|carving|doll|photo(?:graph)?|picture|painting|drawing|sketch|portrait|poster|postcard|print|map|model|figurine)s?\b", re.I)
+# only words that say it was lying there. Not "in": the vase of "flowers in a vase" is in the hand too; nor "on" alone: "food on a tray"
+_LAY_THERE = r"(?:(?:still|now|neatly|loosely|carefully|half) )?(?:draped|hanging|hung|lying|laid|placed|leaning|resting|propped|sitting|standing)"
+# what may well be in the hand with the thing on it, however big the place's record has it (one without a size gets a default one)
+_CARRIED_TOO = re.compile(r"(?:쟁반|접시|바구니|상자|그릇|방석|쿠션|받침|판|책|천)$|\b(?:tray|plate|platter|saucer|dish|bowl|basket|box|case|cushion|pillow|board|clipboard|book|cloth)s?$", re.I)
+_THERE = r"on top of|next to|in front of|on|atop|over|across|under|beneath|behind|beside|by|near|against"
+_LAY_THERE_KO = r"(?:놓인|놓여진|걸린|걸쳐진|올려진|세워진|기대진|(?:놓여|걸려|걸쳐|세워져|기대어)\s?(?:있는|있던)|(?:걸쳐|올려|세워|기대)\s?(?:놓은|둔))"
+
+
+def off_its_place(name: str, places: list[str]) -> str:
+    """The name of a thing in somebody's hand without where it lay before: "wet towel" of "wet towel draped on the bench", "젖은 수건" of
+    "벤치에 걸쳐진 젖은 수건". The name brought the bench along, into another room (paid test 5D-3, 2026-12-29). Only where the words say
+    that it lay at one of ``places``, the furniture of the approved place; what is not plainly said so stays as it is."""
+    if _SHOWS_IT.search(name):
+        return name
+    for place in sorted({p.strip() for p in places if p and p.strip() and not _CARRIED_TOO.search(p.strip())}, key=len, reverse=True):
+        if re.search(r"[가-힣]", place):
+            m = re.match(rf"(?:\S+\s+)?{re.escape(place)}(?:\s*(?:위|옆|밑|아래|앞|뒤))?에\s+{_LAY_THERE_KO}\s+(\S.*)$", name.strip())
+            if m:
+                return m[1]
+            continue
+        # to the end of the name, or of this part of it: "draped on the old bench, still wet"
+        m = re.match(rf"([^,]*?[^\s,]),?\s+{_LAY_THERE}\s+(?:{_THERE})\s+(?:(?:the|a|an|its|his|her|their)\s+)?(?:[\w'-]+\s+){{0,2}}?{re.escape(place)}\s*(?=,|$)(.*)$",
+                     name.strip(), re.I)
+        if m and (last := m[1].split()[-1].lower()) not in _NOT_ITS_END and not last.endswith("ly"):
+            return m[1] + m[2]
+    return name
+
+
+_NOT_ITS_END = frozenset("a an and are be been found from in is left lying of on or seen still that the to was were which with".split())
+
+
 def _maybe_says(text: str, names: list[str]) -> bool:
     """Whether ``text`` may speak of the thing: any word of its name, its colour or stuff too ("the papers" for "folded paper contract").
     Where a name gives nothing to ask for (one syllable, a whole sentence in Korean), it may."""
