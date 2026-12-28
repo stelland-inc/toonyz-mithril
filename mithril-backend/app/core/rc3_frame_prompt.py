@@ -296,12 +296,14 @@ def face_only(performance: str | None) -> str | None:
 
 
 def by_name(text: str | None, names: dict[str, str]) -> str | None:
-    """``text`` with the doors called what the place calls them (``rc4_approved_picture.doors_by_name``)."""
-    for said in sorted(names, key=len, reverse=True):
-        # "gripping the handle of the lane door"; what somebody looks at is found by its bare name (``_gaze``)
-        text = re.sub(rf"((?:looking at|facing|\bthe|\ban?) )?(?<!\w){re.escape(said)}(?!\w)",
-                      lambda m, to=names[said]: f"{m[1]}{to}" if m[1] else wm._the(to), text, flags=re.I) if text else text
-    return text
+    """``text`` with the doors called what the place calls them (``rc4_approved_picture.doors_by_name``), all at once: a name just given is
+    not read again. "Gripping the handle of the lane door"; what somebody looks at is found by its bare name (``_gaze``)."""
+    if not text or not names:
+        return text
+    known = {said.lower(): name for said, name in names.items()}
+    ways = "|".join(re.escape(said) for said in sorted(names, key=len, reverse=True))
+    return re.sub(rf"((?:looking at|facing|\bthe|\ban?) )?(?<!\w)({ways})(?!\w| of\b)",
+                  lambda m: f"{m[1]}{known[m[2].lower()]}" if m[1] else wm._the(known[m[2].lower()]), text, flags=re.I)
 
 
 NEW_HAIR = "hair now: "
@@ -902,12 +904,13 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                   if (o.get("objectId") or o.get("openingId")) in opening}
         gone = [g for g in dict.fromkeys([*gone, *(g for g in more if g not in shown_there)]) if not _with_them(g, in_hands) and g not in theirs]
         # an approved door this camera does not reach was not spoken of at all, and was drawn, shut or open as it came (paid test 5D-4)
+        ways = {*(plan.get("inDoorways") or {}).values(), (plan.get("inDoorway") or {}).get("openingId"), *(g.get("openingId") for g in plan.get("gaps") or [])}
         away = [] if entered else [o for o in record.get("openings") or [] if o.get("kind") == "door" and cam["room"] in (o.get("rooms") or [])
-                                   and o["openingId"] not in {it["id"] for it in seen["items"]} | through | set(at_hand) | set(opening)
+                                   and o["openingId"] not in {it["id"] for it in seen["items"]} | through | set(at_hand) | set(opening) | ways
                                    and (plan.get("doors") or {}).get(o["openingId"]) in ("open", "closed", "ajar") and not _with_them(str(o["label"]), in_hands)]
         gone = [g for g in gone if g not in {o["label"] for o in away}]
         out.extend(f"- {wm._cap(wm._the(o['label']))} is out of this camera's view, so not drawn; should any of it show after all, it is "
-                   f"{'half open' if plan['doors'][o['openingId']] == 'ajar' else plan['doors'][o['openingId']]}." for o in away)
+                   f"{'half open' if plan['doors'][o['openingId']] == 'ajar' and o.get('ajarAngle') else plan['doors'][o['openingId']]}." for o in away)
     if gone:
         out.append(f"{NOT_DRAWN}{', '.join(gone)}.")
     for room_id in plan["references"]["missing"]:

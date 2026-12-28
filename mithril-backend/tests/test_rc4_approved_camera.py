@@ -360,12 +360,12 @@ def test_a_feeling_moves_the_face_and_the_opening_the_arms():
 
 
 def test_a_door_is_called_what_the_place_calls_it(monkeypatch):
-    from app.core import rc3_scene_graph as sg
     said = "wooden front door giving onto the lane, opening inward into the Hall"
     graph = {"geography": {"openings": [{"opening_id": "D1", "description": said}, {"opening_id": "D9", "description": "a hatch"}, {"opening_id": "D2"}]}}
     monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: graph)
     monkeypatch.setattr(sg, "_scene", lambda g: g)
-    names = ap.doors_by_name({}, "S1", {"openings": [{"openingId": "D1", "label": "lane door"}, {"openingId": "D2", "label": "back door"}]})
+    record = {"openings": [{"openingId": "lane", "stagingIds": ["D1"], "label": "lane door"}, {"openingId": "D2", "label": "back door"}]}
+    names = ap.doors_by_name({}, "S1", record)
     assert names == {said: "lane door"}
     line = fp.by_name(f"In frame: Ana at screen right, in the middle of Hall, standing, facing {said}.", names)
     assert fp._staged(line)["people"] == {"Ana": "in the middle of Hall, standing"}
@@ -383,7 +383,7 @@ def test_deep_to_the_chest_names_no_chest():
     assert words.without_measures(None) is None and shot["composition"].endswith("into the water.")
 
 
-@pytest.mark.parametrize(("state", "said"), [("closed", "closed"), ("open", "open"), ("ajar", "half open")])
+@pytest.mark.parametrize(("state", "said"), [("closed", "closed"), ("open", "open"), ("ajar", "ajar")])
 def test_an_approved_door_out_of_view_is_told_as_it_is(state, said):
     record = frame._record()
     door = record["openings"][0]
@@ -395,6 +395,14 @@ def test_an_approved_door_out_of_view_is_told_as_it_is(state, said):
     assert line in lines(from_approved=True)
     assert "should any of it show" not in lines(), "the old way is as it was"
     assert "should any of it show" not in lines(from_approved=True, opening={door["openingId"]}), "the approved opening tells of it"
+    for way in ({"inDoorways": {"C_A": door["openingId"]}}, {"gaps": [{"openingId": door["openingId"], "label": door["label"], "state": "open", "room": "HALL", "roomLabel": "Hall",
+                                                                                     "inView": False, "leaf": None, "walls": {}, "things": [], "people": [], "wide": 0.1}]}):
+        kept = {k: away.pop(k, None) for k in way}
+        away.update(way)
+        try:
+            assert "should any of it show" not in lines(from_approved=True), "somebody stands in it, or the camera looks through it"
+        finally:
+            away.update(kept)
     away["doors"] = {}
     assert "should any of it show" not in lines(from_approved=True)
 
@@ -403,3 +411,12 @@ def test_what_somebody_holds_of_a_door_reads_as_a_sentence():
     names = {"iron gate, opening into the yard": "river gate"}
     assert fp.by_name("gripping the bar of iron gate, opening into the yard, standing", names) == "gripping the bar of the river gate, standing"
     assert fp.by_name("beside the iron gate, opening into the yard.", names) == "beside the river gate."
+    assert fp.by_name("facing front door, near door", {"front door": "Lane Door", "door": "Back Door"}) == "facing Lane Door, near Back Door"
+    assert fp.by_name("beside the wooden door of the closet", {"wooden door": "Front Door"}) == "beside the wooden door of the closet"
+
+
+def test_a_description_two_doors_share_names_neither(monkeypatch):
+    graph = {"geography": {"openings": [{"opening_id": "D1", "description": "wooden door"}, {"opening_id": "D2", "description": "Wooden door"}]}}
+    monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: graph)
+    monkeypatch.setattr(sg, "_scene", lambda g: g)
+    assert ap.doors_by_name({}, "S1", {"openings": [{"openingId": "D1", "label": "Yard Door"}, {"openingId": "D2", "label": "Front Door"}]}) == {}

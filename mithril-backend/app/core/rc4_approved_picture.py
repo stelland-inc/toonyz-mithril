@@ -529,15 +529,18 @@ def doors_by_name(direction_doc: dict[str, Any] | None, shot_id: str, record: di
     Map Workshop" was cut at its comma, so somebody stood there "opening inward into the Map Workshop", and nobody could be told to look at
     the "lane door" the picture has (paid test 5D-4, 2026-12-29)."""
     from app.core import rc3_scene_graph as sg  # noqa: PLC0415 - as above
+    from app.core import rc3_world_model as wm  # noqa: PLC0415 - as above
 
     graph = sg._current_graph_with(direction_doc, shot_id)
-    labels = {str(o.get("openingId")): str(o.get("label") or "").strip() for o in record.get("openings") or []}
-    out = {}
+    out: dict[str, str] = {}
+    called: dict[str, set[str]] = {}
     for o in ((sg._scene(graph).get("geography") or {}).get("openings") or []) if graph is not None else []:
-        said, label = str(o.get("description") or "").strip().rstrip("."), labels.get(str(o.get("opening_id")))
+        said = str(o.get("description") or "").strip().rstrip(".")
+        label = str((wm._opening_for(record, o.get("opening_id")) or {}).get("label") or "").strip()
+        called.setdefault(said.lower(), set()).add(label)
         if said and label and said != label:
             out[said] = label
-    return out
+    return {said: label for said, label in out.items() if len(called[said.lower()]) == 1}  # "wooden door" for two doors names neither
 
 
 def wins(picture: dict[str, Any], names: dict[str, str]) -> str:
