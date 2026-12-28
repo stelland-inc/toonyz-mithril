@@ -13,18 +13,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core import rc3_script, rc3_script_step
+from app.core import rc3_fidelity, rc3_script, rc3_script_step
 from app.core.model_routing import Route
 from app.core.rc3_switches import ScriptSwitches
 from app.models.job import JobStatus, JobType
+from app.prompts.rc3_candidates import CANDIDATES, candidate_template
+from app.prompts.rc3_must_have import MUST_HAVE_RULE
 from app.prompts.rc3_script_narrative import (
     NARRATIVE_SCRIPT_TEMPLATES,
     RC3_SCRIPT_NARRATIVE_RULES,
     narrative_script_template,
 )
 from app.prompts.rc3_templates import (
-    ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
+    adaptation_script_template,
 )
 from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.base import Usage
@@ -40,15 +42,30 @@ BASE_PAYLOAD_KEYS = ["brief", "StoryPack", "editorial_contract", "source", "timi
 # --- the 02 templates --------------------------------------------------------------------------------------------------
 
 
+# Every 02 template the handler can pick outside a sandbox candidate, by (canon, must-have points).
+SCRIPT_TEMPLATES = [adaptation_script_template(canon, points) for points in (False, True) for canon in (False, True)]
+
+
 def test_the_plan_templates_are_the_base_plus_the_block_last():
-    for base in (ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT):
+    for base in SCRIPT_TEMPLATES:
         plan_template = narrative_script_template(base)
         assert plan_template.id == f"{base.id}_narrative" and plan_template.version.startswith(base.version)
         assert plan_template.render() == base.render() + "\n\n" + RC3_SCRIPT_NARRATIVE_RULES
         english = ENGLISH_TEMPLATES[plan_template.id].render()
         assert RC3_SCRIPT_NARRATIVE_RULES in english and english.rstrip().endswith("번역하거나 바꾸지 않는다.")
     assert narrative_script_template(SimpleNamespace(id="rc3_adaptation_script_cand_x")) is None
-    assert len(NARRATIVE_SCRIPT_TEMPLATES) == 2
+    assert set(NARRATIVE_SCRIPT_TEMPLATES) == {t.id for t in SCRIPT_TEMPLATES} and len(SCRIPT_TEMPLATES) == 4
+
+
+def test_the_block_gives_the_must_have_points_priority_over_the_plan():
+    """The block says "no scene outside the plan" and "a trade-off alone is no review"; ``MUST_HAVE_RULE`` says a point
+    is never dropped silently. The block's last line settles it for the points. It asks for no issue: a "ready" reply with one
+    is refused by the schema, and the paid script was lost (review 2026-12-28)."""
+    last = RC3_SCRIPT_NARRATIVE_RULES.split("\n")[-1]
+    assert "must_keep_source_refs는 narrative_plan보다 우선한다" in last and "그대로 남긴다" in last and "issues에도 적지 않는다" in last
+    for canon in (False, True):
+        text = narrative_script_template(adaptation_script_template(canon, True)).render()
+        assert text.index(MUST_HAVE_RULE) < text.index(RC3_SCRIPT_NARRATIVE_RULES) and text.endswith(last)
 
 
 def test_the_block_names_allocation_climax_resolution_carriers_and_knowledge():
@@ -434,20 +451,31 @@ async def test_a_long_source_asks_for_up_to_60_beats(env, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_candidate_run_keeps_no_plan(env, monkeypatch):
-    import app.prompts.rc3_script_narrative as narrative
-
-    monkeypatch.setattr(narrative, "narrative_script_template", lambda template: None)
+async def test_a_candidate_run_pays_for_no_plan(env, monkeypatch):
+    """A sandbox candidate's 02 text has no plan variant, so its plan could not be sent: no analysis is made."""
     state = env("action_bridge_60s")
     story, script = _replies(state.doc)
-    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert state.runs.plan_doc.data is not None  # an earlier attempt of the job, before it named a candidate
+    state.runs.doc, state.rows = {}, []
+    name = next(iter(CANDIDATES))
+
+    async def get_project(project_id):
+        return {"rc3Candidate": name}
+
+    state.runs.get_project = get_project
+    monkeypatch.setattr(handler.settings, "rc3_candidates_enabled", True)
+    result = await _run(state, [story, script], True, monkeypatch)
     assert result["run_status"] == "ready"
+    assert len(state.provider.calls) == 2 and len(state.rows) == 2, "01 and 02 only"
     record = state.runs.doc["narrativePlan"]
-    assert record["sentToScript"] is False and record["notSentReason"] == "candidate"
-    assert state.runs.plan_doc.data is None, "the stored plan is not this run's script's plan"
+    assert record == {"status": "skipped", "reason": "no_script_variant", "problems": [], "calls": 0, "model": {}}
+    assert state.runs.plan_doc.data is None, "the earlier plan is not this run's script's plan"
     assert await store.load_narrative_plan("proj-1", "job-1") is None
     assert "narrativeCheck" not in state.runs.doc
-    assert "narrative_plan" not in json.loads(state.provider.calls[2]["prompt"])
+    second = state.provider.calls[1]
+    assert second["system_instruction"] == candidate_template(name, False).render()
+    assert "narrative_plan" not in json.loads(second["prompt"])
 
 
 @pytest.mark.asyncio
@@ -480,3 +508,88 @@ async def test_a_retry_that_falls_back_leaves_no_earlier_plan(env, monkeypatch):
     assert state.runs.doc["narrativePlan"]["status"] == "fallback"
     assert state.runs.plan_doc.data is None
     assert await store.load_narrative_plan("proj-1", "job-1") is None
+
+
+# --- must-have points (#1147) with the plan (bug found 2026-12-28) ---------------------------------------------------------
+
+
+def _with_points(state, monkeypatch, *, canon=False, english=False):
+    """The run's part has a fidelity contract with one must-have point; optionally a series canon, an English project."""
+    text = "\n\n".join(p["text"] for p in state.doc["story"]["paragraphs"])
+    story = rc3_fidelity.run_story({}, text)
+    climax = state.doc["plan"]["climax"]["beat_id"]  # a beat the plan shows: a dropped one would be sent for repair
+    state.point_refs = next(b["source_refs"] for b in state.doc["plan"]["beats"] if b["beat_id"] == climax)
+    contract = {"version": 1, "digest": "c1", "lockedLines": [], **rc3_fidelity.stamp(story),
+                "requiredMoments": [{"momentId": "M1", "sourceRefs": state.point_refs, "description": "The crossing."}]}
+
+    async def get_fidelity_contract(project_id, part_index):
+        return copy.deepcopy(contract)
+
+    async def get_project(project_id):
+        return {"outputLanguage": "en"} if english else {}
+
+    async def series_canon(*args):
+        return [{"id": "NARIN", "name": "Narin"}]
+
+    state.job.part_index = 0
+    state.runs.get_fidelity_contract = get_fidelity_contract
+    state.runs.get_project = get_project
+    monkeypatch.setattr(rc3_calls, "get_rc3_run_service", lambda: state.runs)  # the calls read the output language here
+    monkeypatch.setattr(handler.settings, "rc3_fidelity_contract_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc3_series_canon_enabled", canon)
+    monkeypatch.setattr(handler, "_series_canon", series_canon)
+    return state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("english", [False, True], ids=["ko", "en"])
+@pytest.mark.parametrize("canon", [False, True], ids=["plain", "canon"])
+async def test_a_run_with_must_have_points_is_written_from_its_plan(env, monkeypatch, canon, english):
+    """The paid plan was thrown away here: the two must-have templates had no plan variant."""
+    state = _with_points(env("action_bridge_60s"), monkeypatch, canon=canon, english=english)
+    story, script = _replies(state.doc)
+    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert result.get("run_status") == "ready", (result, state.queue.failures)
+    assert len(state.provider.calls) == 3
+    record = state.runs.doc["narrativePlan"]
+    assert record["status"] == "ready" and record["sentToScript"] is True and "notSentReason" not in record
+    assert await store.load_narrative_plan("proj-1", "job-1") == NarrativePlan.model_validate(state.doc["plan"])
+    assert state.runs.doc["narrativeCheck"]["scriptDigest"]
+    request = state.provider.calls[2]
+    system, sent = request["system_instruction"], json.loads(request["prompt"])
+    assert system.count(MUST_HAVE_RULE) == system.count(RC3_SCRIPT_NARRATIVE_RULES) == 1
+    template = narrative_script_template(adaptation_script_template(canon, True))
+    assert system == (ENGLISH_TEMPLATES[template.id] if english else template).render()
+    assert sent["narrative_plan"]["climax"]["beat_id"] == state.doc["plan"]["climax"]["beat_id"]
+    assert sent["editorial_contract"]["must_keep_source_refs"] == [
+        {"source_refs": state.point_refs, "moment": "The crossing."}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("english", [False, True], ids=["ko", "en"])
+async def test_the_points_the_plan_and_the_scene_rules_go_together(env, monkeypatch, english):
+    from app.prompts.rc3_language import ADAPTATION
+    from app.prompts.rc4_script_scene_rules import SCENE_RULES
+
+    monkeypatch.setattr(handler.settings, "rc4_script_scene_rules_enabled", True)
+    state = _with_points(env("action_bridge_60s"), monkeypatch, canon=True, english=english)
+    story, script = _replies(state.doc)
+    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert result.get("run_status") == "ready", (result, state.queue.failures)
+    system = state.provider.calls[2]["system_instruction"]
+    blocks = [MUST_HAVE_RULE, RC3_SCRIPT_NARRATIVE_RULES, SCENE_RULES[ADAPTATION]]
+    assert [system.count(b) for b in blocks] == [1, 1, 1]
+    assert sorted(blocks, key=system.index) == blocks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("canon", [False, True], ids=["plain", "canon"])
+async def test_off_a_run_with_must_have_points_is_sent_the_must_have_template(env, monkeypatch, canon):
+    state = _with_points(env("action_bridge_60s"), monkeypatch, canon=canon)
+    story, script = _replies(state.doc)
+    await _run(state, [story, script], False, monkeypatch)
+    assert len(state.provider.calls) == 2 and "narrativePlan" not in state.runs.doc
+    second = state.provider.calls[1]
+    assert second["system_instruction"] == adaptation_script_template(canon, True).render()
+    assert "narrative_plan" not in json.loads(second["prompt"])
+    assert second["schema"] == rc3_script.gemini_schema("adaptation")

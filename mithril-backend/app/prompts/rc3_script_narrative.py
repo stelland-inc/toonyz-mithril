@@ -16,10 +16,7 @@ template (the block sits after the language block, which the sibling swaps). Pur
 from __future__ import annotations
 
 from app.prompts.base import PromptTemplate
-from app.prompts.rc3_templates import (
-    ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
-    ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
-)
+from app.prompts.rc3_templates import adaptation_script_template
 
 _HEADER = "## 이야기 계획(narrative_plan) 규칙"
 
@@ -44,11 +41,14 @@ _LINES = (
     "사실을 아는 것처럼 말하거나 행동하지 않는다.",
     "- tradeoffs는 계획이 이 길이를 위해 이미 받아들인 손실이다. 그 손실만을 이유로 status=review로 하지 않는다.",
     "- editorial_contract의 locked_dialogue와 must_keep_source_refs는 narrative_plan보다 우선한다. 계획이 그 대사나 "
-    "순간을 줄이거나 뺐더라도 대본에는 그대로 남기고, 그렇게 한 곳을 issues에 적는다.",
+    "순간을 줄이거나 뺐더라도 대본에는 그대로 남긴다. 그렇게 했다는 이유만으로 status=review로 하지 않고, issues에도 "
+    "적지 않는다.",
 )
 
 RC3_SCRIPT_NARRATIVE_RULES: str = _HEADER + "\n" + "\n".join(_LINES)
-NARRATIVE_VERSION = "narrative-v2"
+# v3: a must-have moment kept against the plan is no issue. The old line asked for one without a status, and a "ready" reply with
+# an issue is refused by the schema (review 2026-12-28).
+NARRATIVE_VERSION = "narrative-v3"
 
 
 def with_narrative_plan(template: PromptTemplate) -> PromptTemplate:
@@ -66,11 +66,12 @@ def with_narrative_plan(template: PromptTemplate) -> PromptTemplate:
     )
 
 
-# The two 02 templates the handler sends (with and without the series canon), each with the block. A sandbox candidate
-# template (#1077) has no variant: such a run stores its plan but sends 02 without it (``narrative_script_template``).
+# Every 02 template ``adaptation_script_template`` can pick (with and without the series canon and the must-have rule),
+# each with the block. The block comes after ``MUST_HAVE_RULE`` and its last line gives the must-have points priority over
+# the plan. A sandbox candidate template (#1077) has no variant: such a run makes no plan (``narrative_script_template``).
 NARRATIVE_SCRIPT_TEMPLATES: dict[str, PromptTemplate] = {
     template.id: with_narrative_plan(template)
-    for template in (ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT)
+    for template in (adaptation_script_template(canon, must_have) for must_have in (False, True) for canon in (False, True))
 }
 
 

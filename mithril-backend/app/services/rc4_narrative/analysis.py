@@ -67,10 +67,11 @@ SCHEMA_NAME = "rc4_narrative_plan"
 BRIEF_FIELDS = ("target_duration_sec", "purpose", "production_conditions", "genre", "dialogue_language")
 MAX_RECORDED_PROBLEMS = 30
 
-# Why a run has no plan (``narrativePlan.reason``); the page words each one.
+# Why a run has no plan (``narrativePlan.reason``); the page words the first three, and says of the rest only that there is no plan.
 SKIP_TRAILER = "trailer"
 SKIP_NO_TARGET = "no_target"
 SKIP_SOURCE_TOO_LONG = "source_too_long"
+SKIP_NO_SCRIPT_VARIANT = "no_script_variant"  # the run's 02 template has no plan variant (a sandbox candidate)
 FALLBACK_CALL_FAILED = "call_failed"
 FALLBACK_STILL_INVALID = "still_invalid"
 FALLBACK_STORE_FAILED = "store_failed"

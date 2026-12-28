@@ -102,7 +102,7 @@ async def test_the_rules_come_with_the_plan_and_the_facts_in_an_english_project(
     assert [first.count(x) for x in (SCENE_RULES[STORY], RC3_SOURCE_FACTS_RULES)] == [1, 1]
     assert [second.count(x) for x in (SCENE_RULES[ADAPTATION], RC3_SOURCE_FACTS_RULES, RC3_SCRIPT_NARRATIVE_RULES)] == [1, 1, 1]
     assert first.endswith(language_lines_en(STORY)) and second.endswith(language_lines_en(ADAPTATION))
-    assert state.runs.doc["calls"][2]["promptVersion"] == "v11.narrative-v2.scene-v1.facts-v1-en"
+    assert state.runs.doc["calls"][2]["promptVersion"] == "v11.narrative-v3.scene-v1.facts-v1-en"
 
 
 @pytest.mark.asyncio

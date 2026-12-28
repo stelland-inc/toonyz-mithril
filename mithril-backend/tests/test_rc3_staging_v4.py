@@ -182,10 +182,11 @@ MUST_HAVE_TEMPLATES = {
 # them. Sandbox registered them without listing them here (this test failed on origin/sandbox 333534d59); added at the
 # 2026-12-16 sandbox sync.
 OPTIMIZER_TEMPLATES = {"rc3_opt_reflect", "rc3_opt_merge", "rc3_opt_conflict"}
-# OpenAI migration Stream B (2026-12-17): the narrative plan's analysis and repair prompts and the two 02 templates that
-# follow the plan (their English siblings are in ENGLISH_1122_TEMPLATES); only with rc4_narrative_plan_enabled (off).
+# OpenAI migration Stream B (2026-12-17): the narrative plan's analysis and repair prompts and the four 02 templates that
+# follow the plan, the two with the must-have rule since 2026-12-28 (their English siblings are in ENGLISH_1122_TEMPLATES); only with rc4_narrative_plan_enabled (off).
 NARRATIVE_TEMPLATES = {
     "rc4_narrative_analysis", "rc4_narrative_repair", "rc3_adaptation_script_narrative", "rc3_adaptation_script_canon_narrative",
+    "rc3_adaptation_script_must_have_narrative", "rc3_adaptation_script_canon_must_have_narrative",
 }
 # Production overhaul (2026-12-18): the Story Reasoning review of the whole plan after Direction (Gemini 4 Neon); only
 # with rc3_story_reasoning_enabled (off).

@@ -163,13 +163,21 @@
     "hash": "58fb79efa5c2",
     "version": "v2-en"
   },
+  "rc3_adaptation_script_canon_must_have_narrative": {
+    "hash": "255e94fab300",
+    "version": "v2.narrative-v3"
+  },
+  "rc3_adaptation_script_canon_must_have_narrative_en": {
+    "hash": "8c45af450117",
+    "version": "v2.narrative-v3-en"
+  },
   "rc3_adaptation_script_canon_narrative": {
-    "hash": "b507be0f62d6",
-    "version": "v7.narrative-v2"
+    "hash": "4248c4e684bd",
+    "version": "v7.narrative-v3"
   },
   "rc3_adaptation_script_canon_narrative_en": {
-    "hash": "8a4889e35767",
-    "version": "v7.narrative-v2-en"
+    "hash": "35fccc826cb9",
+    "version": "v7.narrative-v3-en"
   },
   "rc3_adaptation_script_en": {
     "hash": "262b050687df",
@@ -183,13 +191,21 @@
     "hash": "e560a9070e68",
     "version": "v2-en"
   },
+  "rc3_adaptation_script_must_have_narrative": {
+    "hash": "5fe386786e67",
+    "version": "v2.narrative-v3"
+  },
+  "rc3_adaptation_script_must_have_narrative_en": {
+    "hash": "ede8d9e6f5bb",
+    "version": "v2.narrative-v3-en"
+  },
   "rc3_adaptation_script_narrative": {
-    "hash": "868a5b4856a2",
-    "version": "v11.narrative-v2"
+    "hash": "82d7dacdaef3",
+    "version": "v11.narrative-v3"
   },
   "rc3_adaptation_script_narrative_en": {
-    "hash": "38c608b25690",
-    "version": "v11.narrative-v2-en"
+    "hash": "0ce55249338a",
+    "version": "v11.narrative-v3-en"
   },
   "rc3_character_cards": {
     "hash": "8bc629253abb",

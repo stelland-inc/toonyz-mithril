@@ -145,7 +145,7 @@ def test_the_02_block_and_view_name_the_ending_by_beat():
     assert view["resolution_beat_ids"], "every fixture keeps an ending"
     assert "narrative_plan.resolution_beat_ids" in NARRATIVE_BLOCK_KO
     assert "part가 resolution인" not in NARRATIVE_BLOCK_KO
-    assert NARRATIVE_VERSION == "narrative-v2"
+    assert NARRATIVE_VERSION == "narrative-v3"
 
 
 # --- B8: trade-offs, the beat count, the seconds -----------------------------------------------------------------------
