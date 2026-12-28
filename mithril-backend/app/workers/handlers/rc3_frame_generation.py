@@ -1348,7 +1348,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                            if performance_text and settings.rc4_story_in_clips_enabled else None),
                     guide_sent=guide_sent, constraints=constraints, moment=moment,
                     **({"touching": bool(world["plan"].get("together")),
-                        "wins": rc4_approved_picture.wins(picture, rc3_scene_graph.names_for_shot(direction_doc, shot_id))}
+                        "wins": rc4_approved_picture.wins(picture, rc3_scene_graph.names_for_shot(direction_doc, shot_id)),
+                        "contacts": rc4_approved_picture.contacts(picture, {
+                            str(c.get("entityId")): str(c["name"]) for c in shot_spec.get("visibleCast") or []})}
                        if picture is not None else {}),
                     more=[lasting, ability_text,
                           written,

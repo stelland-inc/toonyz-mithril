@@ -29,6 +29,8 @@ const FOUND: Record<string, TranslationKey> = {
   partly_missing: "rc4_picture_found_partly",
   not_touching: "rc4_picture_found_touch",
   not_shown: "rc4_picture_found_not_shown",
+  thing_left_out: "rc4_picture_found_thing_left_out",
+  thing_alone: "rc4_picture_found_thing_alone",
   cannot_be_planned: "rc4_picture_found_unplanned",
 };
 
@@ -57,6 +59,7 @@ function Found({ found, testId }: { found: Rc3ApprovedPictureFinding[]; testId: 
         interpolate(t(FOUND[f.code] ?? "rc4_picture_found_other"), {
           who: f.whoName || t("rc4_picture_somebody"),
           door: f.doorName || t("rc4_picture_door"),
+          thing: f.thingName || t("rc4_picture_thing"),
           approved: value(f.approved),
           planned: value(f.planned),
         })

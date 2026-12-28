@@ -88,6 +88,8 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
             faces.append(([(hx, hy, 0.0), (fx, fy, 0.0), (fx, fy, h), (hx, hy, h)], DOOR))
     open_air = {r["roomId"] for r in record.get("rooms") or [] if r.get("kind") == "outdoor"}
     for obj in record.get("objects") or []:
+        if obj.get("leftOut"):  # ``rc3_world_model.LEFT_OUT``
+            continue
         if obj.get("doorOf"):
             continue  # the doorway's own leaf, drawn above in the state it is in
         x0, y0, x1, y1 = obj["box"]

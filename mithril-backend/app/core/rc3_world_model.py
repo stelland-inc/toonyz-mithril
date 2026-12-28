@@ -878,6 +878,25 @@ def in_their_doorways(record: dict[str, Any], placed: dict[str, dict[str, Any]],
     return out
 
 
+def at_their_things(record: dict[str, Any], placed: dict[str, dict[str, Any]], things: dict[str, str],
+                    doors: dict[str, str], way: int = 0, was: dict[str, list[float]] | None = None) -> tuple[dict[str, dict[str, Any]], int]:
+    """``placed`` with everybody of ``things`` ({entity ID: the thing of the place staging has them touch}) beside it. Their zone may be
+    one the place has no spot for ("by the red wheel"), found only by its room, and is a point that can be metres from what is in their
+    hands: no camera then showed both. In the same room, where there is room to stand; else, and near it already, as they were.
+    ``way``: which side of the thing, of those that are free; the first is the one nearest to where they were in the shot before
+    (``was``: their spots there). Second value: how many sides anybody could be moved to."""
+    out, most = dict(placed), 0
+    for e, key in sorted(things.items()):
+        apart: dict[tuple[float, float], dict[str, dict[str, Any]]] = {}
+        for w in by_the_words(record, out, [{"entity_id": e}], doors, {e: key}):
+            apart.setdefault((w[e]["x"], w[e]["y"]), w)
+        ways = list(apart.values())
+        if was and e in was:
+            ways.sort(key=lambda w, e=e: math.dist((w[e]["x"], w[e]["y"]), was[e]))
+        out, most = ways[min(way, len(ways) - 1)] if ways else out, max(most, len(ways))
+    return out, most
+
+
 def near_their_spots(record: dict[str, Any], people: dict[str, dict[str, Any]], spots: dict[str, dict[str, Any]],
                      free: set[str] | frozenset[str] = frozenset(), held: set[str] | frozenset[str] = frozenset()) -> bool:
     """Whether everybody is still where the approved positions have them: the same room, within ``APPROVED_REACH``, and in a doorway
@@ -1171,6 +1190,9 @@ def _opening_points(opening: dict[str, Any], height: float) -> list[tuple[float,
     return [(ax, ay, 0.0), (bx, by, 0.0), (ax, ay, height), (bx, by, height)]
 
 
+LEFT_OUT = "leftOut"  # on a thing of the place, for one shot: it stands there, and this picture is not to show it (``rc4_approved_picture``)
+
+
 def view(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[str, Any]], doors: dict[str, str],
          aspect: float, min_area: float = 0.002, wanted: set[str] | None = None) -> dict[str, Any]:
     """What ``pose`` sees: openings, objects and people with their screen boxes (only those with a line of sight from
@@ -1188,6 +1210,8 @@ def view(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[st
                           "state": doors.get(o["openingId"], "open" if o.get("kind") != "door" else "closed"),
                           "rooms": list(o["rooms"]), "box": box})
     for obj in record.get("objects") or []:
+        if obj.get(LEFT_OUT):
+            continue
         box = screen_box(pose, _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")), aspect)
         if box and box["area"] >= (min_area / 10 if obj["objectId"] in (wanted or ()) else min_area) and _sees(record, pose, _object_targets(obj, planned(record)), doors):
             items.append({"kind": "object", "id": obj["objectId"], "label": obj.get("label") or obj["objectId"],
@@ -1599,7 +1623,7 @@ def _unnamed_cost(record: dict[str, Any], pose: dict[str, Any], named: dict[str,
     cost = 0.0
     for obj in [*(record.get("objects") or []), *(record.get("openings") or [])]:
         key = obj.get("objectId") or obj.get("openingId")
-        if key not in named:
+        if key not in named or obj.get(LEFT_OUT):
             continue
         gone = NAMED_UNSEEN if named[key]["first"] else NAMED_LATER
         points = _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")) if obj.get("objectId") \
@@ -3086,11 +3110,14 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     if not camera_room and shot.get("leafFrom") and _opening_for(record, staged_camera.get("toward")):
         camera_room = _leaf_room(record, _opening_for(record, staged_camera["toward"]), shot["leafFrom"])
     in_door = _in_the_doorway(record, placed, in_frame, doors) if shot.get("doorway") else None
-    approved, doorways = shot.get("approved"), {}
+    approved, doorways, sides = shot.get("approved"), {}, 0
     if approved is not None:  # stage 5: the positions approved in Step 4; what follows may only move them a step
         doorways = {e: o["openingId"] for e, key in (approved.get("doorways") or {}).items()
                     if e in placed and (o := _opening_for(record, key) or _opening_for(record, by_zones.get(key)))}
         placed = in_their_doorways(record, placed, doorways, doors)
+        if approved.get("things"):
+            placed, sides = at_their_things(record, placed, {e: t for e, t in approved["things"].items() if e not in doorways}, doors,
+                                            approved.get("way") or 0, approved.get("was"))
         in_door = next(({"who": e, "openingId": k} for e, k in sorted(doorways.items()) if doors.get(k) == "open"), None)
     spots = placed
 
@@ -3288,6 +3315,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         **({"aspect": aspect} if abs(aspect - 16 / 9) > 1e-9 else {}),
         **({"inDoorway": {"entityId": in_door["who"], "openingId": in_door["openingId"]}} if in_door else {}),
         **({"inDoorways": doorways} if doorways else {}),
+        **({"atThings": {"things": approved["things"], "sides": sides, **({"was": approved["was"]} if approved.get("was") else {})}} if sides else {}),
+        **({"held": approved["held"]} if approved and approved.get("held") else {}),  # in somebody's hands: shown there, wherever the place has it
         **({"floor": True} if shot.get("floor") else {}),
         **({"together": True} if together else {}),
         **({"cutAbove": sorted(shot["cutAbove"])} if lowered else {}),
@@ -3338,12 +3367,13 @@ def out_of_sight(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
     room = in_doorway(record, plan) or plan["camera"]["room"]
     cam, seen = plan["camera"], {it["id"] for it in plan["view"]["items"]}
     wide = {**pose_of(cam), "hfov": min(120.0, cam["hfov"] * OUT_OF_SIGHT)}
+    held = {o.get("label") for o in record.get("objects") or [] if o["objectId"] in (plan.get("held") or ())}  # nor what is called the same
     out = []
     for o in record.get("objects") or []:
-        if o.get("room") != room or o["objectId"] in seen or o.get("doorOf") or not o.get("label"):
+        if o.get("room") != room or o["objectId"] in seen or o.get("doorOf") or not o.get("label") or o["label"] in held:
             continue
         z = o.get("z") or [0.0, 1.0]
-        if screen_box(wide, _box_points(o["box"], z, o.get("corners")), plan.get("aspect") or 16 / 9) is None:
+        if o.get(LEFT_OUT) or screen_box(wide, _box_points(o["box"], z, o.get("corners")), plan.get("aspect") or 16 / 9) is None:
             x0, y0, x1, y1 = o["box"]
             out.append((-(max(x1 - x0, y1 - y0) * max(float(z[1]) - float(z[0]), 0.1)), o))
     return [o for _, o in sorted(out, key=lambda x: (x[0], x[1]["objectId"]))]
@@ -3523,7 +3553,7 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
 
 def out_of_frame(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     """The names of the doorways, windows and people this camera does not see: the check asks nothing about them."""
-    seen = {it["id"] for it in plan["view"]["items"]}
+    seen = {it["id"] for it in plan["view"]["items"]} | set(plan.get("held") or ())
     things = [*((o["openingId"], o) for o in record.get("openings") or []), *((o["objectId"], o) for o in record.get("objects") or [])]
     return [str(o["label"]) for key, o in things if key not in seen and o.get("label")] \
         + [str(p["name"]) for k, p in plan["placed"].items() if k not in seen and p.get("name")]
@@ -3640,6 +3670,8 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
                   and it["room"] == seen["cameraRoom"] and it["box"]["area"] >= 0.02), key=lambda it: -it["box"]["area"])
     for it in big[:most]:
         if hidden := (plan.get("hiddenBy") or {}).get(it["id"]):
+            if it["id"] in (plan.get("held") or ()):
+                continue  # the request has it in their hands: some of it may well show
             out.append(ask(f"Does the {it['label']} stand out in the open, clear of {hidden[0]}?", "no",
                            f"The {it['label']} is behind {hidden[0]} from here: never show it out in the open beside them."))
             continue
@@ -3685,8 +3717,10 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
     # and shoulders, above all when they hold it: never a second door.
     # So may the frame of the doorway the camera stands in, beside who stands there (shot 3-3, 2026-12-20).
     near = [o for o in record.get("openings") or [] if o.get("kind") == "door" and cam.get("room") in (o.get("rooms") or [])
-            and (plan.get("doors") or {}).get(o["openingId"], "closed") != "closed"]
+            and (plan.get("doors") or {}).get(o["openingId"], "closed") != "closed" or o["openingId"] in (plan.get("held") or ())]
     names += [n for n in dict.fromkeys(str(o.get("label") or o["openingId"]) for o in near) if n not in names]
+    names += [n for n in dict.fromkeys(str(o.get("label") or o["objectId"]) for o in record.get("objects") or [] if o["objectId"] in windows & set(plan.get("held") or ()))
+              if n not in names]
     # A window that really shows in a doorway's gap is no extra one, however little of it is in view (``rc4_background``).
     names += [n for n in dict.fromkeys(t["label"] for gap in plan.get("gaps") or [] for t in gap["things"] if t["id"] in windows) if n not in names]
     out.append(ask(f"Is there any door or window in the picture other than the {', the '.join(names)}?" if names

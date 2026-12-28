@@ -9,7 +9,7 @@ people by them. Of 123 stored shots that changed 15, six of them wrongly: "Priya
 - where they are: staging's zone, and the doorway they stand in. A zone whose name only sounds like a doorway is none;
 - on which side and how near: staging's, and Direction's where the two are one step apart (they frame one picture; owner, 2026-12-28).
   Two steps apart is a question of Step 4, and what is approved there is staging's;
-- the doors, who touches whom, and in which room the camera stands (Direction's own data; the owner's ``viewpoints`` win over it).
+- the doors, who touches whom or what thing of the place, and in which room the camera stands (Direction's own data; the owner's ``viewpoints`` win over it).
 
 ``on_the_graphs`` puts them on the loaded Direction (never stored), so every reader of the scene sees them. ``differs`` compares a
 plan with them before anything is paid. A shot without Direction's data or without a staging of its own has no such picture: it is drawn
@@ -35,9 +35,9 @@ from app.core import rc4_position_names
 KEY = first.PICTURES  # on the loaded Direction: {shot_id: ``of_shot``}
 NO_DATA, NO_STAGING, NO_PLAN = "no_position_data", "no_current_staging", "no_place_plan"
 
-MISSING, NOT_IN_IT, ROOM, FAR, DOORWAY, IN_NO_DOORWAY, DOOR, SWAPPED, SIDE, PARTLY, UNPLANNED, TOUCH, NOT_SHOWN = (
+MISSING, NOT_IN_IT, ROOM, FAR, DOORWAY, IN_NO_DOORWAY, DOOR, SWAPPED, SIDE, PARTLY, UNPLANNED, TOUCH, NOT_SHOWN, THING_LEFT_OUT, THING_ALONE = (
     "person_missing", "person_not_in_it", "wrong_room", "far_from_spot", "not_in_doorway", "in_a_doorway", "door_state", "sides_swapped",
-    "one_step_aside", "partly_missing", "cannot_be_planned", "not_touching", "not_shown")
+    "one_step_aside", "partly_missing", "cannot_be_planned", "not_touching", "not_shown", "thing_left_out", "thing_alone")
 #: what no wording can put right: the picture would show another moment than the approved one
 HOLDS = frozenset({MISSING, NOT_IN_IT, ROOM, FAR, DOORWAY, IN_NO_DOORWAY, DOOR, SWAPPED, UNPLANNED, NOT_SHOWN})
 _SIDES = ("left", "center", "right")
@@ -66,7 +66,8 @@ def of_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any
         return None
     scene = sg._scene(graph)
     index = next(k for k, s in enumerate(scene["shots"]) if str(s.get("shot_id")) == shot_id)
-    staged, state = scene["shots"][index], compared.walked(sg.up_to_shot(graph, index))[index]
+    states = compared.walked(sg.up_to_shot(graph, index))
+    staged, state = scene["shots"][index], states[index]
     zones, openings, plan = sg._zones(scene), sg._openings(scene), data["plan"]
     names, there = rc4_position_names.of_graph(direction_doc, graph), compared._present(state)
     told = {p["who"]: p for p in data[compared.START]["people"]}
@@ -123,9 +124,60 @@ def of_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any
                                                                           or on_both_sides(people, openings.get(d), plan))),
         "touching": sorted({tuple(sorted((str(c.get("entity_id")), str(c.get("with"))))) for c in staged.get(first.CONTACTS) or []
                             if c.get("entity_id") in people and c.get("with") in people and c["entity_id"] != c["with"]}),
+        "holding": {who: held_things for who in people if (held_things := _things_of(staged, who, state))},
+        "stayedAt": {who: key for who in people if (key := _stayed_at(scene["shots"], states, index, who, people[who]["zone"]))},
+        "restingOn": _resting(scene, index, state, {*people, *later, *hidden}, {p["zone"] for p in people.values() if p["posture"] in ("lying", "sitting")}),
         "both": sum(q["sure"] for q in people.values()) > 1,
         "cameraTold": camera_told,
         "camera": _camera_zone(data[compared.START].get("camera_place"), people, doors, openings, zones, plan, names) if camera_told else None}
+
+
+def _things_of(staged: dict[str, Any], who: str, state: dict[str, Any]) -> list[dict[str, str]]:
+    """``[{"id", "how"}]`` of what somebody touches in a staged first picture that is no person: a thing of the place, or a door."""
+    return [{"id": str(c["with"]), "how": "" if sg._ID_LIKE.search(str(c.get("how") or "")) else str(c.get("how") or "").strip()}
+            for c in staged.get(first.CONTACTS) or [] if str(c.get("entity_id")) == who and c.get("with")
+            and c["with"] not in (state.get("characters") or {})]
+
+
+def _begun(shot: dict[str, Any], begun: bool) -> list[dict[str, Any]]:
+    """The staged acts of a shot its first picture shows already (done, or under way), or those that end after it: one under way is both."""
+    return [e for e in shot.get("events") or [] if (e.get(first.AT_CUT) is not True if not begun else
+                                                    e.get(first.AT_CUT) is True or e.get(first.TIMING) == first.UNDER_WAY)]
+
+
+def _stayed_at(shots: list[dict[str, Any]], states: list[dict[str, Any]], index: int, who: str, zone: Any) -> list[str]:
+    """What somebody touched in an earlier picture of the scene, while staging has them go nowhere since (``zone``: where they are now):
+    they stand there still, and are not a few metres off in the next picture."""
+    def goes(events: list[dict[str, Any]]) -> bool:
+        return any(str(e.get("actor")) == who and e.get("to") for e in events)
+
+    since = _begun(shots[index], True)
+    for k in range(index - 1, -1, -1):
+        if goes(since) or goes(_begun(shots[k], False)) or ((states[k].get("characters") or {}).get(who) or {}).get("zone") != zone:
+            return []
+        if things := _things_of(shots[k], who, states[k]):
+            return [t["id"] for t in things]
+        since = _begun(shots[k], True)
+    return []
+
+
+def _resting(scene: dict[str, Any], index: int, state: dict[str, Any], told: set[str], used: set[Any]) -> dict[str, list[str]]:
+    """``{thing: [who]}``: the things somebody who is there, but not in this picture, lies, sits or kneels at. A contact is staged only
+    for the pictures they are in, so it is the one of the last of those, and it holds while nothing has been staged of them or of that
+    thing since. Somebody on their feet may have let go; and where somebody of this picture lies or sits too (``used``), it may be under them."""
+    out: dict[str, list[str]] = {}
+    shots = scene["shots"]
+    for who, c in compared._present(state).items():
+        if who in told or str(c.get("posture") or "standing") == "standing" or c.get("zone") in used:
+            continue
+        last = next((k for k in range(index - 1, -1, -1) if who in {str(i.get("entity_id")) for i in shots[k].get("in_frame") or []}), None)
+        if last is None:
+            continue
+        since = [*_begun(shots[last], False), *(e for k in range(last + 1, index) for e in shots[k].get("events") or []), *_begun(shots[index], True)]
+        for thing in _things_of(shots[last], who, state):
+            if not any({who, thing["id"]} & {str(e.get("actor")), str(e.get("target"))} for e in since):
+                out.setdefault(thing["id"], []).append(who)
+    return out
 
 
 def on_both_sides(people: dict[str, dict[str, Any]], opening: dict[str, Any] | None, plan: dict[str, Any] | None = None) -> bool:
@@ -252,6 +304,48 @@ def _opened(staged: dict[str, Any], picture: dict[str, Any]) -> dict[str, Any]:
     return {**staged, "in_frame": frame, "camera": camera, "events": events}
 
 
+# --- the things of the place ------------------------------------------------------------------------------------------
+
+
+def stands_at(picture: dict[str, Any], record: dict[str, Any]) -> dict[str, str]:
+    """``{who: the thing of the place they are to stand at}``: the first one staging has them touch, or the one they are still at."""
+    things = {str(o["objectId"]) for o in record.get("objects") or []}
+    return {who: key for who, p in picture["people"].items() if p["doorway"] is None and p["posture"] != "lying"
+            and (key := next((k for k in [*(t["id"] for t in picture["holding"].get(who) or []), *(picture["stayedAt"].get(who) or [])] if k in things), None))}
+
+
+def held_things(picture: dict[str, Any]) -> set[str]:
+    """What somebody of the picture touches, of the place or not."""
+    return {t["id"] for things in picture["holding"].values() for t in things}
+
+
+def without_alone(record: dict[str, Any], picture: dict[str, Any], named: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """``record`` with the things marked that this picture is not to show: somebody rests on them who is not in it, and a rack that had
+    pinned a man was drawn with nobody under it (paid test 5D, 2026-12-28). Not what the first picture's own words name (``named``:
+    ``rc3_step4_words.named``) or somebody in it touches: that is shown, and said (``differs``)."""
+    from app.core import rc3_world_model as wm  # noqa: PLC0415 - as ``enabled``
+
+    theirs = held_things(picture) | {k for keys in picture["stayedAt"].values() for k in keys}
+    gone = {k for k in picture["restingOn"] if k not in theirs and not (named.get(k) or {}).get("first")}
+    if not gone & {str(o["objectId"]) for o in record.get("objects") or []}:
+        return record
+    return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in gone else o for o in record["objects"]]}
+
+
+def whole(record: dict[str, Any]) -> dict[str, Any]:
+    """``record`` without the marks of one shot's picture (``without_alone``): for another shot's."""
+    from app.core import rc3_world_model as wm  # noqa: PLC0415 - as ``enabled``
+
+    if not any(o.get(wm.LEFT_OUT) for o in record.get("objects") or []):
+        return record
+    return {**record, "objects": [{k: v for k, v in o.items() if k != wm.LEFT_OUT} for o in record["objects"]]}
+
+
+def contacts(picture: dict[str, Any], names: dict[str, str]) -> list[dict[str, str]]:
+    """``[{"name", "id", "how"}]`` for the request: what everybody in the picture touches of the place."""
+    return [{"name": names.get(who) or who, **t} for who, things in picture["holding"].items() for t in things]
+
+
 # --- before anything is paid ------------------------------------------------------------------------------------------
 
 
@@ -275,6 +369,10 @@ def differs(picture: dict[str, Any], plan: dict[str, Any] | None, record: dict[s
     given = {str(q.get("entityId")): q for q in inputs.get("people") or []}
     spots = wm.place_people(record, [{**q, "zone": p["zone"], "posture": p["posture"], "zoneLabel": q.get("zoneLabel") if q.get("zone") == p["zone"] else None}
                                      if (p := people.get(who)) else q for who, q in given.items()])[0]
+    # ... or beside the thing staging has them touch
+    used = plan.get("atThings") or {}
+    at_things = {w: k for w, k in stands_at(picture, record).items() if w in spots and (used.get("things") or {}).get(w) == k}
+    beside = [wm.at_their_things(record, spots, at_things, plan.get("doors") or {}, n, used.get("was"))[0] for n in range(used.get("sides") or 0)]
     hugging = {who for pair in picture["touching"] for who in pair} if plan.get("together") else set()
     target = (inputs.get("camera") or {}).get("toward")
     shown = {str(it["id"]): it for it in plan["view"]["items"] if it["kind"] == "person"}
@@ -305,7 +403,8 @@ def differs(picture: dict[str, Any], plan: dict[str, Any] | None, record: dict[s
             pass  # a foot in the gap: staging has them at that door
         elif there and there != wm.doorway_of(record, spot) and who not in hugging:
             add(IN_NO_DOORWAY, who=who, door=there)
-        elif (far := _apart(record, at, spot, [spots[o] for o in hugging - {who} if who in hugging and o in spots])) > wm.APPROVED_REACH + 0.01:
+        elif (far := min(_apart(record, at, way[who], [way[o] for o in hugging - {who} if who in hugging and o in way])
+                          for way in (spots, *beside))) > wm.APPROVED_REACH + 0.01:
             add(FAR, who=who, metres=round(far, 2))
         if who in shown and p["side"] in _SIDES:
             now = wm._screen_word(shown[who]["box"]["uc"])
@@ -319,6 +418,11 @@ def differs(picture: dict[str, Any], plan: dict[str, Any] | None, record: dict[s
             add(DOOR, door=o["openingId"], approved=wm.door_state(state), planned=now)
     if picture["touching"] and not plan.get("together"):
         add(TOUCH, who=picture["touching"][0][0])
+    if picture["restingOn"]:
+        there = {str(it["id"]) for it in wm.view(whole(record), wm.pose_of(plan["camera"]), placed, plan.get("doors") or {}, plan.get("aspect") or 16 / 9)["items"]}
+        for o in record.get("objects") or []:
+            if (key := str(o["objectId"])) in picture["restingOn"] and key in there:
+                add(THING_LEFT_OUT if o.get(wm.LEFT_OUT) else THING_ALONE, who=picture["restingOn"][key][0], thingName=str(o.get("label") or ""))
     return out
 
 
@@ -426,4 +530,12 @@ def questions(picture: dict[str, Any], plan: dict[str, Any], record: dict[str, A
             if p["postureSure"] and who in shown and (pose := _POSED.get(str(p["posture"] or ""))):
                 name = names.get(who) or plan["placed"][who]["name"]
                 ask(f"Is {name} {pose[0]}?", pose[1].format(name=name))
+    of = {str(o.get("objectId") or o.get("openingId")): str(o.get("label") or "") for o in [*(record.get("objects") or []), *(record.get("openings") or [])]}
+    at: dict[str, list[str]] = {}
+    for who, things in picture["holding"].items():
+        for label in dict.fromkeys(of.get(t["id"]) or "" for t in things):
+            if who in shown and label and list(of.values()).count(label) == 1:
+                at.setdefault(label, []).append(names.get(who) or plan["placed"][who]["name"])
+    for label, whom in at.items():  # a second wheel stood on the wall behind her (paid test 5D, 2026-12-28)
+        ask(f"Is there no more than one {label} in the picture?", f"Draw the {label} once, at {' and '.join(whom)}, and nowhere else.")
     return out
