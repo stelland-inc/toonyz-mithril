@@ -19,6 +19,10 @@ By the data, two values that differ can still be one moment: an action staging w
 (``timing`` "under_way", ``_begun``). How it was and how it becomes are then both true, of that person or door only. An action staging
 does not time, or puts later in the shot, excuses nothing. ``why`` says what a fact rests on where that is not plain.
 
+"Not there" can mean two things in Direction's data: gone from the scene, or only out of the picture (``_back_at_once``). The end of a
+shot and the first picture of the next are one moment, so who is told gone in the one and there in the other has not left. Whether
+they are there is then nothing to ask; that staging has them stay where they were is, as a difference of ``place``.
+
 Pure: no I/O, no settings, no model call.
 """
 
@@ -56,10 +60,11 @@ OWN_WORDS, TWICE = "own_words", "told_twice"  # a posture in other words than st
 BEYOND = "outside"  # staging has them there, in a zone outside where the scene is played
 WHICH_DOOR = "which_door"  # staging has them go through one of several doors and does not say which
 HALF_TOLD = "half_told"  # where or how somebody is, without whether they are there
+OUT_OF_SIGHT = "out_of_sight"  # told gone at the end of a shot, and there again in the next picture: ``_back_at_once``
 #: why it is ``agree`` though the values differ: the action is under way; "fallen" says how somebody got down, not how they are there
 UNDER_WAY, FALLEN = "under_way", "fallen"
 #: both sides say something, and it could not be decided: what a person may have to look at themselves
-OPEN_ENDS = frozenset({NEAR, NAME, PASSING, BEYOND, WHEN_SEEN, NO_FIELD, MOVING, OWN_WORDS, TWICE, WHICH_DOOR, HALF_TOLD})
+OPEN_ENDS = frozenset({NEAR, NAME, PASSING, BEYOND, WHEN_SEEN, NO_FIELD, MOVING, OWN_WORDS, TWICE, WHICH_DOOR, HALF_TOLD, OUT_OF_SIGHT})
 START, END = "start", "end"
 
 _SENTENCE = re.compile(r"[.;!?。\n]+")
@@ -338,6 +343,41 @@ def _there(p: dict[str, Any], people: dict[str, dict[str, Any]], other: dict[str
     return {**fact, "status": UNKNOWN, "why": PASSING if passing else BEYOND} if passing or outside else fact
 
 
+def _back_at_once(direction_doc: dict[str, Any], scene: dict[str, Any], index: int, data: dict[str, Any]) -> dict[str, list[Any]]:
+    """Whom Direction has there at the start of this shot and in the first picture of the next, whatever it says of the end between them,
+    and where to staging has them on their way in that picture. Not where time passes or a dream begins or ends between the two shots,
+    nor who is in a doorway in the next (also one that was set aside) or comes into view only later in it: they can have
+    left and be coming back."""
+    shots = scene["shots"]
+    after = shots[index + 1] if index + 1 < len(shots) else None
+    if after is None or (after.get("transition_in") or {}).get("kind") in rc3_first_picture._APART:
+        return {}
+    then = rc4_direction_positions.of_shot(direction_doc, str(after.get("shot_id")))
+    here = {p["who"] for p in data[START]["people"] if p["here"]}
+    here -= {d.get("of") for d in (direction_doc.get(rc4_direction_positions.KEY) or {}).get("dropped") or []
+             if (d.get("shot"), d.get("when")) == (after.get("shot_id"), START) and (
+                 d.get("why") in (rc4_direction_positions.SHUT_DOOR, rc4_direction_positions.UNKNOWN_DOOR)
+                 or d.get("why") == rc4_direction_positions.TWICE and d.get("value") == "doorway")}
+    held, going = _held_back(direction_doc, scene, str(after.get("shot_id"))), {}
+    for k, e in enumerate(after.get("events") or []) if rc3_first_picture.was_asked(scene) else ():
+        if isinstance(e, dict) and k not in held and e.get("verb") in ("move", *_THROUGH) and \
+                e.get(rc3_first_picture.TIMING) == rc3_first_picture.UNDER_WAY:
+            going.setdefault(e.get("actor"), []).append(e.get("to"))
+    return {p["who"]: going.get(p["who"], []) for p in (then or {START: {"people": []}})[START]["people"]
+            if p["who"] in here and p["here"] and p["doorway"] is None and p.get("seen") != "later"}
+
+
+def _out_of_sight(who: str, states: dict[str, dict[str, Any]], zones: dict[str, Any], going: list[Any]) -> dict[str, Any]:
+    """Out of the picture by the end, and staging has them there: where, is the question. Where staging has them go somewhere else in
+    the shot, or on their way (``going``) in the picture that follows at once, both have them walk off, and only how far is open. Not a step on the
+    spot, nor who sits or lies down there: they have come to stay."""
+    was, now = _present(states[START]).get(who), _present(states[END])[who]
+    walks = any(to != now["zone"] for to in going) or (was is not None and was["zone"] != now["zone"])
+    walks = walks and rc3_scene_entry._STAGED.get(str(now.get("posture"))) not in _DOWN
+    about = rc3_handoff_carry.described(zones, now["zone"]) or str(now["zone"])
+    return {**_fact(PLACE, END, UNKNOWN if walks else DIFFER, None, about, who), "why": OUT_OF_SIGHT}
+
+
 def _seen(p: dict[str, Any], framed: dict[str, Any] | None, there: bool, begun: Begun) -> dict[str, Any]:
     """``in_frame`` holds whoever is seen at any time of the shot; somebody in it who is not there yet comes in later, or is just
     coming in, and of somebody already there it does not say from when on they are seen."""
@@ -453,7 +493,7 @@ def _held(p: dict[str, Any], c: dict[str, Any], when: str, begun: Begun) -> dict
 
 def _by_data(data: dict[str, Any], staged: dict[str, Any], states: dict[str, dict[str, Any]], zones: dict[str, Any],
              openings: dict[str, Any], names: dict[str, Any] | None = None, timed: bool = False,
-             held: frozenset[int] = frozenset()) -> list[dict[str, Any]]:
+             held: frozenset[int] = frozenset(), back: dict[str, list[Any]] | None = None) -> list[dict[str, Any]]:
     out, framed, plan = [], {str(i.get("entity_id")): i for i in staged.get("in_frame") or []}, data["plan"]
     begun = _begun(staged, _present(states[START]), openings, held) if timed else {}
     people = {when: {p["who"]: p for p in data[when]["people"]} for when in (START, END)}
@@ -481,7 +521,9 @@ def _by_data(data: dict[str, Any], staged: dict[str, Any], states: dict[str, dic
                     out.append(_apart(SIDE, SIDES, p["side"], i.get("screen"), who))
                     out.append(_apart(DEPTH, DEPTHS, p["depth"], i.get("depth"), who))
             if not (pictured and pictured["status"] == DIFFER and c is None and p["here"]):  # told already
-                out.append(_there(p, people[when], people[END if when == START else START].get(who), when, states, zones, staged, begun, held, in_room))
+                fact = _there(p, people[when], people[END if when == START else START].get(who), when, states, zones, staged, begun, held, in_room)
+                gone = when == END and p["here"] is False and fact["status"] == DIFFER
+                out.append(_out_of_sight(who, states, zones, back[who]) if gone and who in (back or {}) else fact)
             if c is None or not p["here"]:
                 continue
             out.append(_where(p, c, zones, openings, plan, when, moving, begun, names, timed))
@@ -523,7 +565,8 @@ def of_shot(direction_doc: dict[str, Any], shot_id: str, said_names: dict[str, s
     states = walked(sg.up_to_shot(graph, index))
     if data := rc4_direction_positions.of_shot(direction_doc, shot_id):
         return _by_data(data, scene["shots"][index], {START: states[index], END: states[index + 1]}, sg._zones(scene), sg._openings(scene),
-                        rc4_position_names.of_graph(direction_doc, graph), rc3_first_picture.was_asked(scene), _held_back(direction_doc, scene, shot_id))
+                        rc4_position_names.of_graph(direction_doc, graph), rc3_first_picture.was_asked(scene), _held_back(direction_doc, scene, shot_id),
+                        _back_at_once(direction_doc, scene, index, data))
     people = rc4_shot_agreement.people_of(direction_doc, shot_id, said_names)
     people = rc4_shot_agreement._settled(rc4_shot_agreement._all_words(shot), people)
     zones, openings = sg._zones(scene), sg._openings(scene)

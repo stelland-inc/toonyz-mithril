@@ -347,7 +347,8 @@ def as_record(stored: dict[str, Any], graph: dict[str, Any], model: str) -> dict
 
 def _held(doc: dict[str, Any], c: dict[str, Any], scene: positions._Scene) -> tuple[str, bool]:
     """Whether the decision is so in ``scene`` (staged again; ``doc`` with it), and whether it is only on its way there. A chosen value
-    is always Direction's own (``positions.targets``; since stage 4C also one it was given), so its comparison answers it. Where that says nothing at all, there is nothing left
+    is Direction's own (``positions.targets``; since stage 4C also one it was given), so its comparison answers it; the place of somebody
+    who is only out of the picture is no value of Direction's, and is looked up in the staging. Where that says nothing at all, there is nothing left
     to compare, as of somebody who is gone: done only if that is what was chosen, never "cannot be told"."""
     if c["choice"] == positions.WORDS:
         return OWN_WORDS, False
@@ -356,7 +357,10 @@ def _held(doc: dict[str, Any], c: dict[str, Any], scene: positions._Scene) -> tu
         facts = [f for f in mismatch.of_shot(doc, m["shotId"]) or []
                  if (f["when"], f["what"], str(f["who"])) == (m["when"], c["what"], c["who"])]
         on_its_way |= any(f.get("why") == mismatch.UNDER_WAY for f in facts)
-        gone = mismatch.AGREE if scene.staged(scene.ids.index(m["shotId"]), m["when"], c["what"], c["who"]) == c["value"] else mismatch.DIFFER
+        staged = scene.staged(scene.ids.index(m["shotId"]), m["when"], c["what"], c["who"])
+        gone = mismatch.AGREE if positions._same(c["what"], staged, c["value"]) else mismatch.DIFFER
+        if any(f.get("why") == mismatch.OUT_OF_SIGHT for f in facts):  # Direction tells no place to compare with, only the choice does
+            facts = []
         found += [f["status"] for f in facts] or [gone]
         spot = c["value"].get("zone") if c["what"] == positions.PLACE else None
         if spot and found[-1] == mismatch.AGREE and (scene.staged(scene.ids.index(m["shotId"]), m["when"], c["what"], c["who"]) or {}).get("zone") != spot:

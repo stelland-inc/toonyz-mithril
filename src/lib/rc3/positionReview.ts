@@ -47,6 +47,8 @@ export interface PositionQuestion {
   nearby: Array<{ at: "before" | "after"; shotId: string; when: "start" | "end"; value: PositionValue | null; said?: PositionValue | null }>;
   /** The side that stands alone against what both have just before and after: a sign where to look, never who is right. */
   outOfLine?: PositionTarget | null;
+  /** The direction has them out of the picture at the end of the shot, not out of the scene, and tells no place. */
+  outOfSight?: boolean;
   /** The first question of those that may have the same cause; its own ID when it is asked alone. */
   group?: string;
   script: Array<{ beatId: string; text: string; names: boolean }>;
@@ -59,7 +61,7 @@ export interface PositionQuestion {
 /** What both sides speak of and nobody could decide. It holds nothing. */
 export interface PositionUnchecked {
   what: PositionKind;
-  why: "near" | "name" | "passing" | "outside" | "when_seen" | "no_field" | "moving" | "own_words" | "told_twice" | "which_door" | "half_told" | "set_aside";
+  why: "near" | "name" | "passing" | "outside" | "when_seen" | "no_field" | "moving" | "own_words" | "told_twice" | "which_door" | "half_told" | "out_of_sight" | "set_aside";
   name: string;
   who: string[];
   label: string;
@@ -218,6 +220,7 @@ const UNCHECKED_KEYS: Record<Exclude<PositionUnchecked["why"], "near" | "name" |
   moving: "rc4_positions_unchecked_doorway_moving",
   which_door: "rc4_positions_unchecked_which_door",
   half_told: "rc4_positions_unchecked_half_told",
+  out_of_sight: "rc4_positions_unchecked_out_of_sight",
   set_aside: "rc4_positions_unchecked_set_aside",
 };
 
@@ -229,7 +232,7 @@ export function uncheckedText(t: Translate, item: PositionUnchecked, nameOf: (id
   if (item.why === "moving" && item.what === "door") return interpolate(t("rc4_positions_unchecked_moving"), { who, staging: positionText(t, "door", item.staging) });
   if (item.why === "own_words") return interpolate(t("rc4_positions_unchecked_words"), { who, said: item.said ?? "", staging: positionText(t, item.what, item.staging) });
   if (item.why === "told_twice") return interpolate(t("rc4_positions_unchecked_twice"), { who });
-  return interpolate(t(UNCHECKED_KEYS[item.why]), { who });
+  return interpolate(t(UNCHECKED_KEYS[item.why]), { who, staging: item.staging ?? "" });
 }
 
 export const QUESTION_KEYS: Record<PositionKind, TranslationKey> = {
@@ -264,6 +267,13 @@ export function positionText(t: Translate, what: PositionKind, value: PositionVa
   const key = what === "place" ? undefined : VALUE_KEYS[what]?.[value];
   return key ? t(key) : value;
 }
+
+/** What the direction says, in the page's words. */
+export const directionText = (t: Translate, question: PositionQuestion): string =>
+  question.outOfSight ? t("rc4_positions_out_of_sight") : positionText(t, question.what, question.direction.value);
+
+/** Which part may be corrected for a place or state nobody told yet. */
+export const otherTargets = (question: PositionQuestion): PositionTarget[] => (question.outOfSight ? ["staging", "direction"] : ["direction"]);
 
 export const sameValue = (a: PositionValue | null, b: PositionValue | null): boolean =>
   a !== null && b !== null && typeof a === "object" && typeof b === "object"
