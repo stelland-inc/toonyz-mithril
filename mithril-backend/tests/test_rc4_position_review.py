@@ -108,7 +108,7 @@ def test_a_place_is_a_spot_or_a_doorway():
     assert [(c["zone"], c["doorway"]) for c in q["choices"]][-1] == (None, "front_door") and {ENTRY, HALL} <= {c["zone"] for c in q["choices"]}
     named = {"L1": {**PLAN["L1"], "rooms": [{"roomId": "flat", "label": "Flat"}, {"roomId": "hall", "label": "Corridor"}]}}
     room = only(made(said([person(MINA, place="hall")]), plan=named))
-    assert room["direction"]["value"] == {"zone": None, "doorway": None, "label": "Corridor"}, "a room is no spot: its name is shown"
+    assert room["direction"]["value"] == {"zone": HALL, "doorway": None, "label": "Corridor outside the flat"}, "the room has this one spot"
     unnamed = {"L1": {**PLAN["L1"], "rooms": [{"roomId": "flat"}, {"roomId": "back_hall"}], "zones": [{"zoneId": ENTRY, "room": "flat"}]}}
     assert only(made(said([person(MINA, place="back_hall")]), plan=unnamed))["direction"]["value"]["label"] == "back hall"
 

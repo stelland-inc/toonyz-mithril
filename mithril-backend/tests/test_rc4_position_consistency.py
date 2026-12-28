@@ -13,11 +13,13 @@ from app.core import rc3_state_v2
 from app.core import rc4_direction_positions as pos
 from app.core import rc4_direction_rewrite as rewrite
 from app.core import rc4_intent_mismatch as im
+from app.core import rc4_position_names as names
 from app.core import rc4_position_review as pr
 from app.core import rc4_scene_restage as restage
 from tests.rc4_e1_support import ev
 from tests.test_rc4_direction_positions import PLAN, SCRIPT_OF, compared, person, said
-from tests.test_rc4_intent_mismatch import ENTRY, HALL, scene
+from tests.test_rc4_intent_mismatch import ENTRY, HALL, STREET, scene
+from tests.test_rc4_position_names import room
 from tests.test_rc4_position_review import RUN, answer, made
 from tests.test_rc4_shot_agreement import BOTH, JUN, MINA
 
@@ -408,3 +410,120 @@ def test_the_comparison_changes_nothing_it_reads():
     before = copy.deepcopy(doc)
     pr.review(doc, RUN)
     assert doc == before
+
+
+# --- one place, one name (the page trial of 2026-12-28) -----------------------------------------------------------------------------
+
+
+def _where(doc):
+    return next(q for q in pr.review(doc, RUN)["questions"] if (q["what"], q["who"]) == (pr.PLACE, MINA))
+
+
+def _linked(*answers, zones=None):
+    """Mina told in the attic at the end, staged inside the flat; ``answers``: what staging said the names are."""
+    doc = made(said([person(MINA, place="거실")], [person(MINA, first=False, place="다락")]), said([person(MINA, place="다락")]), timed=True)
+    doc["sceneGraphs"] = scene(timed=True, second=[ev("move", MINA, to=HALL, timing="before")])["sceneGraphs"]
+    entry = doc["sceneGraphs"]["S1"]
+    for z in entry["graph"]["scene"]["geography"]["zones"]:
+        z["description"] = (zones or {}).get(z["zone_id"], z["description"])
+    entry[names.KEY] = names.links(list(answers), names.asked(doc[pos.KEY], doc["direction"])["S1"], entry["graph"])
+    return doc
+
+
+def test_a_name_that_is_one_spot_is_that_spot_and_offered_once():
+    q = _where(_linked(room("다락", HALL), room("거실", ENTRY)))
+    assert (q["when"], q["direction"]["value"]["zone"], q["staging"]["value"]["zone"]) == ("end", HALL, ENTRY)
+    assert [(o["value"]["zone"], o["from"], o["targets"]) for o in q["options"]] == [
+        (HALL, ["direction", "after"], [pr.STAGING, pr.DIRECTION]), (ENTRY, ["staging", "before"], [pr.DIRECTION])]
+    assert len(q["choices"]) == len({(c["zone"], c["doorway"]) for c in q["choices"]}), "and in the list it is that same place"
+
+
+@pytest.mark.parametrize("answers", [(), (room("다락", HALL, STREET),)])
+def test_a_name_of_several_spots_or_of_none_stays_a_name(answers):
+    doc = _linked(*answers)
+    found = [q for q in pr.review(doc, RUN)["questions"] if q["what"] == pr.PLACE]
+    assert all(q["direction"]["value"] == {"zone": None, "doorway": None, "label": "다락"} for q in found) and (found or not answers)
+    assert not [x for x in pr._called_here(doc, doc["sceneGraphs"]["S1"]["graph"]).values() if x[0] == "다락"]
+
+
+LONG = "The dim, low attic under the roof with old trunks, a broken cot and a round window over the yard"
+
+
+def test_the_page_calls_a_spot_by_the_storys_name_or_by_the_first_words():
+    doc = _linked(room("다락", HALL), zones={HALL: LONG, STREET: LONG.replace("attic", "cellar")})
+    review = pr.review(doc, RUN)
+    seen = pr.in_short(review, doc)
+    q = next(q for q in seen["questions"] if (q["what"], q["who"]) == (pr.PLACE, MINA))
+    assert q["direction"]["value"] == {"zone": HALL, "doorway": None, "label": LONG, "shown": "다락", "named": True}
+    street = next(c for c in q["choices"] if c["zone"] == STREET)
+    assert (street["shown"], street["named"], street["label"]) == ("The dim, low cellar under the roof", False, LONG.replace("attic", "cellar"))
+    assert "shown" not in q["staging"]["value"], "a short description is shown as it is"
+    assert "shown" not in str(review), "what is compared, kept and sent to a model is not touched"
+    kept, fields = answer(doc, q, value=q["direction"]["value"], target=pr.STAGING)
+    assert kept["value"] == {"zone": HALL, "doorway": None, "label": LONG}
+    assert pr.in_short(pr.review({**doc, **fields}, RUN), doc)["questions"][0]["decision"]["value"]["shown"] == "다락"
+
+
+def test_two_spots_are_never_called_the_same():
+    doc = _linked(zones={HALL: LONG, STREET: LONG.replace("a round window over the yard", "a hatch")})
+    assert pr._called_here(doc, doc["sceneGraphs"]["S1"]["graph"]) == {}
+
+
+def test_a_scene_nobody_can_read_is_shown_as_it_was_written():
+    doc = _linked(room("다락", HALL))
+    review = pr.review(doc, RUN)
+    assert pr.in_short(review, {**doc, "sceneGraphs": {"S1": {"graph": {"scene": {"shots": [{}]}}}}}) == review
+
+
+def _twice(doc, links):
+    """The same scene once more as S2, where staging said ``links`` of the names."""
+    doc = copy.deepcopy(doc)
+    again = copy.deepcopy(doc["sceneGraphs"]["S1"])
+    again["graph"]["scene"]["scene_id"] = "S2"
+    for s in again["graph"]["scene"]["shots"]:
+        s["shot_id"] += "b"
+    again[names.KEY] = {**again[names.KEY], names.ROOMS: links}
+    doc["sceneGraphs"]["S2"] = again
+    doc["direction"]["shots"] += [{**copy.deepcopy(s), "shot_id": s["shot_id"] + "b", "scene_id": "S2"} for s in doc["direction"]["shots"]]
+    kept = doc[pos.KEY]["shots"]
+    kept.update({f"{k}b": copy.deepcopy(v) for k, v in list(kept.items())})
+    return doc
+
+
+def test_a_name_holds_in_its_own_scene_only():
+    doc = _twice(_linked(room("다락", HALL), room("거실", ENTRY)), {"다락": [HALL, STREET]})
+    shown = {}
+    for q in pr.in_short(pr.review(doc, RUN), doc)["questions"]:
+        if q["what"] == pr.PLACE:
+            shown.setdefault(q["sceneId"], {}).update({c["zone"]: c.get("shown") or c["label"] for c in [q["staging"]["value"], q["direction"]["value"], *q["choices"]]})
+    assert shown["S1"][HALL] == "다락"
+    assert "다락" not in [v for zone, v in shown["S2"].items() if zone], "there it is one of two spots, and no spot is called so"
+
+
+def test_a_place_nobody_could_compare_keeps_the_word_direction_has_for_it():
+    plan = {"L1": {**PLAN["L1"], "rooms": [{"roomId": "flat", "label": "Flat"}, {"roomId": "hall", "label": "Corridor"}], "zones": [{"zoneId": HALL, "room": "hall"}]}}
+    doc = made(said([person(MINA, place="hall")]), plan=plan)
+    assert [x["name"] for x in pr.in_short(pr.review(doc, RUN), doc)["unchecked"] if x["why"] == im.NAME] == ["Corridor"]
+    plan["L1"]["rooms"], plan["L1"]["zones"] = [{"roomId": "flat", "label": "Flat"}, {"roomId": "back_hall"}], [{"zoneId": HALL, "room": "back_hall"}]
+    doc = made(said([person(MINA, place="back_hall")]), plan=plan)
+    assert [x["name"] for x in pr.review(doc, RUN)["unchecked"] if x["why"] == im.NAME] == ["back hall"], "and never an ID"
+
+
+def test_the_model_is_told_the_closest_name_of_a_spot():
+    doc = _linked(room("다락", HALL), room("거실", ENTRY))
+    doc["sceneGraphs"]["S1"][names.KEY][names.ROOMS] = {"거실": [ENTRY, HALL], "다락": [HALL]}
+    here = pr._Scene(doc["sceneGraphs"]["S1"]["graph"], names.of_graph(doc, doc["sceneGraphs"]["S1"]["graph"]))
+    assert rewrite._called(here.place(HALL), here, None).startswith("in the room 다락")
+
+
+def test_the_route_takes_a_place_as_it_is_kept_and_not_as_the_page_shows_it():
+    from pydantic import ValidationError
+
+    from app.api.routes.rc3_approvals import Rc4PositionDecisionRequest as Request
+
+    doc = _linked(room("다락", HALL))
+    fields = {k: (1 if f.annotation is int else "x") for k, f in Request.model_fields.items() if f.is_required()} | {"choice": "value"}
+    value = next(q for q in pr.in_short(pr.review(doc, RUN), doc)["questions"] if q["what"] == pr.PLACE)["direction"]["value"]
+    assert Request(**fields, value={k: value[k] for k in ("zone", "doorway", "label")}).value["zone"] == HALL
+    with pytest.raises(ValidationError):
+        Request(**fields, value=value)

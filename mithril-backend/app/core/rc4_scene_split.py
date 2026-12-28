@@ -257,7 +257,7 @@ def left_behind(doc: dict[str, Any], scene_id: str, wanted: list[dict[str, Any]]
     """What a person answered about the scene's shots that is not among the corrections, and so ends with those shots: whatever the new
     staging has otherwise than the new words is asked again, and what they wrote themselves has to be written again."""
     done, ways = {c["questionId"] for c in wanted}, rewrite._scene(doc, scene_id).ways
-    return [{"questionId": i, **{k: t.get(k) for k in ("shotId", "when", "what", "who", "choice", "value", "words", "target")},
+    return [{"questionId": i, **{k: t.get(k) for k in ("sceneId", "shotId", "when", "what", "who", "choice", "value", "words", "target")},
              "label": ways[t["who"]].name if t["who"] in ways else ""}
             for i, t in positions._tips(doc).items() if t.get("sceneId") == scene_id and i not in done and t["choice"] != positions.LATER]
 

@@ -109,7 +109,8 @@ def _called(value: Any, scene: positions._Scene, plan: dict[str, Any] | None) ->
         own = way if way in ((plan or {}).get("doors") or {}) else next((n for n, i in (linked.get(names.DOORS) or {}).items() if i == way), None)
         return f"in the doorway {own or value.get('label')}" + (f" ({value['label']})" if own and value.get("label") else "")
     zone, spot = value.get("zone"), str(value.get("label") or "")
-    room = ((plan or {}).get("rooms") or {}).get(str(zone)) or next((n for n, ids in (linked.get(names.ROOMS) or {}).items() if zone in ids), None)
+    room = ((plan or {}).get("rooms") or {}).get(str(zone)) or \
+        min((n for n, ids in (linked.get(names.ROOMS) or {}).items() if zone in ids), key=lambda n: len(linked[names.ROOMS][n]), default=None)  # the closest name
     if room is None:
         return f"at this spot: {spot}"
     return f"in the room {room}" + (f", at this spot: {spot}" if spot and spot != room else "")

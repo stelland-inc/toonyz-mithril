@@ -12,10 +12,12 @@ import {
   otherChoices,
   otherTargets,
   positionRefusalKey,
+  fullText,
   positionText,
   questionGroups,
   sameValue,
   sideAnswer,
+  wholePlace,
   uncheckedText,
   type PositionAnswer,
   type PositionIds,
@@ -53,13 +55,15 @@ function momentText(t: (key: TranslationKey) => string, moment: { shotId: string
   return interpolate(t(moment.when === "start" ? "rc4_positions_at_start" : "rc4_positions_at_end"), { shot: shotLabel(t, moment.shotId) });
 }
 
-function Choice({ name, value, chosen, onPick, title, note, testId }: {
+function Choice({ name, value, chosen, onPick, title, note, whole, testId }: {
   name: string;
   value: string;
   chosen: boolean;
   onPick: (value: string) => void;
   title: string;
   note?: string;
+  /** The whole description of what `title` calls by a short name. */
+  whole?: string;
   testId: string;
 }) {
   return (
@@ -72,6 +76,7 @@ function Choice({ name, value, chosen, onPick, title, note, testId }: {
       <input type="radio" name={name} value={value} checked={chosen} onChange={() => onPick(value)} className="mt-1 size-4 shrink-0 accent-brand" data-testid={testId} />
       <span className="min-w-0 space-y-0.5">
         <span className="block text-sm font-medium text-ink">{title}</span>
+        {whole && <span className="block text-[13px] leading-snug text-ink-muted">{whole}</span>}
         {note && <span className="block text-[13px] leading-snug text-ink-muted">{note}</span>}
       </span>
     </label>
@@ -126,6 +131,7 @@ function AnswerForm({ question, refused, onSend }: {
             onPick={pick}
             title={`${String.fromCharCode(65 + index)}. ${positionText(t, question.what, o.value)}`}
             note={interpolate(t("rc4_positions_told_by"), { sources: o.from.map((s) => t(SOURCE_KEYS[s])).join(", ") })}
+            whole={wholePlace(o.value)}
             testId={`position-option-${question.id}-${index}`}
           />
         ))}
@@ -140,7 +146,7 @@ function AnswerForm({ question, refused, onSend }: {
                 <option value="">{t("rc4_positions_other_none")}</option>
                 {others.map((value, index) => (
                   <option key={index} value={String(index)}>
-                    {positionText(t, question.what, value)}
+                    {fullText(t, question.what, value)}
                   </option>
                 ))}
               </NativeSelect>
@@ -231,9 +237,10 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
           ))}
         </Side>
         <Side title={t("rc4_positions_from_staging")} value={text(question.staging.value)}>
+          {wholePlace(question.staging.value) && <p className="text-[13px] leading-relaxed text-ink-muted">{wholePlace(question.staging.value)}</p>}
           {question.nearby.map((near) => (
             <p key={`${near.at}-${near.shotId}-${near.when}`} className="text-[13px] leading-relaxed text-ink-muted">
-              {interpolate(t(near.at === "before" ? "rc4_positions_near_before" : "rc4_positions_near_after"), { moment: momentText(t, near), value: text(near.value) })}
+              {interpolate(t(near.at === "before" ? "rc4_positions_near_before" : "rc4_positions_near_after"), { moment: momentText(t, near), value: fullText(t, question.what, near.value) })}
               {near.said && !sameValue(near.said, near.value) && ` · ${interpolate(t("rc4_positions_near_said"), { value: text(near.said) })}`}
             </p>
           ))}
@@ -252,7 +259,7 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
           {decision.choice === "both_fit"
             ? t("rc4_positions_both_fit")
             : interpolate(t("rc4_positions_your_answer"), {
-                answer: [decision.choice === "value" ? text(decision.value) : "", decision.words].filter(Boolean).join(" · "),
+                answer: [decision.choice === "value" ? fullText(t, question.what, decision.value) : "", decision.words].filter(Boolean).join(" · "),
                 fix: decision.target && question.state === "waiting" ? t(TARGET_KEYS[decision.target]) : "", // settled: it is corrected
               })}
         </p>
@@ -310,7 +317,7 @@ function GroupCard({ questions, nameOf, onSendAll, children }: {
               {momentText(t, q)} · {interpolate(t(QUESTION_KEYS[q.what]), { who: q.label || nameOf(q.who) })}
             </p>
             <p className="text-[13px] text-ink-muted">
-              {interpolate(t("rc4_positions_group_row"), { direction: directionText(t, q), staging: positionText(t, q.what, q.staging.value) })}
+              {interpolate(t("rc4_positions_group_row"), { direction: directionText(t, q), staging: fullText(t, q.what, q.staging.value) })}
             </p>
           </li>
         ))}

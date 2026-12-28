@@ -207,6 +207,28 @@ describe('PositionReviewPanel', () => {
     expect(screen.getByTestId('position-q1').textContent).toContain(interpolate(t('rc4_positions_near_said'), { value: 'Corridor' }));
   });
 
+  it('calls a place by its short name, keeps the whole description beside it, and sends the place as it is', async () => {
+    const bed = { zone: 'Z_BED', doorway: null, label: 'Display corner up a step, with beds and wardrobes', shown: '침대 코너', named: true };
+    const lift = { zone: 'Z_LIFT', doorway: null, label: 'Lift lobby beyond one of the grey steel doors', shown: 'Lift lobby', named: false };
+    replies({ body: review([question({ direction: { value: bed, words: [] }, staging: { value: lift },
+      options: [{ id: 'o1', value: bed, from: ['direction', 'before'], targets: ['staging'] }, { id: 'o2', value: lift, from: ['staging'], targets: ['direction'] }],
+      choices: [bed, lift, { ...lift, zone: 'Z_STOCK', label: 'Stockroom beyond the other door', shown: 'Stockroom' }] })]) });
+    show();
+    const card = await screen.findByTestId('position-q1');
+    expect(card.textContent).toContain('A. 침대 코너');
+    expect(card.textContent).not.toContain(bed.label);
+    expect(card.textContent).toContain('B. Lift lobby');
+    expect(card.textContent).toContain(lift.label);
+    const listed = [...screen.getByTestId('position-list-q1').querySelectorAll('option')].map((o) => o.textContent);
+    expect(listed.slice(1)).toEqual(['Stockroom beyond the other door']);
+    fireEvent.click(screen.getByTestId('position-option-q1-0'));
+    replies({ body: review([]) });
+    fireEvent.click(screen.getByTestId('position-send-q1'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toMatchObject({ choice: 'value', target: 'staging' });
+    expect(sent(1).value).toEqual({ zone: 'Z_BED', doorway: null, label: bed.label }); // the server refuses anything else in it
+  });
+
   it('asks where somebody is who only left the picture, and lets another place be corrected in the blocking', async () => {
     replies({ body: review([question({ when: 'end', outOfSight: true, direction: { value: null, words: ['미나가 화면 밖으로 뛰어간다.'] },
       options: [{ id: 'o2', value: INSIDE, from: ['staging', 'before'], targets: ['direction'] }] })]) });
