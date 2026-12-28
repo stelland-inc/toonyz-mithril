@@ -483,6 +483,17 @@ def test_the_maximum_holds_for_the_largest_reply_the_call_may_write(usage):
     assert price["maxUsd"] >= credits.get_text_cost(MODEL, most, price["mostOutput"]) and price["estimateUsd"] < price["maxUsd"]
 
 
+def test_a_scene_of_more_shots_is_said_to_cost_more_and_never_more_than_the_maximum():
+    """The page trial of 2026-12-28: about $0.29 was shown for the staging of four shots where three had been, $0.31 to $0.40 was paid."""
+    asked = {"model": MODEL, "system": "s" * 30000, "schema": {}, "user": {"shots": [1, 2, 3]}}
+    same, more, many, fewer = (core.price(asked, {"shots": [1] * n}, TOOK, more=0) for n in (3, 4, 40, 2))
+    assert same["estimateUsd"] < more["estimateUsd"] < many["estimateUsd"] <= many["maxUsd"]
+    assert {p["mostOutput"] for p in (same, more, many, fewer)} == {same["mostOutput"]} and fewer["estimateUsd"] <= same["estimateUsd"]
+    assert more["maxUsd"] == same["maxUsd"]
+    huge = core.price(asked, asked["user"], {**TOOK, "outputTokens": 90000}, more=0)
+    assert huge["estimateUsd"] <= huge["maxUsd"], "nor where the last reply was longer than one may be now"
+
+
 # --- independent review, 2026-12-25 ----------------------------------------------------------------------------------------------------
 
 VISITOR = "C_VISITOR_PRESENT"

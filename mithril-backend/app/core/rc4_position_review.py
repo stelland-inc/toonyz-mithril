@@ -25,6 +25,11 @@ would have the staging take them out of a scene that goes on with them. Directio
 one may be corrected in the staging, and once it is there the question is settled,
 also when the words of the shot are written again for another decision and still tell them gone.
 
+**One place, one name.** A place Direction names is that spot of the staging where the name is one spot there: by staging's own link
+(``rc4_position_names``), or by the place plan. It is then the same option as the staged one, and picking it corrects the staging too.
+The page shows a spot by the story's name for it, else by the first words of the staging's description (``in_short``, laid over what is
+sent to the page): what is compared, kept and sent to a model stays the whole description.
+
 **A decision** (``decided``) is kept for good, ``directions/{d}/positionDecisions/{id}``; the latest one of each question also
 stands on the Direction (``positionReview``), so that the approval and the page read both in one go. It says what is right and
 which part is to be corrected, the staging or Direction's words. It corrects nothing and calls no model: that is stage 4B and
@@ -167,6 +172,13 @@ class _Scene:
         return [(name, *order[k]) for name, k in (("before", at - 1), ("after", at + 1)) if 0 <= k < len(order)]
 
 
+def _spots(said: str, plan: dict[str, Any] | None, scene: _Scene) -> list[str]:
+    """The spots of the staging a room name of Direction's is, by the place plan, else by what staging said of the name."""
+    if plan is not None:
+        return [z for z, room in plan["rooms"].items() if room == said and z in scene.zones]
+    return list(((scene.said_names or {}).get(rc4_position_names.ROOMS) or {}).get(said) or [])
+
+
 def _directed(data: dict[str, Any], scene: _Scene, when: str, what: str, who: str) -> Any:
     """Direction's own value, in the words the staging uses for its own."""
     if what == DOOR:
@@ -185,7 +197,9 @@ def _directed(data: dict[str, Any], scene: _Scene, when: str, what: str, who: st
         return said if said in _VALUES[POSTURE] else next(
             (v for v in _VALUES[POSTURE] if rc3_scene_entry._STAGED.get(v) == rc3_scene_entry._STAGED.get(said)), said)
     way = mismatch._way(p["doorway"], scene.openings, data["plan"], scene.said_names) if p["doorway"] else None
-    # A room it names is no spot of the staging: it is told by its name until somebody picks the spot.
+    if p["place"] and not p["doorway"] and len(spots := _spots(p["place"], data["plan"], scene)) == 1:
+        return scene.place(spots[0])
+    # A room of several spots, or one nobody tied to the staging, is told by its name until somebody picks the spot.
     said = p["doorway"] or p["place"]
     room = said
     if data["plan"] and said:  # there it is an ID of the place plan, which nobody is shown
@@ -374,6 +388,9 @@ def _called(data: dict[str, Any], when: str, what: str, who: str, said: str | No
     if what == DOOR:
         return (plan.get("doors") or {}).get(who) or who
     p = next((p for p in data[when]["people"] if p["who"] == who), None) or {}
+    if what == PLACE and not p.get("doorway"):  # its own word, also where that is one spot of the staging
+        room = p.get("place") or ""
+        said = (plan.get("names") or {}).get(room) or (room.replace("_", " ") if plan else room)
     room = p.get("place") if p.get("doorway") else None
     return ", ".join(x for x in (said, (plan.get("names") or {}).get(room) or room) if x)
 
@@ -523,6 +540,66 @@ def review(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[str, 
     here = {q["id"] for q in asked}
     return {**found, "schema": SCHEMA, "directionDigest": doc.get("directionDigest"), "questions": asked,
             "holding": len({q["group"] for q in asked if q["holds"]}), "closed": [{"id": k, **t} for k, t in tips.items() if k not in here and t["choice"] != LATER]}
+
+
+# --- how a place is called on the page --------------------------------------------------------------------------------------
+
+_LONG = 60  # a description up to this long is shown whole, as is one whose first words are no shorter
+# Where what follows only describes it. A comma between two adjectives ("the dim, rounded interior") is no such place.
+_CUT = re.compile(r"[;(]|, (?=(?:with|where|which|beyond|in|at|on|under|beside|near|by|just|directly|facing|filled|up|off|through|hung|a little) )"
+                  r"|(?: covered| filled| lined| furnished)? (?:with|where|beyond) ", re.IGNORECASE)
+
+
+def _called_here(doc: dict[str, Any], graph: dict[str, Any]) -> dict[tuple[str, str], tuple[str, bool]]:
+    """``{(zone, its description): (what the page calls it, whether that is the story's name)}`` for the spots of one scene that are not shown by their description: by the
+    name Direction has for that one spot, else by its first words. No two spots are ever called the same."""
+    scene = _Scene(graph, rc4_position_names.of_graph(doc, graph))
+    names: dict[str, list[str]] = {}
+    for shot_id in scene.ids:
+        data = _data(doc, shot_id)
+        for p in [p for when in (START, END) for p in data[when]["people"]] if data else []:
+            if p["place"] and len(spots := _spots(p["place"], data["plan"], scene)) == 1:
+                name = (data["plan"]["names"].get(p["place"]) if data["plan"] else p["place"]) or ""
+                if name and name not in names.setdefault(spots[0], []):
+                    names[spots[0]].append(name)
+    whole = {z: scene.place(z)["label"] for z in scene.zones}
+    short = {}
+    for z, text in whole.items():
+        first = _CUT.split(text, maxsplit=1)[0].strip()
+        short[z] = " / ".join(names[z]) if names.get(z) else first if len(text) > _LONG >= len(first) else text
+    said = [s.casefold() for s in short.values()]
+    return {(z, whole[z]): (s, z in names) for z, s in short.items() if s and s != whole[z] and said.count(s.casefold()) == 1}
+
+
+def in_short(review: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    """A copy of what is sent to the page, with ``shown`` on every place that has a shorter name, and ``named`` where the story calls it so.
+    A name holds in its own scene only: another scene may stage more of that room. Nothing is read back from it."""
+    called: dict[str, dict[tuple[str, str], tuple[str, bool]]] = {}
+    for scene_id, entry in (doc.get("sceneGraphs") or {}).items():
+        if not (entry or {}).get("graph") or entry.get("error"):
+            continue
+        try:
+            called[scene_id] = _called_here(doc, entry["graph"])
+        except Exception:  # noqa: BLE001 - a scene nobody can read has no questions; it is shown as it was written
+            continue
+
+    def walk(x: Any, scene_id: Any) -> Any:
+        if isinstance(x, list):
+            return [walk(i, scene_id) for i in x]
+        if not isinstance(x, dict):
+            return x
+        scene_id = x.get("sceneId") or scene_id
+        out = {k: walk(v, scene_id) for k, v in x.items()}
+        if {"zone", "doorway", "label"} <= x.keys():
+            name = None if x["doorway"] else called.get(scene_id, {}).get((x["zone"], x["label"]))
+            return {**out, "shown": name[0], "named": name[1]} if name else out
+        return out
+    out = walk(review, None)
+    for item in out.get("unchecked") or []:  # only told as text, so by the story's name or whole, never by first words
+        if item["what"] == PLACE:
+            names = {text: name for (_, text), (name, story) in called.get(item["sceneId"], {}).items() if story}
+            item.update({k: names.get(item[k], item[k]) for k in ("said", "staging")})
+    return out
 
 
 def refusal(doc: dict[str, Any]) -> tuple[str, str, list[str]] | None:

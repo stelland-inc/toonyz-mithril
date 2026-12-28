@@ -676,7 +676,7 @@ async def _reviewed(service: Any, request: Rc4PositionReviewRequest, doc: dict[s
     review = rc4_position_review.review(doc, run)
     if rc4_scene_restage_core.on():
         review["restage"] = await rc4_scene_restage.view(service, _restage_ids(request), doc, run)
-    return review
+    return rc4_position_review.in_short(review, doc)
 
 
 @router.post("/direction/position-review/decision")

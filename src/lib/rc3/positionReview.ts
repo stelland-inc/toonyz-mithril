@@ -11,6 +11,10 @@ export interface PositionPlace {
   zone: string | null;
   doorway: string | null;
   label: string;
+  /** What the page calls it, where its description is long or the story has a name for it. */
+  shown?: string;
+  /** `shown` is the story's own name, not the first words of the description. */
+  named?: boolean;
 }
 export type PositionValue = string | PositionPlace;
 export type PositionTarget = "staging" | "direction";
@@ -263,10 +267,17 @@ const VALUE_KEYS: Record<Exclude<PositionKind, "place">, Record<string, Translat
 /** A value in the page's words; a word the page does not know is shown as it was written. */
 export function positionText(t: Translate, what: PositionKind, value: PositionValue | null): string {
   if (value === null || value === "") return t("rc4_positions_not_said");
-  if (typeof value === "object") return value.doorway ? interpolate(t("rc4_positions_in_doorway"), { door: value.label }) : value.label;
+  if (typeof value === "object") return value.doorway ? interpolate(t("rc4_positions_in_doorway"), { door: value.label }) : (value.shown ?? value.label);
   const key = what === "place" ? undefined : VALUE_KEYS[what]?.[value];
   return key ? t(key) : value;
 }
+
+/** The whole description of a place that is shown by its first words only. */
+export const wholePlace = (value: PositionValue | null): string | undefined =>
+  value !== null && typeof value === "object" && value.shown && !value.named ? value.label : undefined;
+
+/** A value where nothing beside it tells the whole description: first words alone may leave open which spot it is. */
+export const fullText = (t: Translate, what: PositionKind, value: PositionValue | null): string => wholePlace(value) ?? positionText(t, what, value);
 
 /** What the direction says, in the page's words. */
 export const directionText = (t: Translate, question: PositionQuestion): string =>
@@ -399,6 +410,9 @@ export const restageWhyKey = (why: string | null, part: RestagePart = "staging")
 
 export const readPositionReview = (ids: PositionIds) => post("", ids);
 
+/** A place as the server keeps it, without what only this page shows. */
+const asKept = ({ zone, doorway, label }: PositionPlace): PositionPlace => ({ zone, doorway, label });
+
 export const answerPosition = (ids: PositionIds, digest: string, question: PositionQuestion, answer: PositionAnswer) =>
   post("/decision", {
     ...ids,
@@ -407,4 +421,5 @@ export const answerPosition = (ids: PositionIds, digest: string, question: Posit
     basis: question.basis,
     supersedes: question.decision?.decisionId ?? null,
     ...answer,
+    ...(answer.value && typeof answer.value === "object" ? { value: asKept(answer.value) } : {}),
   });

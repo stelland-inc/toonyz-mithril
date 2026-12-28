@@ -377,6 +377,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_intent_mismatch.py::_held_back": (STRUCTURAL, None, "the scene's ID, for the engine's own review items"),
     C + "rc4_intent_mismatch.py::_back_at_once": (AGREEMENT, None, "staging's events under way as the next picture begins, only for who is on their way in it"),
     C + "rc4_intent_mismatch.py::_there": (AGREEMENT, None, "the walked states it is given; events only for who goes through a door"),
+    C + "rc4_position_review.py::_called_here": (STRUCTURAL, None, "the scene's zones and the names Direction has for them, for the page's wording"),
+    C + "rc4_position_review.py::in_short": (STRUCTURAL, None, "_called_here for every scene, laid over what is sent to the page"),
     C + "rc4_position_names.py::links": (STRUCTURAL, None, "the IDs of the scene's zones and openings, no state read"),
     C + "rc4_position_names.py::of_graph": (STRUCTURAL, None, "the scene's ID"),
     C + "rc4_intent_mismatch.py::_pictures": (CONSUMER, None, "the staged frame and the walked first frame it is given"),

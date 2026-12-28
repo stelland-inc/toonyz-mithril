@@ -244,6 +244,10 @@ def price(asked: dict[str, Any], payload: dict[str, Any], usage: dict[str, Any] 
     tokens = math.ceil(took["inputTokens"] * now / was) if known else now  # unknown: a token for every character
     wrote = took["outputTokens"] + took["thinkingTokens"] if known else _LEAST_OUT // 2
     most = min(max(_LEAST_OUT, 2 * wrote), _MOST_OUT)
+    shots = [len(user.get("shots") or []) for user in (asked["user"], payload)]
+    if shots[0] and shots[1] > shots[0]:  # a scene divided into more shots is a longer reply (stage 4D); the maximum holds as it is
+        wrote = math.ceil(wrote * shots[1] / shots[0])
+    wrote = min(wrote, most)
     return {"estimateUsd": round(credits.get_text_cost(model, tokens, wrote), 4),
             "maxUsd": math.ceil(credits.get_text_cost(model, math.ceil(tokens * _IN_MARGIN), most) * 100) / 100, "mostOutput": most}
 

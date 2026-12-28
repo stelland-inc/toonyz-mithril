@@ -10,7 +10,7 @@ import {
   PositionReviewRefused,
   QUESTION_KEYS,
   decideRestage,
-  positionText,
+  fullText,
   previewRestage,
   restageRefusalKey,
   restageWhyKey,
@@ -165,7 +165,7 @@ function LeftBehindList({ items, about }: { items: LeftBehind[]; about: (item: N
     <div className="space-y-1.5" data-testid="restage-left-behind">
       <p className="text-[13px] font-medium leading-relaxed text-ink">{interpolate(t("rc4_split_left_behind"), { count: String(items.length) })}</p>
       <ul className="space-y-1 text-[13px] leading-relaxed text-ink-muted">
-        {items.map((x) => <li key={x.questionId}>{about(x)}{x.words ? ` “${x.words}”` : x.value !== null && ` ${positionText(t, x.what, x.value)}`}</li>)}
+        {items.map((x) => <li key={x.questionId}>{about(x)}{x.words ? ` “${x.words}”` : x.value !== null && ` ${fullText(t, x.what, x.value)}`}</li>)}
       </ul>
     </div>
   );
@@ -267,7 +267,7 @@ function Latest({ latest, busy, onSettle, onStage, about, nameOf }: {
         {corrections.map((c) => (
           <li key={c.questionId} className="space-y-1 text-sm text-ink" data-testid={`restage-correction-${c.questionId}`}>
             <p className="flex flex-wrap items-center gap-2 font-medium">{about(c)}<Badge tone="outline">{t(RESULT_KEYS[c.result])}</Badge></p>
-            <p className="text-[13px] text-ink-muted">{interpolate(t(says.fromTo), { before: positionText(t, c.what, c.before), after: positionText(t, c.what, c.now) })}</p>
+            <p className="text-[13px] text-ink-muted">{interpolate(t(says.fromTo), { before: fullText(t, c.what, c.before), after: fullText(t, c.what, c.now) })}</p>
             {c.sentences?.map((x) => (
               <p key={`${x.shotId}-${x.field}-${x.who ?? ""}`} className="text-[13px] leading-relaxed text-ink">{interpolate(t("rc4_rewrite_sentence"), { shot: shotLabel(t, x.shotId), field: [t(FIELD_KEYS[x.field]), x.who && nameOf(x.who)].filter(Boolean).join(" · "), text: x.text || t("rc4_rewrite_text_none") })}</p>
             ))}
@@ -309,7 +309,7 @@ function Latest({ latest, busy, onSettle, onStage, about, nameOf }: {
           <ul className="max-h-72 space-y-1 overflow-y-auto text-[13px] text-ink-muted">
             {alsoChanged.map((a) => (
               <li key={`${a.shotId}-${a.when}-${a.what}-${a.who}`}>
-                {about(a)} {interpolate(t(says.fromTo), { before: positionText(t, a.what, a.before), after: positionText(t, a.what, a.after) })}
+                {about(a)} {interpolate(t(says.fromTo), { before: fullText(t, a.what, a.before), after: fullText(t, a.what, a.after) })}
               </li>
             ))}
           </ul>
