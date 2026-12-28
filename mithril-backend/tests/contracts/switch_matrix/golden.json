@@ -137628,6 +137628,14 @@
    },
    "with": {}
   },
+  "rc4_script_scene_rules_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc4_script_scene_rules_enabled": true
+   },
+   "with": {}
+  },
   "rc4_sheet_from_record_enabled": {
    "changed": {},
    "refused": null,

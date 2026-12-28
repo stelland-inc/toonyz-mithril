@@ -671,6 +671,12 @@ class Settings(BaseSettings):
     # ``rc3_place_plan_enabled``; a shot without that data is drawn as before and says so. OFF everywhere and in no quality profile. Off,
     # nothing changes (tests/test_rc4_approved_picture.py).
     rc4_picture_from_approved_enabled: bool = False
+    # Three rules the PD's edit of 2026-12-21 no longer says (owner 2026-12-28, ``app/prompts/rc4_script_scene_rules.py``): places and
+    # times that differ are kept apart, spoken words are dialogue beats, and the script goes on to its last required result. Added to 01, 02
+    # and 07 as Mithril's own block. It changes what is asked of the model: turning it on anywhere needs the owner's paid check first. OFF
+    # everywhere and in no quality profile. A call made with it says so in its prompt version. Off, every request is unchanged
+    # (tests/test_rc4_script_scene_rules.py).
+    rc4_script_scene_rules_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

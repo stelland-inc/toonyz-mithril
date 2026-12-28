@@ -18,7 +18,9 @@ from app.core.model_routing import route_for_call
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts.rc3_language import SEMANTIC_REVIEW
 from app.prompts.rc3_templates import ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT as PROMPT
+from app.prompts.rc4_script_scene_rules import with_scene_rules
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
@@ -148,7 +150,8 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
         f"rc3/{job.project_id}/{run_id}/semantic-reviews/{job.id}", update_review, job=job
     )
     try:
-        template = await stage_template(recorder, PROMPT)
+        base = with_scene_rules(PROMPT, SEMANTIC_REVIEW) if settings.rc4_script_scene_rules_enabled else PROMPT
+        template = await stage_template(recorder, base)
     except OutputLanguageUnavailableError as exc:
         logger.warning(f"[RC3-REVIEW] Job {job.id}: could not read the output language: {exc}")
         return await fail(OUTPUT_LANGUAGE_UNAVAILABLE, OUTPUT_LANGUAGE_UNAVAILABLE)

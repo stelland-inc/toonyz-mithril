@@ -31,12 +31,14 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_candidates import CANDIDATES, candidate_template
+from app.prompts.rc3_language import ADAPTATION, STORY
 from app.prompts.rc3_source_facts import with_source_facts
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
     adaptation_script_template,
 )
+from app.prompts.rc4_script_scene_rules import with_scene_rules
 from app.providers.llm import get_llm_provider
 from app.services import rc3_derived_inputs
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
@@ -420,6 +422,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     source_facts, analysis = await source_analyzer.for_script(job.project_id)  # RLM PoC P2-12
     if analysis:
         await recorder.update({"sourceAnalyzer": analysis})
+    if settings.rc4_script_scene_rules_enabled:
+        inputs = replace(inputs, story_template=with_scene_rules(inputs.story_template, STORY))
     if source_facts:
         inputs = replace(inputs, source_facts=source_facts, story_template=with_source_facts(inputs.story_template))
     try:
@@ -452,6 +456,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             # cancellation check, so a cancelled job does not pay for it.
             inputs = await _narrative_plan(job, recorder, inputs, prepared, understood)
 
+        if settings.rc4_script_scene_rules_enabled:  # after the narrative plan too
+            inputs = replace(inputs, script_template=with_scene_rules(inputs.script_template, ADAPTATION))
         if source_facts:  # after the narrative plan, which picks its 02 variant by the unchanged template's ID
             inputs = replace(inputs, script_template=with_source_facts(inputs.script_template))
 

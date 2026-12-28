@@ -83,6 +83,8 @@ HANDLER_SIDE: tuple[str, ...] = (
     "rc3_entity_registry_mode",
     # Stream B: the handler runs the narrative analysis and passes the plan in ``ScriptInputs.narrative_plan``.
     "rc4_narrative_plan_enabled",
+    # The handler adds the scene rules to the 01 and 02 templates it chose.
+    "rc4_script_scene_rules_enabled",
 )
 
 
