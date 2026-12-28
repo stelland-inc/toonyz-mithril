@@ -417,7 +417,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     from app.runtime import progress
 
     await progress.mark(job, "understanding", recorder.update)
-    source_facts, analysis = await source_analyzer.for_script(job.project_id)  # RLM PoC P2-12
+    # RLM PoC P2-12
+    source_facts, analysis = await source_analyzer.for_script(job.project_id, text, job.part_index)
     if analysis:
         await recorder.update({"sourceAnalyzer": analysis})
     if source_facts:
