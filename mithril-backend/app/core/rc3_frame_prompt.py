@@ -690,7 +690,7 @@ FRONT_AREA = 0.01  # of the picture: smaller, and which way it faces hardly show
 
 
 def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str], whole: set[str],
-                named: set[str] | None = None) -> list[str]:
+                named: set[str] | None = None, at_hand: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """What is in the frame and where. ``pictured``: the things whose own picture goes with this request (it shows how
     they look, so no words say it again); ``whole``: the rooms whose picture does, and so their walls and floor."""
     rooms, cam, seen = wm._rooms(record), plan["camera"], plan["view"]
@@ -720,6 +720,8 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                 continue
             look = str((objects.get(it["id"]) or {}).get("look") or "").rstrip(".")
             front = wm.front_words(record, objects.get(it["id"]) or {}, wm.pose_of(cam)) if it["box"]["area"] >= FRONT_AREA else ""
+            if it["id"] in at_hand:
+                continue  # said with whoever has it in their hands
             if hidden := (plan.get("hiddenBy") or {}).get(it["id"]):
                 out.append(f"- {it['label']}: behind {hidden[0]} from here, so not drawn.")
                 continue
@@ -787,6 +789,9 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
     gone = list(dict.fromkeys([*hidden, *((plan.get("behind") or []) if cam["room"] in whole else [])]))
     if told is not None:
         gone = [g for g in gone if g not in shown]
+    if at_hand:
+        held = {str(o.get("label") or "") for o in record.get("objects") or [] if o["objectId"] in at_hand}
+        gone = [g for g in gone if g not in held]
     # what a picture sent with this shows of this room and this camera does not
     gone += [o["label"] for o in wm.out_of_sight(record, plan) if o["objectId"] in pictured and o["label"] not in gone]
     if gone:
@@ -796,7 +801,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
         out.append(f"- {wm._cap(wm._the(str(there.get('label') or room_id)))} has no picture: keep it plain.")
     out.extend(f"- The {label} is closed; nothing beyond it shows." for label in wm.closed_beyond(record, plan))
     out.append("- Nothing else stands there: no building, sign or object of your own." if outdoor else
-               rc4_background.closing(doors) if told else
+               rc4_background.closing(bool(doors or at_hand)) if told or at_hand else
                f"- Other walls are plain: no {'other ' if doors else ''}door, window or furniture.")
     return out
 
@@ -827,13 +832,15 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   moment: str | None = None, more: list[str | None] | None = None, no_lettering: bool = True,
                   own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False,
                   now: dict[str, str] | None = None, acted: dict[str, str] | None = None,
-                  touching: bool | None = None, wins: str | None = None) -> dict[str, Any]:
+                  touching: bool | None = None, wins: str | None = None,
+                  contacts: list[dict[str, str]] | None = None) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
     storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
     (``rc4_clip_story.later``), so no part of them is in the frame. ``now``: ``now_is``.
     ``acted``: ``who_lines``. ``touching``, ``wins`` (stage 5, ``rc4_approved_picture``; None: read from the words, as before):
-    whether the approved staging has two people in each other's arms, and on what the Direction's words win."""
+    whether the approved staging has two people in each other's arms, and on what the Direction's words win. ``contacts`` (stage 5
+    too): what the people touch of the place (``rc4_approved_picture.contacts``)."""
     words = words if rc3_step4_words.has_words(words) else None
     held_close = rc3_step4_words.touching(words) if touching is None else touching
     for sentence in own or []:
@@ -880,7 +887,9 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
                     words=words, beyond_door=behind_doors(record, plan), now=now, acted=acted,
                     nearer=door_is_nearer(record, plan), touching=touching, doorways=wm.doorway_lines(record, plan))
-    place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None)
+    at_hand = at_their_hands(record, plan, contacts or [], {str(c["name"]) for c in cast}, set(rc3_step4_words.named(words, record)) if words else None)
+    held_ids = {c["id"] for c in at_hand}
+    place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None, at_hand=held_ids)
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))
     held = [x for x in staged["held"] if any(str(c["name"]) in x for c in cast) and not wm.in_doorway(record, plan)
@@ -892,7 +901,8 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     if words and len(cast) > 1 and not detail and not held_close:
         sizes += sizes_seen(plan, shown)
     if words:
-        told = rc3_step4_words.lines(words, unseen_names(words, record, plan)) + _other_side(words, record, plan)
+        told = rc3_step4_words.lines(words, unseen_names(words, record, plan, held_ids)) + _other_side(words, record, plan)
+        told += [c["line"] for c in at_hand]
         text, removed, staged["other"], staged["also"] = "", [{"text": prose.strip(), "why": "direction"}], [], ""
     else:
         told = []
@@ -960,9 +970,35 @@ def _roomy(plan: dict[str, Any], cast: list[dict[str, Any]]) -> bool:
     return cam["hfov"] > 75 and 2 * far * math.tan(math.radians(wm._vfov(cam["hfov"], 16 / 9)) / 2) > 2.0
 
 
-def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
-    """The things of the approved place the Direction's words name and this camera does not see."""
-    seen = {it["id"] for it in plan["view"]["items"]}
+def at_their_hands(record: dict[str, Any], plan: dict[str, Any], contacts: list[dict[str, str]], cast: set[str],
+                   named: set[str] | None = None) -> list[dict[str, str]]:
+    """``[{"id", "line"}]``: the things and doors of the place somebody of this picture touches while the plan does not show them. The
+    place's drawing has them metres away, or behind the very person; the request then said "grips the red wheel" and "leave the red
+    wheel out" at once, and a second wheel was drawn (paid test 5D, 2026-12-28)."""
+    hidden = set(plan.get("hiddenBy") or {})
+    seen = {it["id"] for it in plan["view"]["items"]} | {t["id"] for gap in plan.get("gaps") or [] for t in rc4_background.told(gap, named)}
+    labels = {**{o["objectId"]: o.get("label") for o in record.get("objects") or []},
+              **{o["openingId"]: o.get("label") for o in record.get("openings") or []}}
+    out: dict[str, dict[str, str]] = {}
+    for c in contacts:
+        label = str(labels.get(c["id"]) or "")
+        if not label or c["name"] not in cast or (c["id"] in seen and c["id"] not in hidden):
+            continue
+        thing = wm._thing(label)
+        said = f"{c['name']}: {c['how'] or 'touching'} {thing}."
+        if c["id"] in out:
+            out[c["id"]]["line"] = f"{said} {out[c['id']]['line']}"
+        else:
+            alone = sum(str(x or "") == label for x in labels.values()) == 1
+            out[c["id"]] = {"id": c["id"], "line": f"{said} {f'That is the only {label} of this picture: it' if alone else 'It'} is right there at "
+                                                   f"{c['name']}, drawn once where the frame shows that part{', and nowhere else' if alone else ''}."}
+    return list(out.values())
+
+
+def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dict[str, Any],
+                 at_hand: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """The things of the approved place the Direction's words name and this camera does not see. ``at_hand``: ``at_their_hands``."""
+    seen = {it["id"] for it in plan["view"]["items"]} | set(at_hand)
     entered = wm.in_doorway(record, plan)
     if words and wm.planned(record):  # what the place lines have showing through a doorway is in the picture as well
         told = set(rc3_step4_words.named(words, record))
@@ -970,8 +1006,9 @@ def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dic
     things = [*((o["objectId"], o) for o in record.get("objects") or []), *((o["openingId"], o) for o in record.get("openings") or [])]
     # what the focus names counts too: "the desk beside the bed, shown as the camera draws back" was drawn at once (shot 2-1)
     wanted = {**rc3_step4_words.named({"entry_state": (words or {}).get("focus")}, record), **rc3_step4_words.named(words, record)}
-    return [wm._the(str(o.get("label") or key)) for key, o in things
-            if key in wanted and key not in seen and not (entered and o.get("openingId"))]
+    held = {str(o.get("label") or key) for key, o in things if key in at_hand}  # nor what is called the same
+    return [wm._the(name) for key, o in things
+            if key in wanted and key not in seen and (name := str(o.get("label") or key)) not in held and not (entered and o.get("openingId"))]
 
 
 def for_cut(references: list[dict[str, Any]], spec: dict[str, Any] | None) -> list[dict[str, Any]]:

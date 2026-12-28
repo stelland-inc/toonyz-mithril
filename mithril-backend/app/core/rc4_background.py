@@ -180,7 +180,7 @@ def gaps(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = No
         (lo, at_lo), (hi, at_hi) = min(free), max(free)
         things = []
         for obj in record.get("objects") or []:
-            if obj.get("room") != far or obj.get("doorOf"):
+            if obj.get("room") != far or obj.get("doorOf") or obj.get(wm.LEFT_OUT):
                 continue
             how = shown(record, plan, obj, aspect, o)
             if not how:

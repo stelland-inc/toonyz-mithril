@@ -66,6 +66,11 @@ describe('a picture against the positions approved in Step 4', () => {
     );
   });
 
+  it.each(['thing_left_out', 'thing_alone'] as const)('names the thing and who belongs to it: %s', (code) => {
+    show(<ApprovedPictureLine shotId="S1" imageKey="a" picture={{ status: 'as_approved', imageKey: 'a', found: [{ code, hold: false, whoName: 'Joon', thingName: 'Fallen shelf' }] }} />);
+    expect(screen.getByTestId('frame-approved-S1').textContent).toContain(interpolate(ko(`rc4_picture_found_${code}`), { who: 'Joon', thing: 'Fallen shelf' }));
+  });
+
   it('says nothing of an earlier picture or of one never compared', () => {
     const { container } = show(
       <>

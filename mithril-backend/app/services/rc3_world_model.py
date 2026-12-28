@@ -74,8 +74,11 @@ def _plan_on() -> bool:
 
 
 def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
-    """``record`` with how far the shot's own words have its door open (``wm.half_open``); a place nobody planned: as it is."""
+    """``record`` with how far the shot's own words have its door open (``wm.half_open``), and with the things marked that its approved
+    picture is not to show (``rc4_approved_picture.without_alone``); a place nobody planned: as it is."""
     picture = rc4_approved_picture.of(direction_doc, shot_id)
+    if picture and picture["restingOn"] and wm.planned(record):
+        record = rc4_approved_picture.without_alone(record, picture, rc3_step4_words.named(rc3_step4_words.shot_of(direction_doc, shot_id), record))
     if not wm.planned(record) or not (picture["halfOpen"] if picture else rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id))):
         return record
     inputs = wm.shot_inputs(direction_doc, shot_id, None)
@@ -131,11 +134,19 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
                 inputs["cutAbove"] = above
         if picture:
             inputs["approved"] = {"doorways": {e: p["doorway"] for e, p in picture["people"].items() if p["doorway"]}}
+            if held := rc4_approved_picture.held_things(picture):
+                inputs["approved"]["held"] = sorted(held)
+            if things := rc4_approved_picture.stands_at(picture, record):
+                inputs["approved"].update(things=things, stayed=sorted(e for e, t in things.items() if t not in {
+                    x["id"] for x in picture["holding"].get(e) or []}))
         if picture["touching"] if picture else rc3_step4_words.touching(shot):
             inputs["together"] = True
     limit = pitch_limit(inputs)
-    plan = _solved(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
-                        **({"back_to": back_to} if back_to else {}))
+    how = {**({"max_down": limit} if limit is not None else {}), **({"back_to": back_to} if back_to else {})}
+    if (inputs.get("approved") or {}).get("things"):
+        plan, inputs = _at_their_things(record, inputs, aspect, previous, how)
+    else:
+        plan = _solved(record, inputs, aspect, previous, **how)
     if plan.get("ok") and wm.planned(record) and inputs.get("together") and not plan.get("together"):
         plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
     if plan.get("ok") and wm.planned(record) and _door_in_picture_on():
@@ -145,6 +156,52 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
                 i: {"side": None, "first": True} for i in ids}}}, aspect, previous,
             **({"max_down": limit} if limit is not None else {}), **({"back_to": back_to} if back_to else {})))
     return plan
+
+
+def _at_their_things(record: dict[str, Any], inputs: dict[str, Any], aspect: float, previous: dict[str, Any] | None,
+                     how: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The plan with everybody beside the thing they touch (``rc4_approved_picture.stands_at``), and the inputs it was solved with. The
+    side of it they were at in the shot before, unless another shows more of what staging has; with no such shot, the side that shows most.
+    Who only stayed there from an earlier picture (``stayed``) does so where all staging has is shown, or more of it than any other way;
+    and everybody is at the spot of their zone, as they would stand without it, only where that shows more of what staging has."""
+    approved = inputs["approved"]
+    things, stayed, before = approved["things"], set(approved.get("stayed") or []), (previous or {}).get("atThings") or {}
+    was = {e: [q["x"], q["y"]] for e, t in things.items() if (before.get("things") or {}).get(e) == t and (q := previous["placed"].get(e))}
+    rest = {k: v for k, v in approved.items() if k not in ("things", "stayed")}
+
+    def solved(at: dict[str, str], way: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
+        asked = {**inputs, "approved": {**rest, **({"things": at, "way": way, "was": {e: p for e, p in was.items() if e in at}} if at else {})}}
+        return _solved(record, asked, aspect, previous, **how), asked
+
+    def wrong(found: tuple[dict[str, Any], dict[str, Any]]) -> tuple[float, float]:
+        return _wrong(record, inputs, found[0], set(things.values()), aspect)
+
+    def staged(found: tuple[dict[str, Any], dict[str, Any]]) -> float:
+        return wrong(found)[0]
+    own = {e: t for e, t in things.items() if e not in stayed}
+    there = [solved(things)] if stayed else []
+    if there and not staged(there[0]):
+        return there[0]
+    tried = []
+    if own:
+        cost: Any = staged if set(own) & set(was) else wrong
+        best = solved(own)
+        for n in range(1, (best[0].get("atThings") or {}).get("sides") or 0):
+            if any(wrong(best)) if cost is wrong else staged(best):
+                best = min(best, solved(own, n), key=cost)
+        if not staged(best) or not (stayed or best[0].get("atThings") or not best[0].get("ok")):
+            return best
+        tried.append(best)
+    return min([*tried, solved({}), *there], key=staged)
+
+
+def _wrong(record: dict[str, Any], inputs: dict[str, Any], plan: dict[str, Any], held: set[str], aspect: float) -> tuple[float, float]:
+    """``(what staging asks for and the plan does not show, what the words name and it does not show)``. That somebody stands elsewhere
+    than in the shot before is no fault here, and what is in somebody's hands (``held``) is drawn there."""
+    if not plan.get("ok"):
+        return math.inf, math.inf
+    return (len([f for f in plan["findings"] if f["code"] not in (wm.MOVED, wm.NO_PICTURE)]) + len(plan["camera"].get("notes") or []),
+            wm._unnamed_cost(record, plan["camera"], {k: v for k, v in (inputs.get("named") or {}).items() if k not in held}, plan["doors"], aspect))
 
 
 def _door_in_picture_on() -> bool:
@@ -224,7 +281,7 @@ def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], 
     if not _details_on(record):
         return []
     try:
-        then = plan_only(direction_doc, earlier, record, rc3_handoff_carry.facts_for_shot(
+        then = plan_only(direction_doc, earlier, rc4_approved_picture.whole(record), rc3_handoff_carry.facts_for_shot(
             direction_doc, earlier, first_frame=True), aspect_ratio) if earlier else {}
         return rc4_background.questions(as_said(record, direction_doc, shot_id) if shot_id else record, plan, then.get("plan"))
     except Exception:  # noqa: BLE001 - the picture is drawn and paid for; the check only asks less
@@ -278,7 +335,7 @@ def drawn_as_planned(direction_doc: dict[str, Any], record: dict[str, Any] | Non
         return True
     from app.core import rc3_handoff_carry  # noqa: PLC0415
 
-    plain = {**record, "openings": [{k: v for k, v in o.items() if k != "ajarAngle"} for o in record.get("openings") or []]}
+    plain = {**rc4_approved_picture.whole(record), "openings": [{k: v for k, v in o.items() if k != "ajarAngle"} for o in record.get("openings") or []]}
     made = plan_only(direction_doc, shot_id, plain, rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=True), aspect_ratio)
     if not made["ok"]:
         return True

@@ -4227,6 +4227,7 @@ export interface Rc3ApprovedPictureFinding {
   hold: boolean;
   whoName?: string;
   doorName?: string;
+  thingName?: string;
   approved?: string;
   planned?: string;
 }
