@@ -18,6 +18,13 @@ and after (``said`` in ``nearby``), and ``outOfLine``, the side that differs the
 says where it comes from. Anything else is chosen from what the staging can record (``choices``), or told in the person's own
 words, which are kept as written and read by nobody here.
 
+**Out of the picture, not gone** (``outOfSight``, on a question of ``place``). Who Direction tells gone at the end of a shot and there in the
+very next picture has only left the picture (``rc4_intent_mismatch``). Asked is where they are, never whether they are there, and only
+where the staging has them stay; where it has them go too, it is listed under ``unchecked``. "Gone"
+would have the staging take them out of a scene that goes on with them. Direction tells no place then, so every place but the staged
+one may be corrected in the staging, and once it is there the question is settled,
+also when the words of the shot are written again for another decision and still tell them gone.
+
 **A decision** (``decided``) is kept for good, ``directions/{d}/positionDecisions/{id}``; the latest one of each question also
 stands on the Direction (``positionReview``), so that the approval and the page read both in one go. It says what is right and
 which part is to be corrected, the staging or Direction's words. It corrects nothing and calls no model: that is stage 4B and
@@ -269,13 +276,14 @@ def _out_of_line(question: dict[str, Any]) -> str | None:
 
 
 def _question(doc: dict[str, Any], run: dict[str, Any] | None, scene: _Scene, moments: list[tuple[int, str]],
-              what: str, who: str, names: dict[str, str]) -> dict[str, Any]:
+              what: str, who: str, names: dict[str, str], why: str | None = None) -> dict[str, Any]:
     index, when = moments[0]
     shot_ids = [scene.ids[i] for i, _ in moments]
     shots = [rc3_step4_words.shot_of(doc, s) for s in dict.fromkeys(shot_ids)]
     people = agreement.people_of(doc, shot_ids[0], names, scene.names)
     data = _data(doc, shot_ids[0]) or {}
-    told, staged = _directed(data, scene, when, what, who), scene.staged(index, when, what, who)
+    out_of_sight = why == mismatch.OUT_OF_SIGHT
+    told, staged = None if out_of_sight else _directed(data, scene, when, what, who), scene.staged(index, when, what, who)
 
     def near(at: str, i: int, w: str) -> dict[str, Any]:
         beside = _data(doc, scene.ids[i])
@@ -296,6 +304,7 @@ def _question(doc: dict[str, Any], run: dict[str, Any] | None, scene: _Scene, mo
         "moments": [{"shotId": s, "when": w} for s, (_, w) in zip(shot_ids, moments, strict=True)],
         "direction": {"value": told, "words": _sentences(shots[0], when, what, who, people)},
         "staging": {"value": staged}, "nearby": nearby, "script": _script_lines(run, shots, what, who, people),
+        **({"outOfSight": True} if out_of_sight else {}),
     }
     out["outOfLine"] = _out_of_line(out)
     out["options"] = [{**o, "targets": targets(out, VALUE, o["value"])} for o in _options(out)]
@@ -450,7 +459,7 @@ def questions(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[st
             logger.warning("[RC4-POSITIONS] a staged scene could not be read to compare it with Direction", exc_info=True)
             continue
         compared |= {s for s, facts in found.items() if facts is not None}
-        runs: list[tuple[str, str, Any, Any, list[tuple[int, str]]]] = []  # one difference, in pictures in a row
+        runs: list[tuple[str, str, Any, Any, list[tuple[int, str]], str | None]] = []  # one difference, in pictures in a row
         for i, own in enumerate(scene.ids):
             data = rc4_direction_positions.of_shot(doc, own)
             for when in (START, END):
@@ -466,8 +475,8 @@ def questions(doc: dict[str, Any], run: dict[str, Any] | None = None) -> dict[st
                     if same:
                         same[4].append((i, when))
                     else:
-                        runs.append((what, who, told, staged, [(i, when)]))
-        asked = [_question(doc, run, scene, moments, what, who, names) for what, who, _, _, moments in runs]
+                        runs.append((what, who, told, staged, [(i, when)], f.get("why")))
+        asked = [_question(doc, run, scene, moments, what, who, names, why) for what, who, _, _, moments, why in runs]
         _grouped(asked, {q["id"]: {v["doorway"] for v in (q["direction"]["value"], q["staging"]["value"]) if v and v["doorway"]}
                          for q in asked if q["what"] == PLACE})
         out["questions"] += asked
@@ -495,6 +504,9 @@ def _tips(doc: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
 def state_of(question: dict[str, Any], tip: dict[str, Any] | None) -> str:
     if tip is None:
         return OPEN
+    if question.get("outOfSight") and (tip["choice"], tip["target"], tip["what"]) == (VALUE, STAGING, PLACE) and \
+            _same(PLACE, tip["value"], question["staging"]["value"]):
+        return SETTLED  # the staging has the place that was picked; Direction tells none, so nothing else can end the question
     if tip["basis"] != question["basis"]:
         return OUTDATED
     return {LATER: POSTPONED, SAME: SETTLED}.get(tip["choice"], WAITING)
@@ -534,6 +546,8 @@ def targets(question: dict[str, Any], choice: str, value: Any = None) -> list[st
         return [STAGING, DIRECTION]
     if choice != VALUE:
         return []
+    if question.get("outOfSight"):  # Direction tells that they went, not where: only where they were is told otherwise by it
+        return [DIRECTION] if _same(question["what"], value, question["staging"]["value"]) else [STAGING, DIRECTION]
     if _same(question["what"], value, question["direction"]["value"]):
         return [STAGING, DIRECTION]
     return [DIRECTION]

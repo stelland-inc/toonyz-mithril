@@ -10,11 +10,14 @@ import pytest
 
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_state_v2
+from app.core import rc4_direction_positions as pos
+from app.core import rc4_direction_rewrite as rewrite
 from app.core import rc4_intent_mismatch as im
 from app.core import rc4_position_review as pr
+from app.core import rc4_scene_restage as restage
 from tests.rc4_e1_support import ev
-from tests.test_rc4_direction_positions import PLAN, compared, person, said
-from tests.test_rc4_intent_mismatch import ENTRY, HALL
+from tests.test_rc4_direction_positions import PLAN, SCRIPT_OF, compared, person, said
+from tests.test_rc4_intent_mismatch import ENTRY, HALL, scene
 from tests.test_rc4_position_review import RUN, answer, made
 from tests.test_rc4_shot_agreement import BOTH, JUN, MINA
 
@@ -195,6 +198,137 @@ def test_the_side_that_stands_alone_is_named_only_when_both_say_so_beside_it():
     assert pr.review(silent, RUN)["questions"][0]["outOfLine"] is None
     picture = made(said([person(MINA, seen="no")]), said([person(MINA)]))
     assert pr.review(picture, RUN)["questions"][0]["outOfLine"] is None, "who is in the picture is chosen for each picture"
+
+
+# --- out of the picture, not gone -------------------------------------------------------------------------------------------------
+
+
+GONE = {"first": False, "here": False}
+
+
+def off(own=None, then=None, events=(), second=(), kind=None, timed=True, door="closed"):
+    """Mina told gone at the end of the first shot, and there again (``then``) in the first picture of the second."""
+    told = said([person(MINA, **(own or {}))], [person(MINA, **GONE), person(JUN, first=False)]), said([person(MINA, **(then or {}))])
+    doc = made(*told, timed=timed, events=list(events), door=door)
+    if second:
+        doc["sceneGraphs"] = scene(timed=timed, events=list(events), second=list(second))["sceneGraphs"]
+    if kind:
+        doc["sceneGraphs"]["S1"]["graph"]["scene"]["shots"][1]["transition_in"] = {"kind": kind, "reason": "x"}
+    return doc
+
+
+def of_the_end(doc):
+    got = pr.review(doc, RUN)
+    return ([q["what"] for q in got["questions"] if q["who"] == MINA and {"shotId": "SH1", "when": "end"} in q["moments"]],
+            [x["why"] for x in got["unchecked"] if x["who"] == [MINA] and x["shots"] == ["SH1"]])
+
+
+@pytest.mark.parametrize("kind", [None, "cut_in", "match_on_action", "continuous"])
+def test_who_is_there_again_in_the_next_picture_is_asked_where_and_not_whether(kind):
+    doc = off(kind=kind)
+    (q,) = pr.review(doc, RUN)["questions"]
+    assert (q["what"], q["when"], q["shotId"], q["who"], q["outOfSight"]) == (pr.PLACE, "end", "SH1", MINA, True)
+    assert q["direction"]["value"] is None and q["staging"]["value"]["zone"] == ENTRY
+    assert {o["value"]["zone"]: o["targets"] for o in q["options"]} == {ENTRY: [pr.DIRECTION]}
+    assert pr.targets(q, pr.VALUE, next(c for c in q["choices"] if c["zone"] == HALL)) == [pr.STAGING, pr.DIRECTION]
+    assert pr.refusal(doc)[0] == pr.REFUSED, "it holds the approval as before"
+
+
+@pytest.mark.parametrize("more", [
+    {"kind": "time_skip"}, {"kind": "scene_change"}, {"kind": "dream_enter"}, {"kind": "dream_exit"}, {"then": {"here": False, "seen": "no"}}, {"then": {"here": None}},
+    {"then": {"doorway": "front_door"}}, {"then": {"seen": "later"}}, {"own": {"here": False, "seen": "no"}}, {"own": {"here": None}}])
+def test_who_may_have_left_and_come_back_is_still_asked_whether_they_are_there(more):
+    assert of_the_end(off(**more))[0] == [pr.PRESENT]
+
+
+def test_the_last_shot_and_a_next_shot_without_data_or_without_them_leave_it_as_it_was():
+    alone = off()
+    del alone["directionPositions"]["shots"]["SH2"]
+    assert of_the_end(alone)[0] == [pr.PRESENT]
+    assert of_the_end(made(said([person(MINA)], [person(MINA, **GONE)]), said([person(JUN)]), timed=True))[0] == [pr.PRESENT]
+    last = made(said(), said([person(MINA)], [person(MINA, **GONE)]), timed=True)
+    assert [(q["shotId"], q["what"]) for q in pr.review(last, RUN)["questions"]] == [("SH2", pr.PRESENT)]
+
+
+def test_who_staging_has_walk_off_too_is_listed_and_not_asked():
+    walks = ev("move", MINA, to=HALL)
+    assert of_the_end(off(events=[walks])) == ([], [im.OUT_OF_SIGHT])
+    assert of_the_end(off(second=[{**walks, **NOW}])) == ([], [im.OUT_OF_SIGHT]), "on their way as the next picture begins"
+    for second in ([walks], [{**walks, "timing": "before"}], [{**ev("move", JUN, to=ENTRY), **NOW}], [ev("turn", MINA, target=JUN, **NOW)]):
+        assert of_the_end(off(second=second))[0] == [pr.PLACE], second
+    assert of_the_end(off(second=[{**walks, **NOW}], timed=False))[0] == [pr.PLACE], "an older staging has no time for an action"
+
+
+@pytest.mark.parametrize("told", [
+    said([person(MINA, doorway="front_door")], doors=[("front_door", "closed")]),
+    said([person(MINA, doorway="front_door"), person(MINA, doorway="back_door")])])
+def test_who_is_told_in_a_doorway_next_that_was_set_aside_may_be_coming_back(told):
+    doc = off()
+    doc[pos.KEY] = pos.rewritten(doc[pos.KEY], doc["direction"], {"SH2": told}, SCRIPT_OF)
+    assert doc[pos.KEY]["dropped"] and of_the_end(doc)[0] == [pr.PRESENT]
+
+
+def test_a_doorway_the_place_plan_does_not_know_is_one_too():
+    doc = made(said([person(MINA, place="flat")], [person(MINA, **GONE)]), said([person(MINA, place="flat", doorway="back_door")]), PLAN, timed=True)
+    assert doc[pos.KEY]["dropped"] and of_the_end(doc)[0] == [pr.PRESENT]
+    assert of_the_end(made(said([person(MINA, place="flat")], [person(MINA, **GONE)]), said([person(MINA, place="flat")]), PLAN, timed=True))[0] == [pr.PLACE]
+
+
+def test_a_step_on_the_spot_or_a_walk_to_a_seat_is_no_walking_off():
+    assert of_the_end(off(second=[ev("move", MINA, to=ENTRY, **NOW)]))[0] == [pr.PLACE]
+    seated = [ev("move", MINA, to=HALL), ev("sit", MINA)]
+    assert of_the_end(off(events=seated))[0] == [pr.PLACE]
+
+
+def test_a_walk_the_engine_did_not_apply_is_no_walk():
+    doc = off(second=[ev("move", MINA, to=HALL, **NOW)])
+    doc["sceneGraphs"]["S1"]["stateValidation"] = {"reviewItems": [{"kind": "event", "shot": "SH2", "eventIndex": 0, "open": True}]}
+    assert of_the_end(doc)[0] == [pr.PLACE]
+
+
+def test_who_staging_has_gone_too_agrees_as_before():
+    assert of_the_end(off(events=[ev("disappear", MINA)])) == ([], [])
+
+
+def test_the_place_somebody_picks_is_looked_up_in_the_staging_made_again():
+    doc = off()
+    (q,) = pr.review(doc, RUN)["questions"]
+    spot = next(c for c in q["choices"] if c["zone"] == HALL)
+    kept, fields = answer(doc, q, value=spot, target=pr.STAGING)
+    (c,) = restage.corrections({**doc, **fields}, RUN, "S1")
+    assert kept["question"]["outOfSight"] and c["value"] == spot
+
+    def held(after):
+        return restage._held(after, c, pr._Scene(after["sceneGraphs"]["S1"]["graph"]))[0]
+    assert held(off(events=[ev("move", MINA, to=HALL)])) == restage.MET
+    assert held(doc) == restage.NOT_MET
+
+
+def test_a_question_is_settled_once_the_staging_has_the_place_that_was_picked():
+    """Also where the staging has them get there without a walk in the shot: a doorway beside where they are."""
+    doc = off(door="open")
+    (q,) = pr.review(doc, RUN)["questions"]
+    spot = next(c for c in q["choices"] if c["doorway"] == "front_door")
+    tips = answer(doc, q, value=spot, target=pr.STAGING)[1]
+    (c,) = restage.corrections({**doc, **tips}, RUN, "S1")
+    after = off(door="open", events=[ev("move", MINA, to=ENTRY, target="front_door", doorway="front_door")])
+    assert restage._held(after, c, pr._Scene(after["sceneGraphs"]["S1"]["graph"]))[0] == restage.MET
+    (now,) = pr.review({**after, **tips}, RUN)["questions"]
+    assert (now["outOfSight"], now["state"], now["holds"]) == (True, pr.SETTLED, False) and pr.refusal({**after, **tips}) is None
+    other = next(c for c in q["choices"] if c["zone"] == HALL)
+    tips = answer(doc, q, value=other, target=pr.STAGING)[1]
+    assert pr.review({**after, **tips}, RUN)["questions"][0]["state"] == pr.OUTDATED, "not where it was picked"
+
+
+@pytest.mark.parametrize("place,result", [("", rewrite.NOT_MET), ("hall", rewrite.NOT_MET), ("flat", rewrite.MET)])
+def test_the_staged_place_can_be_told_by_directions_words_instead(place, result):
+    doc = off()
+    (q,) = pr.review(doc, RUN)["questions"]
+    tips = answer(doc, q, value=q["staging"]["value"], target=pr.DIRECTION)[1]
+    (c,) = rewrite.corrections({**doc, **tips}, RUN, "S1")
+    told = said([person(MINA)], [person(MINA, first=False, place=place or None, here=bool(place))])
+    data = pos.rewritten(doc[pos.KEY], doc["direction"], {"SH1": told}, SCRIPT_OF)["shots"]["SH1"]
+    assert rewrite._held_at(c, {**data, "plan": {"rooms": {ENTRY: "flat", HALL: "hall"}, "names": {}, "doors": {}}}, pr._Scene(doc["sceneGraphs"]["S1"]["graph"]), "end") == result
 
 
 # --- what was not checked -----------------------------------------------------------------------------------------------------------------

@@ -207,6 +207,23 @@ describe('PositionReviewPanel', () => {
     expect(screen.getByTestId('position-q1').textContent).toContain(interpolate(t('rc4_positions_near_said'), { value: 'Corridor' }));
   });
 
+  it('asks where somebody is who only left the picture, and lets another place be corrected in the blocking', async () => {
+    replies({ body: review([question({ when: 'end', outOfSight: true, direction: { value: null, words: ['미나가 화면 밖으로 뛰어간다.'] },
+      options: [{ id: 'o2', value: INSIDE, from: ['staging', 'before'], targets: ['direction'] }] })]) });
+    show();
+    const card = await screen.findByTestId('position-q1');
+    expect(card.textContent).toContain('미나: 어디에 있나요?');
+    expect(card.textContent).toContain(t('rc4_positions_out_of_sight'));
+    expect(card.textContent).not.toContain(t('rc4_positions_not_said'));
+    fireEvent.click(screen.getByTestId('position-other-q1').querySelector('input') ?? screen.getByTestId('position-other-q1'));
+    fireEvent.change(await screen.findByTestId('position-list-q1'), { target: { value: '0' } });
+    fireEvent.click(screen.getByTestId('position-target-q1-staging'));
+    replies({ body: review([]) });
+    fireEvent.click(screen.getByTestId('position-send-q1'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toMatchObject({ choice: 'value', value: HALL, target: 'staging' });
+  });
+
   it('lists what could not be checked in plain words, also when nothing is asked', async () => {
     const item = { who: ['C_MINA'], label: '', said: null, staging: null, shots: ['S03_SH01', 'S03_SH02'] };
     replies({ body: review([], { unchecked: [
@@ -216,11 +233,12 @@ describe('PositionReviewPanel', () => {
       { ...item, what: 'posture', why: 'own_words', name: '', said: '쪼그려 앉음', staging: 'standing' }, { ...item, what: 'door', why: 'told_twice', name: '', label: '현관문' },
       { ...item, what: 'screen_side', why: 'near', name: '', said: 'left', staging: 'center' }, { ...item, what: 'in_picture', why: 'when_seen', name: '', said: 'later', staging: 'yes' },
       { ...item, what: 'present', why: 'outside', name: '' }, { ...item, what: 'place', why: 'moving', name: '' },
-      { ...item, what: 'place', why: 'which_door', name: '' }, { ...item, what: 'present', why: 'half_told', name: '' }, { ...item, what: 'present', why: 'set_aside', name: '' }] }) });
+      { ...item, what: 'place', why: 'which_door', name: '' }, { ...item, what: 'present', why: 'half_told', name: '' }, { ...item, what: 'present', why: 'set_aside', name: '' },
+      { ...item, what: 'place', why: 'out_of_sight', name: '', staging: 'Mat' }] }) });
     show();
     const list = await screen.findByTestId('positions-unchecked');
     const rows = [...list.querySelectorAll('li')].map((li) => li.textContent);
-    expect(rows).toHaveLength(14);
+    expect(rows).toHaveLength(15);
     expect(rows[5]).toContain('쪼그려 앉음');
     expect(rows[5]).toContain(t('rc4_positions_posture_standing'));
     expect(rows[0]).toContain('다락');
@@ -228,8 +246,9 @@ describe('PositionReviewPanel', () => {
     expect(rows[2]).toContain('미나');
     expect(rows[4]).toContain('현관문');
     expect(rows[7]).toContain(t('rc4_positions_side_center'));
-    expect(new Set(rows).size).toBe(14);
-    expect(list.textContent).not.toMatch(/C_MINA|S03_SH0|no_field|closed|own_words|standing|told_twice|center|when_seen/);
+    expect(rows[14]).toContain('Mat');
+    expect(new Set(rows).size).toBe(15);
+    expect(list.textContent).not.toMatch(/C_MINA|S03_SH0|no_field|closed|own_words|standing|told_twice|center|when_seen|out_of_sight/);
   });
 
   it('never lets an older read replace a newer answer', async () => {

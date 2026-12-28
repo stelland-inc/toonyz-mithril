@@ -8,7 +8,9 @@ import {
   QUESTION_KEYS,
   answerPosition,
   isPositionChanged,
+  directionText,
   otherChoices,
+  otherTargets,
   positionRefusalKey,
   positionText,
   questionGroups,
@@ -92,7 +94,7 @@ function AnswerForm({ question, refused, onSend }: {
   const others = otherChoices(question);
   const option = question.options.find((o) => o.id === picked);
   const listed = picked === OTHER && other !== "" ? others[Number(other)] : undefined;
-  const targets: PositionTarget[] = option ? option.targets : picked !== OTHER ? [] : listed !== undefined ? ["direction"] : BOTH;
+  const targets: PositionTarget[] = option ? option.targets : picked !== OTHER ? [] : listed !== undefined ? otherTargets(question) : BOTH;
   const fix = target && targets.includes(target) ? target : targets.length === 1 ? targets[0] : null;
   const told = words.trim();
   const ready = picked === SAME || (Boolean(fix) && (Boolean(option) || listed !== undefined || told.length > 0));
@@ -223,7 +225,7 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
         {state.line && <p className="text-[13px] leading-relaxed text-ink-muted">{t(state.line)}</p>}
       </div>
       <div className="grid gap-2.5 sm:grid-cols-2">
-        <Side title={t("rc4_positions_from_direction")} value={text(question.direction.value)}>
+        <Side title={t("rc4_positions_from_direction")} value={directionText(t, question)}>
           {question.direction.words.map((line) => (
             <p key={line} className="text-[13px] leading-relaxed text-ink-muted">“{line}”</p>
           ))}
@@ -251,7 +253,7 @@ function QuestionCard({ question, nameOf, onSend, onOpenShot }: {
             ? t("rc4_positions_both_fit")
             : interpolate(t("rc4_positions_your_answer"), {
                 answer: [decision.choice === "value" ? text(decision.value) : "", decision.words].filter(Boolean).join(" · "),
-                fix: decision.target ? t(TARGET_KEYS[decision.target]) : "",
+                fix: decision.target && question.state === "waiting" ? t(TARGET_KEYS[decision.target]) : "", // settled: it is corrected
               })}
         </p>
       )}
@@ -308,7 +310,7 @@ function GroupCard({ questions, nameOf, onSendAll, children }: {
               {momentText(t, q)} · {interpolate(t(QUESTION_KEYS[q.what]), { who: q.label || nameOf(q.who) })}
             </p>
             <p className="text-[13px] text-ink-muted">
-              {interpolate(t("rc4_positions_group_row"), { direction: positionText(t, q.what, q.direction.value), staging: positionText(t, q.what, q.staging.value) })}
+              {interpolate(t("rc4_positions_group_row"), { direction: directionText(t, q), staging: positionText(t, q.what, q.staging.value) })}
             </p>
           </li>
         ))}
