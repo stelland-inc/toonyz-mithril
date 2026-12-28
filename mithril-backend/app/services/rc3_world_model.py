@@ -128,7 +128,7 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
         shot, picture = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_approved_picture.of(direction_doc, shot_id)
         hints = rc3_step4_words.camera_hints(shot)
         inputs = {**inputs, "doors": inputs.get("doors") or {} if picture else rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
-                  "named": rc3_step4_words.named(shot, record),
+                  "named": rc3_step4_words.named(rc3_step4_words.without_measures(shot) if picture else shot, record),
                   # stage 5: who is in a doorway, and the camera's side of it once Direction gives it, are approved data
                   **{k: v for k, v in hints.items() if not picture or not (k == "doorway" or (k == "leafFrom" and picture["cameraTold"]))}}
         if names := direction_doc.get(rc4_shot_agreement.SAID_NAMES):
