@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, Input, Textarea } from "@/ui";
 import { FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -139,6 +139,13 @@ export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], 
   const actingChanged = (moves.acting ?? []).some((text, i) => text !== was.acting?.[i]);
 
   const asked = edit.errorShotId === frame.shot_id && edit.errorCodes.includes(POSITIONS_ASKED);
+  // The save button stays in view while the form is long: the question it raises has to come into view too.
+  const question = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!asked) return;
+    question.current?.scrollIntoView?.({ block: "center" });
+    question.current?.focus({ preventScroll: true });
+  }, [asked]);
 
   /** `positionsStay`: the person said the change moves nobody and no door. */
   const handleSave = async (positionsStay = false) => {
@@ -226,7 +233,7 @@ export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], 
       </Field>
 
       {asked && (
-        <section className="space-y-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3" data-testid={`edit-moves-${frame.shot_id}`}>
+        <section ref={question} tabIndex={-1} className="space-y-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 outline-none" data-testid={`edit-moves-${frame.shot_id}`}>
           <div className="space-y-1">
             <p className="text-small font-semibold text-ink">{t("rc4_edit_moves_title")}</p>
             <p className="text-xs leading-relaxed text-ink-muted">{t("rc4_edit_moves_note")}</p>

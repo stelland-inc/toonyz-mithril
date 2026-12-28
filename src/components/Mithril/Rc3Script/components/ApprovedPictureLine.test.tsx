@@ -100,6 +100,7 @@ describe('changing a sentence of a picture whose positions are approved', () => 
         <StoryboardEditErrors edit={edit} shotId="S1" />
       </>
     );
+    expect(document.activeElement).toBe(screen.getByTestId('edit-moves-S1')); // brought to the person, not left below the form
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.change(screen.getByLabelText(ko('rc3_storyboard_frame_start_state')), { target: { value: 'Mina smiles.' } });
     fireEvent.click(screen.getByRole('button', { name: ko('rc4_edit_moves_yes') }));
