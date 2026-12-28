@@ -107,9 +107,10 @@ def thing_ids(*docs: Any) -> set[str]:
     return out
 
 
-def known_spoken(text: str, names: dict[str, str]) -> str:
+def known_spoken(text: str, names: dict[str, str], bare: bool = False) -> str:
     """``text`` with the IDs of ``names`` said by name, also right before a Korean particle ("glove_rack에"), and "the" once. Nothing else
-    changes: "beside glove_rack" was sent as it is (free replay en_a, 2026-12-29), but "jisoo_92" on a sign is what the sign says."""
+    changes: "beside glove_rack" was sent as it is (free replay en_a, 2026-12-29), but "jisoo_92" on a sign is what the sign says.
+    ``bare``: not in brackets or behind a prefix ("BG:L_HALL"), which ``clean`` takes care of."""
     if not names:
         return text
     ids = "|".join(re.escape(k) for k in sorted(names, key=len, reverse=True))
@@ -117,7 +118,7 @@ def known_spoken(text: str, names: dict[str, str]) -> str:
     def said(m: re.Match[str]) -> str:
         name = names[m.group(2)]
         return m.group(1) + (name[4:] if m.group(1) and name.lower().startswith("the ") else name)
-    return re.sub(rf"((?:\b[Tt]he )?)(?<![A-Za-z0-9_/.@-])({ids})(?![A-Za-z0-9_/@-]|\.[A-Za-z0-9])", said, text)
+    return re.sub(rf"((?:\b[Tt]he )?)(?<![A-Za-z0-9_/.@{':(' if bare else ''}-])({ids})(?![A-Za-z0-9_/@-]|\.[A-Za-z0-9])", said, text)
 
 
 def _kind(asset_id: str | None, role: str | None, default: str | None = "character") -> str | None:

@@ -237,7 +237,7 @@ def by_the_door(staging: str | None, record: dict[str, Any]) -> str | None:
     if not staging or not doors or not rooms:
         return staging
     spot = rf"(?:the )?({doors}) side of (?:the )?({rooms})"
-    return re.sub(rf"\b(in|at) {spot}(?:, across [^,;.]*? from {spot})?", lambda m: f"{m[1]} {wm._the(m[3])}, beside the {m[2]}", staging)
+    return re.sub(rf"\b(in|at) {spot}(?:, across [^,;.]*? from {spot})?", lambda m: f"{m[1]} {wm._the(m[3])}, beside the {m[2]}", staging, flags=re.I)
 
 
 _WINDOW = re.compile(

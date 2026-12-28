@@ -80,7 +80,7 @@ def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str)
     if picture and picture.get("carried") and wm.planned(record):
         record = rc4_approved_picture.without_carried(record, picture)
     if picture and wm.planned(record):
-        record = rc4_approved_picture.without_hidden(record, direction_doc, shot_id)
+        record = rc4_approved_picture.without_hidden(record, direction_doc, shot_id, picture)
     if picture and picture["restingOn"] and wm.planned(record):
         record = rc4_approved_picture.without_alone(record, picture, rc3_step4_words.named(rc3_step4_words.shot_of(direction_doc, shot_id), record))
     if not wm.planned(record) or not (picture["halfOpen"] if picture else rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id))):

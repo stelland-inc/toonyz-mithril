@@ -335,12 +335,13 @@ def without_alone(record: dict[str, Any], picture: dict[str, Any], named: dict[s
     return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in gone else o for o in record["objects"]]}
 
 
-def without_hidden(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
+def without_hidden(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, picture: dict[str, Any]) -> dict[str, Any]:
     """``record`` with the things marked that this very shot brings to light (``rc3_step4_words.comes_to_light``): the stolen rice stood in
-    plain sight in the picture that opens the shot in which it is found (paid test 5D-4, 2026-12-29)."""
+    plain sight in the picture that opens the shot in which it is found (paid test 5D-4, 2026-12-29). Not what somebody in it touches."""
     from app.core import rc3_world_model as wm  # noqa: PLC0415 - as ``enabled``
 
-    hidden = rc3_step4_words.comes_to_light((direction_doc or {}).get("direction"), shot_id, record) & {str(o["objectId"]) for o in record.get("objects") or []}
+    theirs = held_things(picture) | {k for keys in picture["stayedAt"].values() for k in keys}
+    hidden = (rc3_step4_words.comes_to_light((direction_doc or {}).get("direction"), shot_id, record) - theirs) & {str(o["objectId"]) for o in record.get("objects") or []}
     return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in hidden else o for o in record["objects"]]} if hidden else record
 
 

@@ -266,7 +266,7 @@ def test_what_somebody_carries_does_not_stand_in_its_place_too():
 def test_a_close_up_whose_focus_is_on_what_the_hands_hold_shows_them():
     shot = {"composition": "Only the face and the paper tag.", "focus": "The eyes, and the tag held in both hands."}
     assert words.hands_shown(shot, focus=True) and not words.hands_shown(shot)
-    for no in ("The door 손잡이.", "문 손잡이", "손님의 얼굴", "the second hand of the clock", "Her face; her hands stay out of frame."):
+    for no in ("The door 손잡이.", "문 손잡이", "손님의 얼굴", "the second hand of the clock", "Her face; her hands stay out of frame.", "On the other hand, her face.", "Her hands never show.", "손은 화면 밖에"):
         assert not words.hands_shown({"composition": "", "focus": no}, focus=True), no
     assert words.hands_shown({"composition": "얼굴과 꼬리표만.", "focus": "손에 들린 꼬리표"}, focus=True)
 
@@ -279,13 +279,14 @@ def test_a_room_goes_by_its_name_and_a_thing_by_words():
     assert ids == {"glove_rack"}
     names = {**{k: k.replace("_", " ") for k in ids}, **wm.room_names(record)}
     said = provider_text.known_spoken("From the L_HALL, beside glove_rack에, 'jisoo_92', a/glove_rack.png, my_glove_rack, glove_rack.", names)
+    assert provider_text.known_spoken("the long hall (L_HALL), BG:L_HALL, L_HALL에서", names, bare=True) == "the long hall (L_HALL), BG:L_HALL, the long hall에서"
     assert said == "From the long hall, beside glove rack에, 'jisoo_92', a/glove_rack.png, my_glove_rack, glove rack."
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("on", [True, False])
 async def test_only_an_approved_picture_is_worded_so(monkeypatch, on):
-    monkeypatch.setattr(provider_text, "known_spoken", lambda text, _names: text + " THINGS")
+    monkeypatch.setattr(provider_text, "known_spoken", lambda text, _names, bare=False: text + " THINGS")
     monkeypatch.setattr(wm, "room_names", lambda _r: asked_for.append(1) or {})
     asked_for: list[int] = []
     state, asked = await draw(monkeypatch, approved_doc(), on=on)
@@ -314,12 +315,21 @@ CACHE = {"objects": [{"objectId": "carrier", "label": "back-carrier with rice", 
     ("A willow tree stands on the right.", "He parts the branches to reveal the back-carrier with rice.", {"carrier"}),
     ("A willow tree stands on the right.", "The back-carrier with rice comes into view.", {"carrier"}),
     ("A willow tree stands on the right.", "He lifts the back-carrier with rice and his face appears.", set()),
-    ("A willow tree stands on the right.", "The moon reveals his face as he passes the back-carrier with rice.", set())])
+    ("A willow tree stands on the right.", "The moon reveals his face as he passes the back-carrier with rice.", set()),
+    # review N1: ordinary words of where things stand
+    ("Ana waits.", "The back-carrier with rice appears at the left of the frame, Ana at the right.", set()),
+    ("Ana waits.", "The camera turns, revealing her smile near the back-carrier with rice.", set()),
+    ("Ana waits.", "From behind the old willow tree appears the edge of the roof.", set()),
+    ("Ana waits.", "It never reveals the back-carrier with rice.", set()),
+    ("막동이 서 있다.", "지게가 놓인 마당에 드러눕는다.", set()), ("막동이 서 있다.", "나타난 남자가 지게에 앉는다.", set()),
+    ("막동이 서 있다.", "지게가 드러나지 않는다.", set()), ("막동이 서 있다.", "버드나무가 선 길로 남자가 모습을 드러낸다.", set()),
+    ("막동이 서 있다.", "드러난 버드나무의 그늘에 남자가 있다.", set())])
 def test_what_the_shot_brings_to_light_is_hidden_in_its_first_picture(opening, later, hidden):
     direction = {"shots": [{"shot_id": "S1", "scene_id": "A", "entry_state": opening, "composition": later}]}
     assert words.comes_to_light(direction, "S1", CACHE) == hidden
-    marked = ap.without_hidden(CACHE, {"direction": direction}, "S1")["objects"]
+    marked = ap.without_hidden(CACHE, {"direction": direction}, "S1", {"holding": {}, "stayedAt": {}})["objects"]
     assert {o["objectId"] for o in marked if o.get(wm.LEFT_OUT)} == hidden
+    assert ap.without_hidden(CACHE, {"direction": direction}, "S1", {"holding": {"C_A": [{"id": "carrier", "how": ""}]}, "stayedAt": {}}) is CACHE
     direction["shots"].insert(0, {"shot_id": "S0", "scene_id": "A", "entry_state": "The back-carrier with rice stands there. 지게가 서 있다."})
     assert words.comes_to_light(direction, "S1", CACHE) == set(), "it was seen before"
 
