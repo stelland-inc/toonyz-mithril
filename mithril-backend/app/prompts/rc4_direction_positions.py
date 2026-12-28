@@ -61,28 +61,42 @@ RC4_DIRECTION_POSITIONS_RULES = "\n".join((
 ))
 
 
+#: stage 5 (``rc4_picture_from_approved_enabled``): one value more, in the first picture only
+CAMERA_PLACE, CAMERA_VERSION = "camera_place", "camera-v1"
+RC4_CAMERA_PLACE_RULE = (
+    "- camera_place(start 안에 people, doors와 나란히 하나만): 첫 화면을 찍는 카메라가 서 있는 방. place와 같은 방법으로 부른다. 문 너머를 들여다보거나 "
+    "내다보는 화면이면 보이는 방이 아니라 카메라가 있는 쪽의 방이다. 카메라가 있는 방을 글로 알 수 없으면 비운다. 이 장면이 방 하나에서만 벌어지면 "
+    "그 방을 쓴다.")
+
+
 def _obj(properties: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "additionalProperties": False, "properties": properties, "required": list(properties)}
 
 
-def _moment(first: bool) -> dict[str, Any]:
+def _moment(first: bool, camera: bool = False) -> dict[str, Any]:
     # Plain strings, no enum and no null: Gemini has refused schemas for having too many states, and a refusal would cost the
     # whole Direction. The code settles the values (``app.core.rc4_direction_positions``).
     text = {"type": "string"}
     keys = ("who", "here", *(("seen", "side", "depth") if first else ()), "place", "doorway", "posture")
     return _obj({"people": {"type": "array", "items": _obj(dict.fromkeys(keys, text))},
-                 "doors": {"type": "array", "items": _obj({"door": text, "state": text})}})
+                 "doors": {"type": "array", "items": _obj({"door": text, "state": text})},
+                 **({CAMERA_PLACE: text} if camera else {})})
 
 
 POSITIONS_SCHEMA: dict[str, Any] = _obj({"start": _moment(True), "end": _moment(False)})
+POSITIONS_SCHEMA_WITH_CAMERA: dict[str, Any] = _obj({"start": _moment(True, camera=True), "end": _moment(False)})
 
 
-def with_field(schema: dict[str, Any]) -> dict[str, Any]:
+def rules(camera: bool = False) -> str:
+    return f"{RC4_DIRECTION_POSITIONS_RULES}\n{RC4_CAMERA_PLACE_RULE}" if camera else RC4_DIRECTION_POSITIONS_RULES
+
+
+def with_field(schema: dict[str, Any], camera: bool = False) -> dict[str, Any]:
     """A copy of a direction reply schema (03's or its editor's) with ``positions`` last in every shot, so the data is
     written after the words it repeats."""
     schema = copy.deepcopy(schema)
     shot = schema["$defs"]["payload"]["properties"]["shots"]["items"]
-    shot["properties"][FIELD] = copy.deepcopy(POSITIONS_SCHEMA)
+    shot["properties"][FIELD] = copy.deepcopy(POSITIONS_SCHEMA_WITH_CAMERA if camera else POSITIONS_SCHEMA)
     shot["required"] = [*shot["required"], FIELD]
     return schema
 
@@ -96,15 +110,21 @@ def names_only(place_view: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for place in place_view]
 
 
-_CACHE: dict[tuple[str, str], PromptTemplate] = {}
+_CACHE: dict[tuple[str, str, bool], PromptTemplate] = {}
 
 
-def with_positions(base: PromptTemplate) -> PromptTemplate:
+def with_positions(base: PromptTemplate, camera: bool = False) -> PromptTemplate:
     """A 03 or editor template with the block, last."""
-    key = (base.id, base.version)
+    key = (base.id, base.version, camera)
     if key not in _CACHE:
-        _CACHE[key] = PromptTemplate(
+        _CACHE[key] = _with_camera(base) if camera else PromptTemplate(
             id=f"{base.id}_positions", version=f"{base.version}.{VERSION}", model=base.model,
             _render=lambda: base.render() + "\n\n" + RC4_DIRECTION_POSITIONS_RULES,
             _hash_extra=(base.content_hash, RC4_DIRECTION_POSITIONS_RULES))
     return _CACHE[key]
+
+
+def _with_camera(base: PromptTemplate) -> PromptTemplate:
+    return PromptTemplate(
+        id=f"{base.id}_positions", version=f"{base.version}.{VERSION}.{CAMERA_VERSION}", model=base.model,
+        _render=lambda: base.render() + "\n\n" + rules(camera=True), _hash_extra=(base.content_hash, rules(camera=True)))

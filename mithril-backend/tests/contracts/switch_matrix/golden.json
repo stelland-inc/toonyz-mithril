@@ -136302,6 +136302,14 @@
    },
    "with": {}
   },
+  "rc4_picture_from_approved_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc4_picture_from_approved_enabled": true
+   },
+   "with": {}
+  },
   "rc4_picture_pins_enabled": {
    "changed": {
     "clip.silent_draft.SH001.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",

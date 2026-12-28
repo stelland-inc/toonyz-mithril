@@ -54,6 +54,7 @@ import { useRc3KeyframeStart } from "../hooks/useRc3KeyframeStart";
 import { formatSpendLabel } from "@/lib/credits/format";
 import { FactSyncPanel } from "./FactSyncPanel";
 import { ContractRemovedLine } from "./ContractRemovedLine";
+import { APPROVED_POSITIONS, ApprovedPictureHeld, ApprovedPictureLine, approvedPictureError } from "./ApprovedPictureLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { FrameReasonsList } from "./FrameReasonsList";
 import { useRc3FrameReasons } from "../hooks/useRc3FrameReasons";
@@ -203,6 +204,8 @@ interface FrameCardProps {
   onAcceptFacts?: (shotId: string, imageKey: string, reason: string) => Promise<string | null>;
   /** The other frames of this shot's scene, in story order: the quality report compares the people across them. */
   sceneFrames?: { shotId: string; frame: Rc3Frame | undefined }[];
+  /** Opens the Direction step, where positions are approved; absent where no stepper hosts this page. */
+  onGoToDirection?: () => void;
 }
 
 /** Whether a "redraw from here" that reaches this shot draws it (the server's rule, `rc3_keyframe_start.takes`). */
@@ -248,6 +251,7 @@ function FrameCard({
   sceneTexts,
   onAcceptFacts,
   sceneFrames = [],
+  onGoToDirection,
 }: FrameCardProps) {
   const { t, language } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -262,6 +266,7 @@ function FrameCard({
   const busy = isFrameBusy(frame, lostJobId);
   // Nobody started this shot: it waits for nothing, so it is not "waiting".
   const lost = Boolean(lostJobId) && frame?.jobId === lostJobId && !busy;
+  const approvedError = approvedPictureError(frame?.errorCode);
   const statusText = t(
     lost ? "rc3_storyboard_frame_lost"
       : status === "queued" && !busy && !frame?.waitingFor ? "rc3_storyboard_frame_not_started" : FRAME_STATUS_KEYS[status]
@@ -368,6 +373,7 @@ function FrameCard({
                   {frame.factGate?.status === "hold"
                     ? t("rc3_fact_frame_held")
                     : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed")
+                    : approvedError ? t(approvedError)
                     : frame.errorCode === PREVIOUS_SHOT_WRONG ? t("rc4_frame_previous_wrong") : jobFailureText(frame.error, language)}
                 </span>
               ) : (
@@ -388,6 +394,10 @@ function FrameCard({
               {t("rc3_storyboard_recompile")}
             </Button>
           )}
+          {status === "failed" && frame?.errorCode === APPROVED_POSITIONS && (
+            <ApprovedPictureHeld picture={frame.approvedPicture} shotId={shotId} onGoToDirection={onGoToDirection} />
+          )}
+          {status === "done" && <ApprovedPictureLine picture={frame?.approvedPicture} imageKey={frame?.imageKey} shotId={shotId} />}
           {status === "done" && <ContractRemovedLine contract={frame?.renderContract} shotId={shotId} />}
           {status === "done" && (
             <QualityReportLine frame={frame} scene={sceneFrames} nameOf={nameOf} testId={`frame-quality-${shotId}`} />
@@ -592,6 +602,7 @@ function FrameCard({
             nameOf={nameOf}
             edit={edit}
             onClose={() => setEditing(false)}
+            onGoToDirection={onGoToDirection}
           />
         ) : (
           <dl className="grid gap-3">
@@ -709,9 +720,10 @@ interface StoryboardDetailProps {
   nested?: boolean;
   /** Writes the storyboard's text although some shots are held; absent while a storyboard cannot be started. */
   onWriteWithHeld?: () => void;
+  onGoToDirection?: () => void;
 }
 
-function StoryboardDetail({ projectId, run, direction, storyboard, approver, nested = true, onWriteWithHeld }: StoryboardDetailProps) {
+function StoryboardDetail({ projectId, run, direction, storyboard, approver, nested = true, onWriteWithHeld, onGoToDirection }: StoryboardDetailProps) {
   const { t } = useLanguage();
   // R-1, R-2: whether frames are drawn in order, and whether a redraw is sent its neighbours.
   const config = useRc3Config();
@@ -769,7 +781,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (update.status === "failed" || update.status === "cancelled") {
       // Fact authority (review M6): a fact hold is named in plain words (its tasks show on the shot's card).
       const held = String(update.error ?? "").startsWith("FACT_GATE_HOLD");
-      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : jobFailureText(update.error ?? update.status)}`);
+      const moved = approvedPictureError(update.error);
+      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : moved ? t(moved) : jobFailureText(update.error ?? update.status)}`);
     }
   }, [t]);
 
@@ -1287,6 +1300,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               {boardFrames.map((storyboardFrame) => (
                 <FrameCard
                   key={storyboardFrame.shot_id}
+                  onGoToDirection={onGoToDirection}
                   storyboardFrame={storyboardFrame}
                   frame={frameOf(storyboardFrame.shot_id)}
                   storyboard={storyboard}
@@ -1432,6 +1446,8 @@ interface StoryboardSectionProps {
   approver: { id: string; name: string } | null;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
+  /** Opens the Direction step; absent where no stepper hosts this section. */
+  onGoToDirection?: () => void;
 }
 
 /**
@@ -1440,7 +1456,7 @@ interface StoryboardSectionProps {
  * the PD starts its keyframes in their own panel, redraws single shots and approves each one here. Approvals are written by this page,
  * never by the backend.
  */
-export function StoryboardSection({ projectId, run, direction, approver, nested = true }: StoryboardSectionProps) {
+export function StoryboardSection({ projectId, run, direction, approver, nested = true, onGoToDirection }: StoryboardSectionProps) {
   const { t } = useLanguage();
   // Merge of integration/rc4-redesign (owner decision 2026-11-24): frames carry over only with #1027 on.
   const config = useRc3Config();
@@ -1617,6 +1633,7 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
             storyboard={selected}
             approver={approver}
             nested={nested}
+            onGoToDirection={onGoToDirection}
             onWriteWithHeld={canRun ? () => void handleRun(true) : undefined}
           />
         )

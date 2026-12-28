@@ -19,13 +19,21 @@ import hashlib
 import json
 from typing import Any
 
-from app.prompts.rc4_direction_positions import DEPTHS, DOOR_STATES, FIELD, SEEN, SIDES
+from app.prompts.rc4_direction_positions import (
+    CAMERA_PLACE,
+    DEPTHS,
+    DOOR_STATES,
+    FIELD,
+    SEEN,
+    SIDES,
+)
 
 SCHEMA = "rc4.direction_positions.v1"
 KEY = "directionPositions"
 START, END = "start", "end"
 
 MISSING, INVALID, NO_VALUE = "missing", "invalid", "no_such_value"
+NO_CAMERA_ROOM = "no_room_of_the_plan_for_the_camera"
 NOBODY, UNKNOWN_ROOM, UNKNOWN_DOOR = "nobody_of_the_story", "no_room_of_the_plan", "no_door_of_the_plan"
 _ONE_OF = {"here": ("yes", "no"), "seen": SEEN, "side": SIDES, "depth": DEPTHS, "state": DOOR_STATES}
 _MOST, _LONGEST, _LISTED = 20, 80, 200  # people or doors of a moment, letters of a name, things listed as dropped
@@ -182,6 +190,12 @@ def _of_shot(shot: dict[str, Any], positions: Any, cast: set[str], plans: dict[s
     for when in (START, END):
         moments[when], lost = _settled(positions[when], when == START, cast, plans.get(str(shot.get("scene_id"))))
         dropped += [{"shot": shot_id, "when": when, **d} for d in lost]
+    if CAMERA_PLACE in positions[START]:  # stage 5: only where Direction was asked; None: it was, and its words do not say
+        room, plan = _text(positions[START][CAMERA_PLACE]), plans.get(str(shot.get("scene_id")))
+        if room is not None and plan is not None and room not in plan["names"]:
+            dropped.append({"shot": shot_id, "when": START, "why": NO_CAMERA_ROOM, "of": "", "value": room})
+            room = None
+        moments[START][CAMERA_PLACE] = room
     return {"words": words_digest(shot), **moments}, dropped
 
 
@@ -207,7 +221,14 @@ def as_told(data: dict[str, Any]) -> dict[str, Any]:
     def text(value: Any) -> str:
         return "" if value is None else ("yes" if value else "no") if isinstance(value, bool) else str(value)
     return {when: {"people": [{k: text(v) for k, v in p.items()} for p in data[when]["people"]],
-                   "doors": [{k: text(v) for k, v in d.items()} for d in data[when]["doors"]]} for when in (START, END)}
+                   "doors": [{k: text(v) for k, v in d.items()} for d in data[when]["doors"]],
+                   **({CAMERA_PLACE: text(data[when][CAMERA_PLACE])} if CAMERA_PLACE in data[when] else {})} for when in (START, END)}
+
+
+def with_camera(direction_doc: dict[str, Any] | None) -> bool:
+    """Whether this Direction was asked in which room its camera stands."""
+    shots = ((direction_doc or {}).get(KEY) or {}).get("shots") or {}
+    return any(CAMERA_PLACE in (s.get(START) or {}) for s in shots.values())
 
 
 def of_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] | None:

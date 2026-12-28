@@ -174,14 +174,14 @@ def _bare(data: dict[str, Any] | None) -> dict[str, Any] | None:
     return {when: data[when] for when in (pos.START, pos.END)} if data else None
 
 
-def price(model: str, payload: dict[str, Any]) -> dict[str, Any]:
+def price(model: str, payload: dict[str, Any], camera: bool = False) -> dict[str, Any]:
     """``{estimateUsd, maxUsd, mostOutput}`` of the one call. At most: a token for every character that is sent, and the largest reply
     the call may write, thinking included."""
     from app.services import credits
 
     if model not in credits.TOKEN_PRICING:
         raise SceneRestageError("no_price", "The price of this cannot be worked out. Make the Direction again.")
-    sent = len(prompt.text()) + len(json.dumps(payload, ensure_ascii=False)) + len(json.dumps(prompt.SCHEMA))
+    sent = len(prompt.text(camera)) + len(json.dumps(payload, ensure_ascii=False)) + len(json.dumps(prompt.schema(camera)))
     shots = len(payload[prompt.REWRITE])
     most = min(max(_LEAST_OUT, _TOKENS_FOR_ALL + _TOKENS_FOR_A_SHOT * shots), _MOST_OUT)
     return {"estimateUsd": round(credits.get_text_cost(model, sent // 2, _USUAL + _USUAL_FOR_A_SHOT * shots), 4),

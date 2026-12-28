@@ -35,6 +35,7 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_step45_consistency,
     rc3_storyboard,
+    rc4_approved_picture,
     rc4_cast_gate,
     rc4_fact_gate,
     rc4_frame_words,
@@ -239,7 +240,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to draw")
         if rc4_shot_agreement.enabled(settings):
-            direction_doc = rc4_shot_agreement.loaded(direction_doc, None, rc3_script.entity_names(run.get("storyPack") or {}))
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, None, rc3_script.entity_names(run.get("storyPack") or {}),
+                                                      approved=rc4_approved_picture.enabled(settings))
         if settings.rc3_place_plan_enabled:
             # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
             direction_doc = rc3_camera_side.with_stands(direction_doc)

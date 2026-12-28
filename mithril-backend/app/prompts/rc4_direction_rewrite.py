@@ -10,7 +10,11 @@ from __future__ import annotations
 from typing import Any
 
 from app.prompts.rc4_direction_positions import FIELD as POSITIONS
-from app.prompts.rc4_direction_positions import POSITIONS_SCHEMA, RC4_DIRECTION_POSITIONS_RULES
+from app.prompts.rc4_direction_positions import (
+    POSITIONS_SCHEMA,
+    POSITIONS_SCHEMA_WITH_CAMERA,
+    rules,
+)
 
 VERSION = "rewrite-v1"
 
@@ -33,8 +37,9 @@ You are the director of this scene. {SHOTS} has the shots to correct as they are
 - Write {POSITIONS} last, for the words as they are after your corrections. What a correction does not touch has the same value there as now."""
 
 
-def text() -> str:
-    return RC4_DIRECTION_REWRITE_TEXT + "\n\n" + RC4_DIRECTION_POSITIONS_RULES
+def text(camera: bool = False) -> str:
+    """``camera``: the Direction was asked where its camera stands (``rc4_direction_positions.with_camera``), so these shots are too."""
+    return RC4_DIRECTION_REWRITE_TEXT + "\n\n" + rules(camera)
 
 
 def _obj(properties: dict[str, Any]) -> dict[str, Any]:
@@ -42,10 +47,16 @@ def _obj(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 _TEXT = {"type": "string"}
-SCHEMA: dict[str, Any] = _obj({SHOTS: {"type": "array", "items": _obj({
-    "shot_id": _TEXT, TELLABLE: _TEXT, "entry_state": _TEXT, "composition": _TEXT, "focus": _TEXT, "camera_movement": _TEXT,
-    ACTING: {"type": "array", "items": _obj({"actor_ref": _TEXT, "instruction": _TEXT})},
-    "audio_intent": _TEXT, "exit_state": _TEXT, POSITIONS: POSITIONS_SCHEMA})}})
+
+
+def schema(camera: bool = False) -> dict[str, Any]:
+    return _obj({SHOTS: {"type": "array", "items": _obj({
+        "shot_id": _TEXT, TELLABLE: _TEXT, "entry_state": _TEXT, "composition": _TEXT, "focus": _TEXT, "camera_movement": _TEXT,
+        ACTING: {"type": "array", "items": _obj({"actor_ref": _TEXT, "instruction": _TEXT})},
+        "audio_intent": _TEXT, "exit_state": _TEXT, POSITIONS: POSITIONS_SCHEMA_WITH_CAMERA if camera else POSITIONS_SCHEMA})}})
+
+
+SCHEMA: dict[str, Any] = schema()
 
 
 class Template:
@@ -54,5 +65,8 @@ class Template:
     id = "rc4_direction_rewrite"
     version = VERSION
 
+    def __init__(self, camera: bool = False):
+        self._camera = camera
+
     def render(self) -> str:
-        return text()
+        return text(self._camera)

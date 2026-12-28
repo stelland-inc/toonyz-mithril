@@ -44,6 +44,8 @@ ARRIVES = "arrives"
 #: a cut after which an opened door and a coming in are no longer one act
 _APART = frozenset({"time_skip", "scene_change", "dream_enter", "dream_exit"})
 KNEEL = "kneel"
+#: on a loaded Direction, never stored: each shot's first picture as it was approved (``rc4_approved_picture``)
+PICTURES = "approvedPictures"
 BURNING, REPLACES = "burning", "replaces"
 #: on a physical condition of the entry; ``INJURY`` is the engine's rule for one that nothing proves
 TOLD_IN, INJURY = "told_in", "PHYSICAL_WITHOUT_EVIDENCE"

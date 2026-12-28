@@ -24,6 +24,8 @@ interface Rc3StoryboardEditBody {
   /** The PD's Korean original per edited field, kept as a reading copy (#1010 D6). */
   sourceKo?: Record<string, string | null>;
   reason?: string;
+  /** Stage 5: the person was asked and said that the change moves nobody and no door. */
+  positionsStay?: boolean;
   /** `keep`: keep this frame as it is and clear its "direction changed" note (#1027). `recompile` (Slice 4): write
    * it again from the current Direction and the approved facts. `resync` (Slice 6): check its words again against the
    * approved facts now and, when they still hold, mark it made from them. */
@@ -64,6 +66,7 @@ export async function POST(request: NextRequest) {
         source_ko: body.sourceKo,
         reason: body.reason,
         reset: body.reset,
+        ...(body.positionsStay === true ? { positions_stay: true } : {}),
         editor: { id: session.userId, name: session.displayName || session.email || session.userId },
       }),
     });

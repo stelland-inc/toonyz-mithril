@@ -3020,3 +3020,37 @@ rule).
 A first run on `2b1acd9d3` had one new failure (stage 4D read the staging prompt switch itself); fixed in `c9555e999`, then everything was run again.
 **Not shown by any of this:** that nine of ten questions the app asks are real ones on new scenes, and how all of it works through the real page
 and queue. Every switch of stages 2F to 4D stays off.
+
+## Spatial ownership, stage 5A to 5C: the first picture from the approved positions (`rc4_picture_from_approved_enabled`)
+
+Built 2026-12-28 behind `rc4_picture_from_approved_enabled`, **off in every environment and in no quality profile**. It does nothing unless
+`rc4_position_review_enabled`, `rc4_shot_agreement_enabled` and `rc3_place_plan_enabled` are on too. Before it, step 5 read the sentences again
+and could move somebody or open a door that was approved otherwise.
+
+- **5A, the approved picture** (`app/core/rc4_approved_picture.py`): of each shot, who is in its first picture, where, in which doorway, how each door
+  is, who touches whom: the approved staging's. Who comes in later, and the side and depth where they are one step off the staging: Direction's data
+  (the owner's decision of 2026-12-28). It is made of the stored Direction, before anybody's edit of the storyboard's words.
+- **5B, the request**: people, doors and doorways of the request and of the place plan come from it, and no sentence moves them. The sentences are still
+  sent whole; they win on expression, hands and touch, and on a pose only where the two sides did not agree on one. Direction also says in which room
+  the camera stands (`camera_place`, the owner's decision of 2026-12-28), asked for only with the switch on.
+- **5C, the guard**: before the first paid call, and again on the request as it is sent, the plan is measured against the approved picture. A person
+  missing or too many, another room, a spot farther than 0.8 m, a doorway, a door, sides swapped, or no plan at all stops the shot before anything is
+  paid. One step aside is only told. The page says who or which door in plain words and opens Step 4. A sentence of the first picture is changed on
+  the storyboard only after the person said that nobody and no door moves by it; that answer is in the edit's record.
+
+| Item | State on 2026-12-28 |
+|---|---|
+| Off | Identical to the merged code on 12 of the 14 demo shots: loaded Direction, plans, shot specs, staging text, prompts, schemas, content hashes (S03_SH06 and S03_SH07 were left out of that comparison: too slow) |
+| 123 stored shots with position data | Nobody missing or too many; 30 pictures differ from the staging's by Direction's framing or by who comes in later |
+| 14 demo shots | 13 pass, nobody farther than 0.8 m from the approved spot; S03_SH01 is held: its camera cannot show one of the two people |
+| Real models and pictures | **None.** Whether an image model keeps to the request is stage 5D's paid test |
+
+**Before it is turned on:** the paid test of 5D on stories never used, with the camera's place asked of the real Direction; the 84 lost sentences of the PD
+prompt decided on; a Direction made anew, for `camera_place` is not in stored ones (without it the camera's side is read from the words, as before).
+
+**Accepted Lows and limits:**
+- A shot whose place has no approved plan is drawn with the approved people and doors, not compared, and the page says so.
+- "The camera cannot show somebody" holds the drawing and has no "draw it anyway": that is the owner's choice to add.
+- The guard reads no free text, and does not check which way somebody faces, what they hold, or the camera's side of a door.
+- The page's question about an edited sentence comes after that sentence was translated (a small text call), and it is translated again on "no".
+- Clips (step 6) still read the words. That is a later stage.

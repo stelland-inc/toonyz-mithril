@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, Input, Textarea } from "@/ui";
 import { FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -92,13 +92,17 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   recompile_unavailable: "rc3_storyboard_edit_error_recompile_unavailable",
 };
 
+/** The backend's question before a sentence of the first picture is changed: its positions come from Step 4 (stage 5). */
+const POSITIONS_ASKED = "positions_asked";
+
 /** The codes of a failed save, shown under the frame they belong to (null = whole storyboard). */
 export function StoryboardEditErrors({ edit, shotId }: { edit: Rc3StoryboardEditApi; shotId: string | null }) {
   const { t } = useLanguage();
-  if (edit.errorShotId !== shotId || edit.errorCodes.length === 0) return null;
+  const codes = edit.errorCodes.filter((code) => code !== POSITIONS_ASKED); // a question of the editor's, not a failure
+  if (edit.errorShotId !== shotId || codes.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-2" role="alert">
-      {edit.errorCodes.map((code) => (
+      {codes.map((code) => (
         <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
           {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
         </li>
@@ -117,9 +121,11 @@ interface StoryboardFrameEditorProps {
   nameOf?: (id: string) => string;
   edit: Rc3StoryboardEditApi;
   onClose: () => void;
+  /** Opens the Direction step, where the positions of the first picture are changed. */
+  onGoToDirection?: () => void;
 }
 
-export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], nameOf = (id) => id, edit, onClose }: StoryboardFrameEditorProps) {
+export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], nameOf = (id) => id, edit, onClose, onGoToDirection }: StoryboardFrameEditorProps) {
   const { t } = useLanguage();
   // Open on what the PD wrote (Korean) if they edited in Korean, else on the stored text.
   const [initial] = useState<Record<Rc3FrameTextField, string>>({
@@ -132,7 +138,17 @@ export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], 
   const [reason, setReason] = useState("");
   const actingChanged = (moves.acting ?? []).some((text, i) => text !== was.acting?.[i]);
 
-  const handleSave = async () => {
+  const asked = edit.errorShotId === frame.shot_id && edit.errorCodes.includes(POSITIONS_ASKED);
+  // The save button stays in view while the form is long: the question it raises has to come into view too.
+  const question = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!asked) return;
+    question.current?.scrollIntoView?.({ block: "center" });
+    question.current?.focus({ preventScroll: true });
+  }, [asked]);
+
+  /** `positionsStay`: the person said the change moves nobody and no door. */
+  const handleSave = async (positionsStay = false) => {
     const fields: Rc3StoryboardEditFields = {};
     for (const { field } of FRAME_TEXT_FIELDS) if (text[field] !== initial[field]) fields[field] = text[field];
     if (actingChanged) fields.acting = moves.acting;
@@ -141,7 +157,7 @@ export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], 
       onClose();
       return;
     }
-    const result = await edit.save(frame.shot_id, fields, reason.trim() || undefined);
+    const result = await edit.save(frame.shot_id, fields, reason.trim() || undefined, ...(positionsStay ? [true] : []));
     if (result.success) onClose();
   };
 
@@ -216,6 +232,26 @@ export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], 
         />
       </Field>
 
+      {asked && (
+        <section ref={question} tabIndex={-1} className="space-y-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 outline-none" data-testid={`edit-moves-${frame.shot_id}`}>
+          <div className="space-y-1">
+            <p className="text-small font-semibold text-ink">{t("rc4_edit_moves_title")}</p>
+            <p className="text-xs leading-relaxed text-ink-muted">{t("rc4_edit_moves_note")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => handleSave(true)} loading={edit.pending}>
+              {t("rc4_edit_moves_no")}
+            </Button>
+            {onGoToDirection && (
+              <Button variant="secondary" size="sm" onClick={onGoToDirection} disabled={edit.pending}>
+                {t("rc4_edit_moves_yes")}
+              </Button>
+            )}
+            <span className="text-xs text-ink-muted">{t("rc4_edit_moves_yes_note")}</span>
+          </div>
+        </section>
+      )}
+
       <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
         <Button
           variant="ghost"
@@ -228,7 +264,7 @@ export function StoryboardFrameEditor({ frame, sourceKo, movement, acting = [], 
         >
           {t("rc3_storyboard_edit_cancel")}
         </Button>
-        <Button size="sm" onClick={handleSave} loading={edit.pending}>
+        <Button size="sm" onClick={() => handleSave()} loading={edit.pending}>
           {edit.pending ? t("rc3_storyboard_edit_saving") : t("rc3_storyboard_edit_save")}
         </Button>
       </FormActions>

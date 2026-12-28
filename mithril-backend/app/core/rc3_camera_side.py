@@ -123,6 +123,11 @@ def with_stands(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
     stands: dict[str, dict[str, str]] = {}
     for shot in (direction_doc.get("direction") or {}).get("shots") or []:
         shot_id = shot.get("shot_id") if isinstance(shot, dict) else None
+        picture = (direction_doc.get("approvedPictures") or {}).get(shot_id)  # ``rc4_approved_picture``: Direction gives the room itself
+        if picture and picture["cameraTold"]:
+            if picture["camera"] and shot_id not in chosen:
+                stands[str(shot_id)] = {"stand": picture["camera"]}
+            continue
         said = said_side(shot) if shot_id and shot_id not in chosen else None
         inputs = wm.shot_inputs(direction_doc, shot_id) if said else None
         zone = stand_zone(said["side"], inputs) if said and inputs else None

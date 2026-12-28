@@ -109,7 +109,7 @@ export function useRc3StoryboardEdit({
   );
 
   const save = useCallback(
-    async (shotId: string, fields: Rc3StoryboardEditFields, reason?: string) => {
+    async (shotId: string, fields: Rc3StoryboardEditFields, reason?: string, positionsStay = false) => {
       const { start_state, visual_instruction, ...movement } = fields;
       const out: Rc3StoryboardEditFields = { ...movement };
       const sourceKo: Record<string, string> = {};
@@ -127,6 +127,7 @@ export function useRc3StoryboardEdit({
         fields: out,
         ...(Object.keys(sourceKo).length > 0 ? { sourceKo } : {}),
         reason,
+        ...(positionsStay ? { positionsStay } : {}),
       });
     },
     [send, translateOnSave, projectId, asTyped]

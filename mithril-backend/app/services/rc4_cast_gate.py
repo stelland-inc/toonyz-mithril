@@ -15,6 +15,7 @@ from app.core import (
     rc3_shot_spec,
     rc3_step4_words,
     rc3_world_model,
+    rc4_approved_picture,
     rc4_frame_words,
     rc4_shot_agreement,
 )
@@ -64,7 +65,8 @@ async def prompt_sources(runs: Any, project_id: str, run_id: str, direction_doc:
     try:
         if rc4_shot_agreement.enabled(get_settings()):
             direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, rc3_script.entity_names(
-                (await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})) or direction_doc
+                (await runs.get_run(project_id, run_id) or {}).get("storyPack") or {}),
+                approved=rc4_approved_picture.enabled(get_settings())) or direction_doc
         if get_settings().rc3_place_plan_enabled:
             direction_doc = rc3_camera_side.with_stands(direction_doc) or direction_doc
         frames = _frames(direction_doc, frames) or {}

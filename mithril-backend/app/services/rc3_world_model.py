@@ -19,6 +19,7 @@ from app.core import rc3_scene_graph as sg
 from app.core import (
     rc3_step4_words,
     rc3_world_guide,
+    rc4_approved_picture,
     rc4_background,
     rc4_door_in_picture,
     rc4_shot_agreement,
@@ -74,7 +75,8 @@ def _plan_on() -> bool:
 
 def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
     """``record`` with how far the shot's own words have its door open (``wm.half_open``); a place nobody planned: as it is."""
-    if not wm.planned(record) or not rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id)):
+    picture = rc4_approved_picture.of(direction_doc, shot_id)
+    if not wm.planned(record) or not (picture["halfOpen"] if picture else rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id))):
         return record
     inputs = wm.shot_inputs(direction_doc, shot_id, None)
     return wm.half_open(record, inputs) if inputs else record
@@ -115,20 +117,26 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
         return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
     record = as_said(record, direction_doc, shot_id)
     if wm.planned(record):  # owner, 2026-12-19: the picture the approved Direction's own words describe
-        shot = rc3_step4_words.shot_of(direction_doc, shot_id)
-        inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
-                  "named": rc3_step4_words.named(shot, record), **rc3_step4_words.camera_hints(shot)}
+        shot, picture = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_approved_picture.of(direction_doc, shot_id)
+        hints = rc3_step4_words.camera_hints(shot)
+        inputs = {**inputs, "doors": inputs.get("doors") or {} if picture else rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
+                  "named": rc3_step4_words.named(shot, record),
+                  # stage 5: who is in a doorway, and the camera's side of it once Direction gives it, are approved data
+                  **{k: v for k, v in hints.items() if not picture or not (k == "doorway" or (k == "leafFrom" and picture["cameraTold"]))}}
         if names := direction_doc.get(rc4_shot_agreement.SAID_NAMES):
             people = rc4_shot_agreement.people_of(direction_doc, shot_id, names)
-            inputs["stands"] = rc4_shot_agreement.stands_by(shot, record, people)
+            if not picture:
+                inputs["stands"] = rc4_shot_agreement.stands_by(shot, record, people)
             if above := rc4_unseen_face.cut_above(shot, people):
                 inputs["cutAbove"] = above
-        if rc3_step4_words.touching(shot):
+        if picture:
+            inputs["approved"] = {"doorways": {e: p["doorway"] for e, p in picture["people"].items() if p["doorway"]}}
+        if picture["touching"] if picture else rc3_step4_words.touching(shot):
             inputs["together"] = True
     limit = pitch_limit(inputs)
     plan = _solved(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
                         **({"back_to": back_to} if back_to else {}))
-    if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot) and not plan.get("together"):
+    if plan.get("ok") and wm.planned(record) and inputs.get("together") and not plan.get("together"):
         plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
     if plan.get("ok") and wm.planned(record) and _door_in_picture_on():
         # P3, 2026-12-20: a door the shot is about is in its first picture, so the video model never draws one of its own
