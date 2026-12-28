@@ -223,13 +223,30 @@ async def _narrative_plan(
 ) -> rc3_script_step.ScriptInputs:
     """Stream B: run the narrative analysis, write its record, and return the inputs 02 is sent with.
 
-    With a plan: the plan and the 02 template with the plan block. Without one (skipped, fallback, or a sandbox candidate
-    template that has no plan variant): ``inputs`` unchanged, so 02 is the switch-off request.
+    With a plan: the plan and the 02 template with the plan block. Without one (skipped or fallback): ``inputs``
+    unchanged, so 02 is the switch-off request. A template with no plan variant (a sandbox candidate) is skipped before
+    the analysis is paid for: 02 could not be sent its plan.
     """
     from app.core import rc3_fidelity
     from app.prompts.rc3_script_narrative import narrative_script_template
     from app.services.rc4_narrative import store
-    from app.services.rc4_narrative.analysis import run_stage
+    from app.services.rc4_narrative.analysis import (
+        SKIP_NO_SCRIPT_VARIANT,
+        Outcome,
+        record_of,
+        run_stage,
+    )
+
+    template = narrative_script_template(inputs.script_template)
+    if template is None:
+        skipped = Outcome(plan=None, status="skipped", reason=SKIP_NO_SCRIPT_VARIANT)
+        # A plan an earlier attempt of this job stored is not this run's plan.
+        await store.discard_narrative_plan(job.project_id, job.id)
+        try:
+            await recorder.update({"narrativePlan": record_of(skipped, {})})
+        except Exception:
+            logger.warning(f"[RC3-SCRIPT] {job.id} the narrative plan record was not written", exc_info=True)
+        return inputs
 
     plan, fields = await run_stage(
         recorder,
@@ -242,21 +259,18 @@ async def _narrative_plan(
         # The producer's locked lines and must-keep moments: beats holding them are never dropped.
         fidelity=rc3_fidelity.editorial_inputs(inputs.fidelity_contract),
     )
-    template = narrative_script_template(inputs.script_template) if plan is not None else None
-    if plan is not None and template is None:
-        fields = {"narrativePlan": {**fields["narrativePlan"], "sentToScript": False, "notSentReason": "candidate"}}
-    elif plan is not None:
+    if plan is not None:
         fields = {"narrativePlan": {**fields["narrativePlan"], "sentToScript": True}}
     try:
         await recorder.update(fields)
     except Exception:
-        # Without the record no later stage can trust the plan (``store.load_narrative_plan``): 02 goes without it.
+        # Without the record no later stage can trust the plan (``store.load_narrative_plan``): 02 goes without it, and
+        # the stored plan is not this run's script's plan.
         logger.warning(f"[RC3-SCRIPT] {job.id} the narrative plan record was not written", exc_info=True)
-        template = None
-    if plan is not None and template is None:
-        # A candidate run, or a record that was not written: the stored plan is not this run's script's plan.
-        await store.discard_narrative_plan(job.project_id, job.id)
-    if plan is None or template is None:
+        if plan is not None:
+            await store.discard_narrative_plan(job.project_id, job.id)
+        return inputs
+    if plan is None:
         return inputs
     return replace(inputs, narrative_plan=plan, script_template=template)
 
