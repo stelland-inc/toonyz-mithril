@@ -3085,6 +3085,10 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                if str(f.get("entity_id") or f.get("entityId")) in unplaced]
     if missing:
         return {"ok": False, "reason": UNPLACED, "unplaced": missing}
+    # Somebody who only comes in during the shot is in its frame and has no place yet: with one person there, it is a picture of that one.
+    nowhere: list[dict[str, Any]] = []
+    if len(in_frame) > 1 and len(there := [f for f in in_frame if str(f.get("entity_id") or f.get("entityId")) in placed]) == 1:
+        nowhere, in_frame = [f for f in in_frame if f is not there[0]], there
     doors: dict[str, str] = {}
     # Fact authority (review H1): a doorway of the approved place whose far side has no approved record is listed in
     # ``missing`` (never solved through); its staged state is kept too, so the gate knows whether the shot sees through.
@@ -3273,6 +3277,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         shown = {*(str(f.get("entity_id") or f.get("entityId")) for f in in_frame), str(staged_camera.get("toward") or "")}
         seen = {**seen, "items": [it for it in seen["items"] if it["kind"] != "person" or str(it["id"]) in shown]}
     findings = _frame_findings(record, pose, placed, in_frame, doors, seen)
+    findings += [{"code": OUT_OF_FRAME, "entityId": str(f.get("entity_id") or f.get("entityId")), "depth": f.get("depth")} for f in nowhere]
     if together:  # side by side in the middle: neither is "on the left" any more, and each still is on their own side of the other
         findings = [x for x in findings if x["code"] != SCREEN_UNSOLVED]
     seen_people = {it["id"]: it for it in seen["items"] if it["kind"] == "person"}
@@ -3297,7 +3302,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         p = project({**pose, "hfov": 179.0}, centre, aspect)
         if p is None or not (0 <= p[0] <= 1):
             behind.append(obj.get("label") or obj["objectId"])
-    subjects = [str(f.get("entity_id") or f.get("entityId")) for f in in_frame]
+    # no line can be drawn to somebody who has no place
+    subjects = [e for f in in_frame if (e := str(f.get("entity_id") or f.get("entityId"))) in placed]
     axis = tuple(sorted(subjects)[:2]) if len(subjects) >= 2 else None
     side = _side((pose["x"], pose["y"]), placed[axis[0]], placed[axis[1]]) if axis else None
     toward_id = str(staged_camera.get("toward") or "")
