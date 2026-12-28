@@ -164,6 +164,12 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
     return out
 
 
+def without_measures(shot: dict[str, Any] | None) -> dict[str, Any] | None:
+    """``shot`` for looking up what its words name: "chest-deep" water names no chest, nor "table-high" a table (paid test 5D-4)."""
+    return shot and {k: re.sub(r"\b[A-Za-z]+-(?:deep|high|low|level|length|long|wide|sized?|shaped|like)\b", " ", v) if isinstance(v, str) else v
+                     for k, v in shot.items()}
+
+
 def _named_english(shot: dict[str, Any], names: list[tuple[str, str]], walls: bool) -> dict[str, dict[str, Any]]:
     """``named`` from English words, read a sentence at a time: "The front door and the shoe cabinet are on the left"."""
     out: dict[str, dict[str, Any]] = {}
@@ -313,7 +319,8 @@ _EN_AFTER = (r"(?=\s*(?:[.,;:!?\n)]|$)|\s(?:by|near|with|at|in|inside|on|under|b
 
 def comes_to_light(direction: dict[str, Any] | None, shot_id: str, record: dict[str, Any]) -> set[str]:
     """The things of the place that this shot itself brings to light, by its approved words after the opening ("he parts the branches, and
-    the carrier shows"), never those of the framing, which tell what is in plain sight: its first picture has them hidden still. Never what its opening, or any words of a shot of the scene before it, name."""
+    the carrier shows"), never those of the framing, which tell what is in plain sight: its first picture has them hidden still.
+    Never what its opening, or any words of a shot of the scene before it, name."""
     shots = (direction or {}).get("shots") or []
     shot = next((s for s in shots if s.get("shot_id") == shot_id), None)
     if not shot:

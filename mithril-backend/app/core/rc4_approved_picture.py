@@ -524,10 +524,29 @@ def named(found: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, 
 # --- the request and the check of the picture ---------------------------------------------------------------------------
 
 
+def doors_by_name(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any]) -> dict[str, str]:
+    """``{how staging describes a door: its name in the place}``: "facing wooden front door giving onto the wet lane, opening inward into the
+    Map Workshop" was cut at its comma, so somebody stood there "opening inward into the Map Workshop", and nobody could be told to look at
+    the "lane door" the picture has (paid test 5D-4, 2026-12-29)."""
+    from app.core import rc3_scene_graph as sg  # noqa: PLC0415 - as above
+    from app.core import rc3_world_model as wm  # noqa: PLC0415 - as above
+
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    out: dict[str, str] = {}
+    called: dict[str, set[str]] = {}
+    for o in ((sg._scene(graph).get("geography") or {}).get("openings") or []) if graph is not None else []:
+        said = str(o.get("description") or "").strip().rstrip(".")
+        label = str((wm._opening_for(record, o.get("opening_id")) or {}).get("label") or "").strip()
+        called.setdefault(said.lower(), set()).add(label)
+        if said and label and said != label:
+            out[said] = label
+    return {said: label for said, label in out.items() if len(called[said.lower()]) == 1}  # "wooden door" for two doors names neither
+
+
 def wins(picture: dict[str, Any], names: dict[str, str]) -> str:
     """On what Direction's own words win, in a request whose places and doors are approved data."""
     loose = [names.get(who) or who for who, p in picture["people"].items() if not p["postureSure"]]
-    return "on expression, hands and touch" + (f", and on the pose of {' and '.join(loose)}," if loose else "") + \
+    return "on expression, hands, touch and what has become of a thing (cut loose, spilled, broken, lit)" + (f", and on the pose of {' and '.join(loose)}," if loose else "") + \
         " it wins; who is in the picture, where they stand and how the doors are is said above and below, and that wins"
 
 

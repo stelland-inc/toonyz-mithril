@@ -346,3 +346,77 @@ def test_a_spot_at_a_door_puts_nobody_in_the_door():
     said = "In frame: Ana in the plank door of the mill side of Stream by the mill, across the door from the plank door of the mill side of Inside the mill, kneeling"
     assert fp.by_the_door(said, record) == "In frame: Ana in Stream by the mill, beside the plank door of the mill, kneeling"
     assert fp.by_the_door("In frame: Ana in the kitchen", record) == "In frame: Ana in the kitchen" and fp.by_the_door(None, record) is None
+
+
+# --- a request says one thing (what the 43 pictures of paid test 5D-4 and their requests showed) ---
+
+def test_a_feeling_moves_the_face_and_the_opening_the_arms():
+    said = ("PERFORMANCE (keep exactly):\nCorvin: clearly eyes narrowed, lips pressed, arms crossed; looking at lane door. Over the shot: wait with folded hands.\n"
+            "Mak: strongly long breath out, hand to the chest; looking at Choi.\nRusk: open anger, hands first; looking at Mak.\nAna: slightly hands fidgeting.")
+    assert fp.face_only(said) == (
+        "PERFORMANCE (keep exactly):\nCorvin: clearly eyes narrowed, lips pressed; looking at lane door. Over the shot: wait with folded hands.\n"
+        "Mak: strongly long breath out; looking at Choi.\nRusk: open anger, hands first; looking at Mak.\nAna: slightly hands fidgeting.")
+    assert fp.face_only(None) is None
+
+
+def test_a_door_is_called_what_the_place_calls_it(monkeypatch):
+    said = "wooden front door giving onto the lane, opening inward into the Hall"
+    graph = {"geography": {"openings": [{"opening_id": "D1", "description": said}, {"opening_id": "D9", "description": "a hatch"}, {"opening_id": "D2"}]}}
+    monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: graph)
+    monkeypatch.setattr(sg, "_scene", lambda g: g)
+    record = {"openings": [{"openingId": "lane", "stagingIds": ["D1"], "label": "lane door"}, {"openingId": "D2", "label": "back door"}]}
+    names = ap.doors_by_name({}, "S1", record)
+    assert names == {said: "lane door"}
+    line = fp.by_name(f"In frame: Ana at screen right, in the middle of Hall, standing, facing {said}.", names)
+    assert fp._staged(line)["people"] == {"Ana": "in the middle of Hall, standing"}
+    assert fp.by_name(f"Ana: calm; looking at {said}. Over the shot: wait.", names) == "Ana: calm; looking at lane door. Over the shot: wait."
+    assert fp.by_name(None, names) is None and fp.by_name("x", {}) == "x"
+    monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: None)
+    assert ap.doors_by_name({}, "S1", {}) == {}
+
+
+def test_deep_to_the_chest_names_no_chest():
+    record = {"objects": [{"objectId": "chest", "label": "map chest"}], "openings": []}
+    shot = {"entry_state": "Rusk stands on the walk.", "composition": "Rusk plunges chest-deep into the water.", "acting": []}
+    assert "chest" in words.named(shot, record) and "chest" not in words.named(words.without_measures(shot), record)
+    assert "chest" in words.named(words.without_measures({**shot, "composition": "Rusk opens the map chest."}), record)
+    assert words.without_measures(None) is None and shot["composition"].endswith("into the water.")
+
+
+@pytest.mark.parametrize(("state", "said"), [("closed", "closed"), ("open", "open"), ("ajar", "ajar")])
+def test_an_approved_door_out_of_view_is_told_as_it_is(state, said):
+    record = frame._record()
+    door = record["openings"][0]
+    away = frame._plan(record, at=(2.0, 2.5), doors={door["openingId"]: state}, camera={"yaw": 180.0})
+    away["view"]["items"] = [it for it in away["view"]["items"] if it["id"] != door["openingId"]]
+    def lines(**more):
+        return "\n".join(fp.place_lines(record, away, set(), set(), **more))
+    line = f"{wm._cap(wm._the(door['label']))} is out of this camera's view, so not drawn; should any of it show after all, it is {said}."
+    assert line in lines(from_approved=True)
+    assert "should any of it show" not in lines(), "the old way is as it was"
+    assert "should any of it show" not in lines(from_approved=True, opening={door["openingId"]}), "the approved opening tells of it"
+    for way in ({"inDoorways": {"C_A": door["openingId"]}}, {"gaps": [{"openingId": door["openingId"], "label": door["label"], "state": "open", "room": "HALL", "roomLabel": "Hall",
+                                                                                     "inView": False, "leaf": None, "walls": {}, "things": [], "people": [], "wide": 0.1}]}):
+        kept = {k: away.pop(k, None) for k in way}
+        away.update(way)
+        try:
+            assert "should any of it show" not in lines(from_approved=True), "somebody stands in it, or the camera looks through it"
+        finally:
+            away.update(kept)
+    away["doors"] = {}
+    assert "should any of it show" not in lines(from_approved=True)
+
+
+def test_what_somebody_holds_of_a_door_reads_as_a_sentence():
+    names = {"iron gate, opening into the yard": "river gate"}
+    assert fp.by_name("gripping the bar of iron gate, opening into the yard, standing", names) == "gripping the bar of the river gate, standing"
+    assert fp.by_name("beside the iron gate, opening into the yard.", names) == "beside the river gate."
+    assert fp.by_name("facing front door, near door", {"front door": "Lane Door", "door": "Back Door"}) == "facing Lane Door, near Back Door"
+    assert fp.by_name("beside the wooden door of the closet", {"wooden door": "Front Door"}) == "beside the wooden door of the closet"
+
+
+def test_a_description_two_doors_share_names_neither(monkeypatch):
+    graph = {"geography": {"openings": [{"opening_id": "D1", "description": "wooden door"}, {"opening_id": "D2", "description": "Wooden door"}]}}
+    monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: graph)
+    monkeypatch.setattr(sg, "_scene", lambda g: g)
+    assert ap.doors_by_name({}, "S1", {"openings": [{"openingId": "D1", "label": "Yard Door"}, {"openingId": "D2", "label": "Front Door"}]}) == {}
