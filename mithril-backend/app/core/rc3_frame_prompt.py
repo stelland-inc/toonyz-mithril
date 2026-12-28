@@ -346,12 +346,12 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         if outfit:
             says.append(f"Wearing {outfit}.")
         if size not in FACE_ONLY or (not detail and rc3_step4_words.hands_shown(words)):
-            held = [str(p["description"]).strip().rstrip(".") for p in spec.get("props") or []
-                    if p.get("heldBy") == entity and p.get("description")]
+            held = [(str(p["description"]).strip().rstrip("."), str(p.get(AS_STAGED) or p["description"]).strip().rstrip("."))
+                    for p in spec.get("props") or [] if p.get("heldBy") == entity and p.get("description")]
             worn = re.search(r"wearing .*?(?=, holding |\.?$)", next(
                 (x for x in (staging or "").split("\n") if x.startswith(f"In frame: {name} ")), ""))
-            carried = [p for p in held if worn and p in worn.group(0)]
-            hands = [p for p in held if p not in carried]
+            carried = [p for p, staged_as in held if worn and staged_as in worn.group(0)]
+            hands = [p for p, staged_as in held if not (worn and staged_as in worn.group(0))]
             if hands:
                 says.append(f"In hand: {', '.join(hands)}.")
             if carried and size not in FACE_ONLY:
@@ -689,6 +689,47 @@ FIXED_PLACE = ("The place is the same in every picture: only the camera moves, a
 FRONT_AREA = 0.01  # of the picture: smaller, and which way it faces hardly shows
 
 
+NOT_DRAWN = "- In the room's picture but out of sight from here, so not drawn: "
+
+
+AS_STAGED = "descriptionStaged"
+
+
+def held_now(spec: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    """The shot with what somebody holds called without the furniture it lay on before (``rc4_clip_story.off_its_place``). ``AS_STAGED``: its
+    name in the staging line, by which held and worn are told apart ("coat" is in "wearing a long coat")."""
+    from app.core import rc4_clip_story  # noqa: PLC0415 - it reads this module
+
+    places = [str(o.get("label") or "") for o in record.get("objects") or []]
+    return {**spec, "props": [{**p, "description": said, AS_STAGED: raw} if p.get("heldBy") and (raw := str(p.get("description") or "").strip().rstrip("."))
+                              and (said := rc4_clip_story.off_its_place(raw, places)) != raw else p for p in spec.get("props") or []]}
+
+
+def _only_its_light(light: str, place: list[str], record: dict[str, Any]) -> str:
+    """What to add to the light where it names a thing that ``place`` (``place_lines``) says is not drawn: "lit by a hanging lamp" had the
+    lamp drawn in a picture whose camera does not reach it (paid test 5D-3, 2026-12-29). The light stays, whatever it says of the lamp.
+    Nothing of a name that another thing of the picture has too, as "lamp" is in "desk lamp"."""
+    gone = f", {', '.join(line[len(NOT_DRAWN):].rstrip('.') for line in place if line.startswith(NOT_DRAWN))}, "
+    shown = "\n".join(line for line in place if "so not drawn" not in line)
+    named = []
+    for label in sorted({str(o.get("label") or "").strip() for o in [*(record.get("objects") or []), *(record.get("openings") or [])]}, key=lambda x: (-len(x), x)):
+        said = _by_name(label)
+        if not said:
+            continue
+        away = f", {label}, " in gone
+        gone = gone.replace(f", {label}, ", ", ")
+        if away and re.search(said, light, re.I) and not re.search(said, shown, re.I):
+            named.append(label)
+        light = re.sub(said, " ", light, flags=re.I)  # "boxing ring" does not name a "ring" too
+    return f" Named here, but out of this camera's view, so not drawn: {', '.join(wm._the(n) for n in named)}. The light itself stays as said." if named else ""
+
+
+def _by_name(label: str) -> str | None:
+    if re.search(r"[가-힣]", label):  # one syllable is part of too many other words
+        return rf"(?<![가-힣]){re.escape(label)}(?=(?:이|가|은|는|을|를|의|에|에서|와|과|로|으로|도|만)?(?![가-힣]))" if len(label) > 1 else None
+    return rf"(?<!\w){re.escape(label)}(?!\w)" if label else None
+
+
 def _pictured_too(record: dict[str, Any], plan: dict[str, Any], whole: set[str], at_hand: set[str] | frozenset[str],
                   in_hands: list[str] | None = None) -> list[str]:
     """What the whole picture of a room shows, and this picture is not to: the thing marked for it (``wm.LEFT_OUT``) and what is clearly
@@ -819,7 +860,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
         more = _pictured_too(record, plan, whole, at_hand, in_hands)
         gone = [g for g in dict.fromkeys([*gone, *(g for g in more if g not in shown_there)]) if not _with_them(g, in_hands)]
     if gone:
-        out.append(f"- In the room's picture but out of sight from here, so not drawn: {', '.join(gone)}.")
+        out.append(f"{NOT_DRAWN}{', '.join(gone)}.")
     for room_id in plan["references"]["missing"]:
         there = rooms.get(room_id) or {}
         out.append(f"- {wm._cap(wm._the(str(there.get('label') or room_id)))} has no picture: keep it plain.")
@@ -865,6 +906,12 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     ``acted``: ``who_lines``. ``touching``, ``wins`` (stage 5, ``rc4_approved_picture``; None: read from the words, as before):
     whether the approved staging has two people in each other's arms, and on what the Direction's words win. ``contacts`` (stage 5
     too): what the people touch of the place (``rc4_approved_picture.contacts``)."""
+    if contacts is not None:
+        as_held = held_now(spec, record)
+        for was, now_said in zip(spec.get("props") or [], as_held["props"], strict=True):
+            if was != now_said:  # somebody who looks at it
+                performance = (performance or "").replace(f"looking at {str(was['description']).strip().rstrip('.')}", f"looking at {now_said['description']}")
+        spec = as_held
     words = words if rc3_step4_words.has_words(words) else None
     held_close = rc3_step4_words.touching(words) if touching is None else touching
     for sentence in own or []:
@@ -946,7 +993,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         "\n".join(x for x in (f"WHAT HAPPENS: {text}" if text else "", *held, *staged["other"],
                               f"Also there: {staged['also']}." if staged["also"] else "") if x) or None,
         "\n".join(["PLACE: " + place[0], *place[1:]]),
-        f"LIGHT: {staged['light']}." if staged["light"] else None,
+        f"LIGHT: {staged['light']}." + (_only_its_light(staged["light"], place, record) if contacts is not None else "") if staged["light"] else None,
         f"ASKED FOR THIS PICTURE ({wins or 'these words win over any line above'}): " + " ".join(own) if own else None,
         *(more or []),
         " ".join(rules)]
