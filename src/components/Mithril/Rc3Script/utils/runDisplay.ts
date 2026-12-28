@@ -43,6 +43,15 @@ export function isStoppedRun(run: Pick<Rc3Run, "status" | "error">): boolean {
   return run.status === "failed" && runErrorText(run) === STOPPED_MESSAGE;
 }
 
+/** A run "running" for longer than this lost its worker. Same age as the backend's `STUCK_AFTER`. */
+const RUN_STUCK_MS = 2 * 60 * 60 * 1000;
+
+/** The run holds its part: it is being written, and is not one a lost worker left behind. */
+export function isWritingRun(run: Pick<Rc3Run, "status" | "createdAt">, now: number): boolean {
+  // No `createdAt` yet: just made, its server time has not landed.
+  return run.status === "running" && now - (run.createdAt?.toMillis?.() ?? now) <= RUN_STUCK_MS;
+}
+
 const DISPLAY: Record<RunDisplayKind, { tone: StatusTone; labelKey: TranslationKey }> = {
   running: { tone: "running", labelKey: "rc3_script_status_running" },
   ready: { tone: "ready", labelKey: "rc3_script_status_ready" },

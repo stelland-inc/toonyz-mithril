@@ -9,6 +9,7 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const mockAuth = vi.fn();
 const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
+const mockCancelJob = vi.fn();
 const mockSetRc3Selection = vi.fn();
 const mockSetPipelineSettings = vi.fn();
 const mockSetCurrentStage = vi.fn();
@@ -71,7 +72,7 @@ vi.mock('./hooks/useRc3ScriptOrchestrator', () => ({
     orchestrator.options = options;
     return {
       submitJob: mockSubmitJob,
-      cancelJob: vi.fn(),
+      cancelJob: mockCancelJob,
       pendingCompletedUpdates: orchestrator.pending,
       clearPendingUpdates: vi.fn(),
     };
@@ -1097,5 +1098,82 @@ describe('what is asked before a script is paid for (19 Dec 2026)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: t('rc3_script_run') })[0]);
     expect(await screen.findByTestId('story-question-narration')).toBeTruthy();
     expect(mockSubmitJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('while a draft is being written', () => {
+  const run = (id: string, status: string, { partIndex = 0, ageMs = 0 } = {}) => ({
+    id, status, source: { partIndex, textDigest: '', paragraphCount: null },
+    views: status === 'ready' ? { story: `STORY ${id}`, screenplay: 's', scriptDigest: 'd' } : null,
+    model: null, storyIssues: [], scriptIssues: [], checkErrors: [], calls: [], approval: null, error: null, jobId: id,
+    createdAt: { toMillis: () => Date.now() - ageMs, toDate: () => new Date(Date.now() - ageMs) },
+  });
+  const show = (...runs: unknown[]) => {
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback(runs);
+      return () => {};
+    });
+    renderPage();
+  };
+  const button = () => document.querySelector('[data-fix-id="script-run"]') as HTMLButtonElement;
+  const ready = () => waitFor(() => expect(button().disabled).toBe(false));
+
+  it('the button says Writing and is off, with Stop beside it; another part can still be written', async () => {
+    show(run('w', 'running'));
+    await waitFor(() => expect(button().textContent).toContain(t('rc3_script_running')));
+    expect(button().disabled).toBe(true);
+    expect(screen.getByTestId('rc3-script-stop')).toBeTruthy();
+    expect(screen.queryByTestId('rc3-script-view-progress')).toBeNull();
+
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '1' } });
+    await ready();
+    expect(button().textContent).toContain(t('rc3_script_run'));
+    expect(screen.queryByTestId('rc3-script-stop')).toBeNull();
+  });
+
+  it('on an older draft: Stop stays, and View progress opens the one being written', async () => {
+    show(run('w', 'running'), run('old', 'ready'));
+    fireEvent.click(screen.getByText(`${t('rc3_script_source_part').replace('{n}', '1')} · #1`));
+    expect(await screen.findByText('STORY old')).toBeTruthy();
+    expect(button().disabled).toBe(true);
+    expect(screen.getByTestId('rc3-script-stop')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('rc3-script-view-progress'));
+    await waitFor(() => expect(screen.queryByText('STORY old')).toBeNull());
+    expect(screen.queryByTestId('rc3-script-view-progress')).toBeNull();
+  });
+
+  it('a draft a lost worker left behind does not hold the button', async () => {
+    show(run('lost', 'running', { ageMs: 3 * 60 * 60 * 1000 }));
+    await ready();
+    expect(screen.getByTestId('rc3-script-stop')).toBeTruthy();
+  });
+
+  it('a Stop the server took frees the button; a refused one does not', async () => {
+    show(run('w', 'running'));
+    mockCancelJob.mockResolvedValueOnce({ success: false, error: 'no' }).mockResolvedValueOnce({ success: true });
+    const stop = () => fireEvent.click(within(screen.getByTestId('rc3-script-stop')).getByRole('button'));
+    stop();
+    await waitFor(() => expect(screen.getByTestId('rc3-script-stop').dataset.state).toBe('idle'));
+    expect(button().disabled).toBe(true);
+    stop();
+    await ready();
+    expect(screen.getByTestId('rc3-script-stop').dataset.state).toBe('stopping');
+  });
+
+  it('refused because it was started elsewhere: opens that draft instead of an error', async () => {
+    let push: (runs: unknown[]) => void = () => {};
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      push = callback;
+      callback([run('old', 'ready')]);
+      return () => {};
+    });
+    mockSubmitJob.mockResolvedValue({ success: false, error: 'ALREADY', code: 'already_running', runningJobId: 'w' });
+    renderPage();
+    await ready();
+    fireEvent.click(button());
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    act(() => push([run('w', 'running'), run('old', 'ready')]));
+    await waitFor(() => expect(screen.queryByText('STORY old')).toBeNull());
+    expect(screen.queryByText('ALREADY')).toBeNull();
   });
 });

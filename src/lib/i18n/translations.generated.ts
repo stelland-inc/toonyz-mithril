@@ -2846,6 +2846,7 @@ export const TRANSLATIONS = {
   rc3_script_provider_default_model: { ko: "기본값 ({model})", en: "Default ({model})" },
   rc3_script_run: { ko: "대본 쓰기", en: "Write script" },
   rc3_script_running: { ko: "쓰는 중…", en: "Writing…" },
+  rc3_script_view_progress: { ko: "진행 상황 보기", en: "View progress" },
   rc3_script_apply: { ko: "적용", en: "Apply" },
   rc3_script_apply_failed: { ko: "설정을 저장하지 못했습니다.", en: "Could not save the settings." },
   rc3_script_cancel: { ko: "중지", en: "Stop" },

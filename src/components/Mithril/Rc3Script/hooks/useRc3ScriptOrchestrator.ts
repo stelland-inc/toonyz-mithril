@@ -38,6 +38,8 @@ interface SubmitJobResponse {
   error?: string;
   /** Audit N3: why the server refused (e.g. `source_preparing`), when it said. */
   code?: string;
+  /** With `already_running`: the job that is running. */
+  runningJobId?: string;
 }
 
 interface UseRc3ScriptOrchestratorOptions {
@@ -149,7 +151,12 @@ export function useRc3ScriptOrchestrator({
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: submitFailureText(data, 'Failed to submit RC3 script job'), ...(data.code ? { code: data.code } : {}) };
+        return {
+          success: false,
+          error: submitFailureText(data, 'Failed to submit RC3 script job'),
+          ...(data.code ? { code: data.code } : {}),
+          ...(data.code === 'already_running' && data.jobId ? { runningJobId: data.jobId } : {}),
+        };
       }
 
       activeJobIdsRef.current.add(data.jobId);

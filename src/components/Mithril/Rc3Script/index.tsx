@@ -56,7 +56,7 @@ import { WORK_GENRES, toWorkGenreId } from "../config/workGenres";
 import { getStageIdByKey } from "../config/projectTypes";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
-import { runDisplay } from "./utils/runDisplay";
+import { isWritingRun, runDisplay } from "./utils/runDisplay";
 import { briefOfRun, briefVersions, nextBriefLog, readBriefLog } from "./utils/briefHistory";
 import { ScriptSettings } from "./components/ScriptSettings";
 import { StoryQuestions } from "./components/StoryQuestions";
@@ -356,6 +356,11 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     [nested, briefLog, runs]
   );
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
+  // The part's draft being written now: the server refuses a second one, so the page offers none. A Stop the server
+  // took frees the part at once, as it does there.
+  const [stoppedRunId, setStoppedRunId] = useState<string | null>(null);
+  const writingRun = partRuns.find((run) => run.id !== stoppedRunId && isWritingRun(run, Date.now())) ?? null;
+  const stoppableRun = writingRun ?? (selectedRun?.status === "running" ? selectedRun : null);
   const selectedRunMatch = selectedRun ? runSourceMatch(selectedRun, storySourceState) : null;
   const selectedRunOutdated = selectedRunMatch === "outdated";
   // UX follow-up (21 Nov): a glossary-only change is named as such, not "an earlier story".
@@ -398,7 +403,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   };
   const sourceText = splitParts[partIndex] ?? "";
   const lengthMissing = lengthDraft !== null;
-  const canRun = runsState === "ready" && !submitting && sourceText.trim().length > 0 && !lengthMissing;
+  const canRun = runsState === "ready" && !submitting && !writingRun && sourceText.trim().length > 0 && !lengthMissing;
 
   // Asked before anything is paid for (19 Dec 2026): a story told in thoughts with narration off, and a length the story
   // does not fit in. Shown at once before the part's first script; after it, only when another one is asked for.
@@ -476,6 +481,11 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     });
     setSubmitting(false);
     if (!response.success) {
+      // Started elsewhere at the same moment: show that draft. Already on screen, the sentence below says it.
+      if (response.runningJobId && response.runningJobId !== selectedRun?.id) {
+        setSelectedRunId(response.runningJobId);
+        return;
+      }
       // Audit N3: a new story still being prepared, or a length beyond what a script may ask for (an older project's
       // saved length), is said in the producer's language.
       const refusal = submitRefusalKey(response.code);
@@ -506,14 +516,21 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       actions={
         <>
           {submitError && <span className="text-small text-status-failed">{submitError}</span>}
-          {selectedRun?.status === "running" && (
+          {writingRun && writingRun.id !== selectedRun?.id && (
+            <Button variant="ghost" size="sm" onClick={() => setSelectedRunId(writingRun.id)} data-testid="rc3-script-view-progress">
+              {t("rc3_script_view_progress")}
+            </Button>
+          )}
+          {stoppableRun && (
             <Rc3StopJob
-              jobId={selectedRun.jobId}
-              status={selectedRun.status}
+              jobId={stoppableRun.jobId}
+              status={stoppableRun.status}
               label={t("rc3_script_cancel")}
-              onStop={(jobId) => {
+              onStop={async (jobId) => {
                 setSubmitError(null);
-                return cancelJob(jobId);
+                const result = await cancelJob(jobId);
+                if (result.success) setStoppedRunId(stoppableRun.id);
+                return result;
               }}
               testId="rc3-script-stop"
             />
@@ -533,10 +550,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             data-fix-id="script-run"
             onClick={handleRun}
             disabled={!canRun}
-            loading={submitting}
+            loading={submitting || !!writingRun}
           >
-            {!submitting && <Play aria-hidden />}
-            {submitting ? t("rc3_script_running") : t("rc3_script_run")}
+            {!submitting && !writingRun && <Play aria-hidden />}
+            {submitting || writingRun ? t("rc3_script_running") : t("rc3_script_run")}
           </Button>
         </>
       }
