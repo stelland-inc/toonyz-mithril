@@ -1394,6 +1394,13 @@ async def process_rc3_frame(job_id: str) -> dict:
             cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id),
             request_parts["prompt"],
         )
+        if picture is not None and world and world.get("planRecord"):
+            # both rooms of a doorway were "the place" in the approved words ("from the place looking into the place")
+            rooms = rc3_world_model.room_names(world["planRecord"])
+            names = {**rooms, **names}
+            sent_prompt = provider_text.known_spoken(sent_prompt, {k: k.replace("_", " ") for k in provider_text.thing_ids(
+                world["planRecord"], (direction_doc or {}).get("direction"), (direction_doc or {}).get("sceneGraphs"))})
+            sent_prompt = provider_text.known_spoken(sent_prompt, rooms, bare=True)
         sent_prompt = provider_text.clean(sent_prompt, names)
         asset_ids = [r.get("assetId") for r in references] + [None] * (len(labels) - len(references))
         labels = [

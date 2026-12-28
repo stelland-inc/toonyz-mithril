@@ -141,7 +141,7 @@ def test_two_who_hold_each_other_at_a_thing_are_as_approved():
             "zones": [{"zoneId": z, "label": z, "room": "hall", "at": a, "match": []} for z, a in (("zone_a", [6.0, 1.5]), ("zone_b", [6.0, 6.0]))]}
     shot = {"shotId": "SH", "camera": {"size": "MS", "angle": "eye", "toward": MINA}, "inFrame": [{"entity_id": MINA}, {"entity_id": JUN}],
             "people": [{"entityId": w, "name": w, "zone": z, "posture": "standing"} for w, z in ((MINA, "zone_a"), (JUN, "zone_b"))], "doors": {},
-            "together": True, "approved": {"doorways": {}, "things": {MINA: "shelf"}}}
+            "together": True, "approved": {"doorways": {}, "things": {MINA: "shelf"}, "touching": [[MINA, JUN]]}}  # as the service gives them
     plan = wm.shot_plan(copy.deepcopy(room), shot)
     assert plan["ok"] and plan["together"] and plan["atThings"]
     assert ap.FAR not in {f["code"] for f in ap.differs(held, plan, room, shot)}
