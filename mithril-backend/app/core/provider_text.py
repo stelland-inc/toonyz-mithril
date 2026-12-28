@@ -86,6 +86,14 @@ def clean(text: str | None, names: dict[str, str]) -> str:
     return re.sub(r"[ \t]{2,}", " ", out).replace(" .", ".").replace(" ,", ",").replace("()", "").strip()
 
 
+_THING_ID = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+
+
+def things_spoken(text: str) -> str:
+    """``text`` with a thing's or a door's ID said as words: "beside glove_rack" was sent as it is (free replay en_a, 2026-12-29)."""
+    return _THING_ID.sub(lambda m: m.group(0).replace("_", " "), text)
+
+
 def _kind(asset_id: str | None, role: str | None, default: str | None = "character") -> str | None:
     asset_id = asset_id or ""
     for prefix, kind in _KIND_BY_PREFIX.items():

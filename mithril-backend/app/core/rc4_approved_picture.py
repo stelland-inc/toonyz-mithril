@@ -128,7 +128,8 @@ def of_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any
         "stayedAt": {who: key for who in people if (key := _stayed_at(scene["shots"], states, index, who, people[who]["zone"]))},
         "restingOn": _resting(scene, index, state, {*people, *later, *hidden}, {p["zone"] for p in people.values() if p["posture"] in ("lying", "sitting")}),
         "both": sum(q["sure"] for q in people.values()) > 1,
-        "cameraTold": camera_told,
+        "cameraTold": camera_told, "cameraPlace": str(data[compared.START].get("camera_place") or "") or None if camera_told else None,
+        "carried": sorted({said for p in (state.get("props") or {}).values() if str(p.get("holder")) in people and (said := str(p.get("description") or "").strip())}),
         "camera": _camera_zone(data[compared.START].get("camera_place"), people, doors, openings, zones, plan, names) if camera_told else None}
 
 
@@ -330,6 +331,19 @@ def without_alone(record: dict[str, Any], picture: dict[str, Any], named: dict[s
     if not gone & {str(o["objectId"]) for o in record.get("objects") or []}:
         return record
     return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in gone else o for o in record["objects"]]}
+
+
+def without_carried(record: dict[str, Any], picture: dict[str, Any]) -> dict[str, Any]:
+    """``record`` with the thing marked that somebody of the picture has with them: the back-carrier on his shoulders stood under the
+    willow too (free replay ko_b S02_SH06, 2026-12-29). Only where one thing of the place, and no more, may be the carried one."""
+    from app.core import rc3_world_model as wm  # noqa: PLC0415 - as ``enabled``
+    from app.core import rc4_clip_story  # noqa: PLC0415 - it reads this module
+
+    gone = set()
+    for said in picture["carried"]:
+        same = [str(o["objectId"]) for o in record.get("objects") or [] if o.get("label") and not o.get("doorOf") and rc4_clip_story.same_thing(str(o["label"]), said)]
+        gone |= set(same) if len(same) == 1 else set()
+    return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in gone else o for o in record["objects"]]} if gone else record
 
 
 def whole(record: dict[str, Any]) -> dict[str, Any]:

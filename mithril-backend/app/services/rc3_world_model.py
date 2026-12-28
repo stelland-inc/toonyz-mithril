@@ -77,6 +77,8 @@ def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str)
     """``record`` with how far the shot's own words have its door open (``wm.half_open``), and with the things marked that its approved
     picture is not to show (``rc4_approved_picture.without_alone``); a place nobody planned: as it is."""
     picture = rc4_approved_picture.of(direction_doc, shot_id)
+    if picture and picture.get("carried") and wm.planned(record):
+        record = rc4_approved_picture.without_carried(record, picture)
     if picture and picture["restingOn"] and wm.planned(record):
         record = rc4_approved_picture.without_alone(record, picture, rc3_step4_words.named(rc3_step4_words.shot_of(direction_doc, shot_id), record))
     if not wm.planned(record) or not (picture["halfOpen"] if picture else rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id))):
@@ -85,6 +87,7 @@ def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str)
     return wm.half_open(record, inputs) if inputs else record
 
 
+OPENING_NAMES = 2.7  # how many times more a thing of the approved opening counts than one the words of a Direction name anywhere
 _PLANS: OrderedDict[str, dict[str, Any]] = OrderedDict()  # the last plans solved, by all they were solved from
 _PLANS_KEPT = 64
 # The shadow shot record (rc4_shot_record_v2) plans in a worker thread beside the event loop: the cache's own steps are
@@ -133,7 +136,11 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
             if above := rc4_unseen_face.cut_above(shot, people):
                 inputs["cutAbove"] = above
         if picture:
-            inputs["approved"] = {"doorways": {e: p["doorway"] for e, p in picture["people"].items() if p["doorway"]}}
+            inputs["approved"] = {"doorways": {e: p["doorway"] for e, p in picture["people"].items() if p["doorway"]},
+                                  **({"touching": [list(pair) for pair in picture["touching"]]} if picture["touching"] else {}),
+                                  **({"cameraRoom": picture["cameraPlace"]} if picture.get("cameraPlace") else {})}
+            # what the approved opening shows is part of the picture, not a wish: "the closed door behind him", "the mat in the foreground"
+            inputs["named"] = {k: {**v, "weight": OPENING_NAMES} if v["first"] else v for k, v in inputs["named"].items()}
             if held := rc4_approved_picture.held_things(picture):
                 inputs["approved"]["held"] = sorted(held)
             if things := rc4_approved_picture.stands_at(picture, record):
@@ -413,7 +420,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         record = as_said(record, direction_doc, shot_id)
         refs, inline = await _references(record, plan, references, download, aspect, guide, guide_early,
                                          **({"sources": direction_doc.get("assetSources") or {}}
-                                            if wm.planned(record) else {}))
+                                            if wm.planned(record) else {}), approved=rc4_approved_picture.of(direction_doc, shot_id) is not None)
         trace = {
             "ok": True, "record": plan["record"], "camera": {k: plan["camera"][k] for k in
                                                              ("room", "x", "y", "z", "yaw", "hfov", "pitch", "distance")},
@@ -438,7 +445,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
 
 async def _references(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]], download: Any,
                       aspect: float, guide: bool, guide_early: bool = False,
-                      sources: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+                      sources: dict[str, Any] | None = None, approved: bool = False) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
     """The environment references for the plan: the whole room picture (the pinned one, by reference), or crops cut
     from it, and the layout guide. A picture whose pinned image is not the one the record was measured on gives no
     whole picture and no crop (``WORLD_PICTURE_STALE`` in the plan's findings). ``sources`` (a planned record only; the
@@ -507,6 +514,10 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
                         "world": "beyond"})
     if sources is not None and not entered:
         out += _own_looks(record, plan, references, sources)
+    elif sources is not None and approved and entered in plan["references"]["missing"]:
+        # that room fills the frame, and its picture was not sent: "has no picture: keep it plain" (free replay ko_a S02_SH06, 2026-12-29)
+        plan["references"]["missing"] = [entered]
+        out += _own_looks(record, plan, references, sources, near=False)
     if plan.get("turnedDoors"):
         out = [await _no_wrong_side(record, plan, ref, download, aspect, inline) for ref in out]
     # Shot 3-1 (2026-12-20): a thing of which a doorway shows the plain end only was drawn as its picture has it.
@@ -538,7 +549,8 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
         inline[key] = rc3_world_guide.render(record, plan, _size(aspect))
         entry = {"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
-                 "name": wm.guide_label(plan.get("guideColours") or {}, bool(plan.get("together"))), "world": "guide"}
+                 "name": wm.guide_label(plan.get("guideColours") or {}, bool(plan.get("together")), [
+                     tuple(str(plan["placed"][e]["name"]) for e in pair) for pair in plan.get("pairs") or []]), "world": "guide"}
         # The render contract (``guide_early``): after the place's own picture, before the others, which are left out
         # first when the model takes no more; otherwise last, as before.
         out.insert(0 if across else 1, entry) if guide_early or across else out.append(entry)
@@ -578,8 +590,8 @@ async def _no_wrong_side(record: dict[str, Any], plan: dict[str, Any], ref: dict
 
 
 def _own_looks(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]],
-               sources: dict[str, Any]) -> list[dict[str, Any]]:
-    """A planned place never loses its look: the camera's room with no picture taken its way is sent the nearest one it
+               sources: dict[str, Any], near: bool = True) -> list[dict[str, Any]]:
+    """A planned place never loses its look: the camera's room (``near``) with no picture taken its way is sent the nearest one it
     has, and a room in view with none at all its own sheet picture, both for the look only (WORLD gives the layout)."""
     chosen, cam, rooms = plan["references"], plan["camera"], wm._rooms(record)
     out: list[dict[str, Any]] = []
@@ -591,7 +603,7 @@ def _own_looks(record: dict[str, Any], plan: dict[str, Any], references: list[di
                             "or layout (WORLD gives those)"})
 
     mine = [p for p in record.get("pictures") or [] if p.get("room") == cam["room"] and p.get("imageRef")]
-    if mine and not chosen["whole"] and not chosen.get("look"):
+    if near and mine and not chosen["whole"] and not chosen.get("look"):
         pic = min(mine, key=lambda p: wm._yaw_diff(p["pose"]["yaw"], cam["yaw"]))
         add(cam["room"], {"assetId": f"{WORLD_ASSET}{record.get('placeKey')}:{pic['pictureId']}",
                           "imageRef": pic["imageRef"]})

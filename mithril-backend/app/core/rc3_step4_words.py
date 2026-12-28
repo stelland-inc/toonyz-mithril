@@ -250,8 +250,9 @@ def eyes_shut(shot: dict[str, Any] | None) -> bool:
     return bool(_EYES_SHUT.search(str((shot or {}).get("entry_state") or "")))
 
 
-def hands_shown(shot: dict[str, Any] | None) -> bool:
-    return bool(_HAND.search(str((shot or {}).get("composition") or "")))
+def hands_shown(shot: dict[str, Any] | None, focus: bool = False) -> bool:
+    """Whether the camera's own words have a hand in the picture; ``focus``: what they put in focus counts too."""
+    return any(_HAND.search(str((shot or {}).get(field) or "")) for field in (("composition", "focus") if focus else ("composition",)))
 
 
 def _mentions(shot: dict[str, Any], name: str) -> bool:
