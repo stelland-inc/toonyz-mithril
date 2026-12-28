@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core import rc3_first_picture as first
 from app.core import rc3_frame_prompt, rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_agreement, rc4_shot_contract
 from app.core import rc3_scene_graph as sg
 
@@ -345,6 +346,165 @@ def put_away(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dic
         if key not in held and f"{rc3_step4_words.ITEM}{key}" in listed and any(_taken_out(act, names) for act in does) \
                 and not _says(str(shot.get("entry_state") or ""), names):
             out.append({"id": key, "name": name})
+    return out
+
+
+_AFTER_IT = re.compile(r",|\s+(?:about|across|against|along|around|at|behind|beneath|beside|between|by|for|from|in|inside|into|near|on|onto|over|that|through|to|"
+                       r"under|which|with|without)\b(?!-)", re.I)
+_TOLD_NOT_NAMED = re.compile(r"다\.?$|\.\s")  # a description that is a sentence of its own, or more than one
+
+
+# "letter lying on the table", "towel neatly folded on it": the thing may stand before such a word; "large painting on the wall" is one itself.
+_MAY_BE_STATE = re.compile(r"\w{2,}(?:ed|ing|en|ly)$|(?:torn|hung|bent|worn|bound|left|kept|held|set|stuck|laid|thrown|drawn|cut|up|down|out|open|half)$", re.I)
+_SO_MANY = frozenset("pair pairs bunch set stack pile couple handful".split())  # "pair of scissors" is scissors
+_FULL_OF = frozenset("bundle bouquet box bag roll basket case sheaf pack packet armful tray".split())  # both the box and the letters
+
+
+def _readings(name: str) -> tuple[list[list[str]], list[str]]:
+    """``(the thing's name as words, in every way it may be read; the words after "of")``, without brackets and what its description adds.
+    No list of words can tell "sword hanging on the wall" from "oil painting on the wall", so both ways count."""
+    plain = re.sub(r"\([^)]*\)", " ", name).strip()
+    if re.search(r"[가-힣]", plain):
+        return [[w.strip(".,") for w in plain.split()]], []
+    sentence = re.split(r"\.\s", plain)[0]
+    head = _AFTER_IT.split(sentence, maxsplit=1)[0]
+
+    def ways(words: list[str], goes_on: bool) -> list[list[str]]:
+        out = [words] if words else []
+        while goes_on and len(words) > 1 and _MAY_BE_STATE.match(words[-1]):
+            words = words[:-1]
+            out.append(words)
+        return out
+    thing, *of = ([w.strip(".,") for w in part.split()] for part in re.split(r"\s+of\s+", head, maxsplit=1))
+    goes_on = len(head) < len(sentence.rstrip())
+    if not of or not of[0] or not thing:
+        return ways(thing, goes_on), []
+    what, inside = thing[-1].lower(), ways(of[0], goes_on)
+    return inside if what in _SO_MANY else [thing, *(inside if what in _FULL_OF else [])], of[0]
+
+
+def _own_nouns(names: list[str]) -> list[str]:
+    """What a thing goes by, without what its description adds: "bottle" of "pill bottle inside the top drawer of the desk", whose last word
+    is another thing's; "photograph" and "father" of "photograph of her father"; "towel" of "towel draped on the bench"."""
+    nouns = []
+    for name in names:
+        ways, of = _readings(name)
+        nouns += [words[-1] for words in [*ways, *([of] if of else [])] if words]
+    return [c for n in dict.fromkeys(nouns) if n for c in _called(n)]
+
+
+def _one_of(word: str) -> str:
+    """"glass" of "glasses", "knif" of "knife" and "knives"."""
+    word = re.sub(r"(?<=ss|sh|ch)es$|(?<=x)es$", "", re.sub(r"ves$|(?<=i)fe$", "f", re.sub(r"(?<=\w\w)ies$", "y", word.lower())))
+    return re.sub(r"(?<=\w\w)(?<!s)s$", "", word)
+
+
+def same_thing(one: str, other: str) -> bool:
+    """Whether two names may be one thing's: the same noun in one way to read them, and not each with a describing word of its own ("coat
+    on the hook" and "coat", "pair of scissors" and "scissors"; not "single bed" and "toy doll bed")."""
+    def of(name: str) -> list[tuple[str, set[str]]]:
+        ways = [[w for w in words if w and w.lower() not in _NO_NAME] for words in _readings(name)[0]]
+        return [(_one_of(words[-1]), {_one_of(w) for w in words[:-1]}) for words in ways if words]
+
+    def noun(a: str, b: str) -> bool:
+        short, long = sorted((a, b), key=len)
+        return a == b or (len(short) > 3 and long.endswith(short))  # "phone" and "smartphone"
+    if one.strip().lower() == other.strip().lower():
+        return bool(one.strip())
+    return any(noun(a, b) and (not about_a or not about_b or bool(about_a & about_b)) for a, about_a in of(one) for b, about_b in of(other))
+
+
+def _maybe_says(text: str, names: list[str]) -> bool:
+    """Whether ``text`` may speak of the thing: any word of its name, its colour or stuff too ("the papers" for "folded paper contract").
+    Where a name gives nothing to ask for (one syllable, a whole sentence in Korean), it may."""
+    korean = bool(re.search(r"[가-힣]", text))
+    asked = [n for n in (re.sub(r"\([^)]*\)", " ", n).strip() for n in names) if bool(re.search(r"[가-힣]", n)) == korean]
+    if not asked or (korean and any(_TOLD_NOT_NAMED.search(n) for n in asked)):
+        return True
+    for name in asked:
+        words = [w.strip(".,") for w in name.split()] if korean else \
+            [w.strip(".,") for w in _AFTER_IT.split(re.split(r"\.\s", name)[0], maxsplit=1)[0].split() if w.lower() not in _NO_NAME]
+        if not words or len(words[-1]) < 2:
+            return True
+        if any(_says(text, _called(w if korean else re.sub(r"(?<=\w\w)s$", "", w))) for w in words if len(w) > 1):
+            return True
+    return _says(text, _own_nouns(asked))
+
+
+def taken_later(direction_doc: dict[str, Any] | None, shot_id: str, picture: dict[str, Any],
+                said_names: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """``[{id, name, names, who, eyes}]``: the things staging has somebody take in hand during the shot, and in no hand of the picture it
+    opens on (``picture``: ``rc4_approved_picture.of_shot``). ``who``: who takes it; ``eyes``: whose eyes staging has on it only once it is
+    out: it is out of sight when the shot opens, or what they react to is its being taken. "Looking at the contract" was sent with "her
+    hand on the closed drawer", and she was drawn reading it (paid test 5D-2, 2026-12-28).
+
+    Read from staging, not from the verbs of the acting. It may well lie in plain sight, so nothing here says it is not in the picture.
+    Nothing at all is said of a thing somebody of the picture touches, nor of one the opening words may speak of: then the two could
+    disagree. ``said_names``: ``put_away``."""
+    graph, shot = sg._current_graph_with(direction_doc, shot_id), rc3_step4_words.shot_of(direction_doc, shot_id)
+    if graph is None or not rc3_step4_words.has_words(shot):
+        return []
+    shots = sg._scene(graph).get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    props = sg.walk(sg.up_to_shot(graph, index))[0][index].get("props") or {}
+    opening, described, people = str(shot.get("entry_state") or ""), _described(direction_doc), {str(p) for p in picture["people"]}
+    touched = {str(t["id"]) for things in (picture.get("holding") or {}).values() for t in things}
+    in_hand = [str(p.get("description") or "") for p in props.values() if str(p.get("holder")) in people and (p.get("carry") or "hand") == "hand"]
+    takes: dict[str, list[tuple[int, str]]] = {}
+    for k, e in enumerate(shots[index].get("events") or []):
+        if e.get("verb") not in ("pick_up", "hand_over"):
+            continue
+        if e.get(first.AT_CUT) is True or e.get(first.TIMING) == first.UNDER_WAY:
+            touched.add(str(e.get("target")))  # the first picture shows it done or under way: whatever comes after, a hand is on it
+        else:
+            takes.setdefault(str(e.get("target")), []).append((k, str(e.get("actor"))))
+    out = []
+    for key, acts in takes.items():
+        prop = props.get(key) or {}
+        holder = str(prop.get("holder") or "")
+        out_of_sight = bool(prop.get("contained_in") or (holder and (holder not in people or (prop.get("carry") or "hand") not in ("hand", "worn"))))
+        name = str(prop.get("description") or "").strip().rstrip(".")
+        names = [n for n in ((said_names or {}).get(key) or described.get(key), name) if n]
+        if not name or key in touched or (holder in people and not out_of_sight) or _maybe_says(opening, names) \
+                or any(same_thing(name, h) for h in in_hand):  # another of its kind is in a hand
+            continue
+        out.append({"id": key, "name": name, "names": names, "who": sorted({who for _, who in acts}), "eyes": sorted(
+            str(p.get("entity_id")) for p in shots[index].get("performances") or []
+            if p.get("gaze") == key and (out_of_sight or p.get("reacts_to") in {f"{shot_id}#{k}" for k, _ in acts}))})
+    return out
+
+
+def in_no_hand(taken: list[dict[str, Any]]) -> str | None:
+    """The keyframe request's line for ``taken_later``: true of a thing in a drawer and of one on the table."""
+    return f"IN NOBODY'S HAND YET (taken in hand only after this moment): {'; '.join(t['name'] for t in taken)}." if taken else None
+
+
+def eyes_free(performance: str | None, taken: list[dict[str, Any]], names: dict[str, str]) -> str | None:
+    """The PERFORMANCE block without "looking at" for whoever's eyes are on a thing that is not out yet (``taken_later``)."""
+    at = {(str(names.get(p)), t["name"]) for t in taken for p in t["eyes"]}
+    if not performance or not at:
+        return performance
+    out = []
+    for line in performance.split("\n"):
+        for thing in (t for who, t in at if line.startswith(f"{who}: ")):  # a gaze that follows the body's direction stays
+            line = line.replace(f"; looking at {thing}", "", 1)
+        out.append(line)
+    return "\n".join(out)
+
+
+def acted_before(acted: dict[str, str], taken: list[dict[str, Any]]) -> dict[str, str]:
+    """``rc4_approved_acting.opening_words`` up to where they come to one of those things, for who takes it: the picture is the moment
+    before. Nothing of them where what is left says nothing of a face."""
+    from app.core import rc4_approved_acting  # noqa: PLC0415 - it reads this module
+
+    out = {}
+    for who, said in acted.items():
+        nouns = _own_nouns([n for t in taken if who in t["who"] for n in t["names"]])
+        parts = re.split(r"(?<=[,;.!?])\s+", said)
+        kept = next((k for k, part in enumerate(parts) if nouns and _says(part, nouns)), len(parts))
+        left = said if kept == len(parts) else " ".join(parts[:kept]).rstrip(",; ")
+        if left == said or (left and rc4_approved_acting._A_FACE.search(left)):
+            out[who] = left
     return out
 
 

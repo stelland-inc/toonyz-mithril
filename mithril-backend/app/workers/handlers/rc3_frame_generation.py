@@ -253,6 +253,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             if waits := comes_later.pop(rc4_clip_story.WAITS, None):
                 if waits := [p for p in waits if p["id"] in picture["people"]]:
                     comes_later[rc4_clip_story.WAITS] = waits
+        # what somebody takes in hand only during the shot: no eyes on it yet, and no acting that has it
+        taken = rc4_clip_story.taken_later(direction_doc, shot_id, picture, said_names) if picture is not None else []
         approved_check: dict[str, Any] = rc4_approved_picture.kept(rc4_approved_picture.NOT_USED, why=why_as_before) if why_as_before else {}
 
         async def _as_approved(plan: dict[str, Any] | None, record: dict[str, Any], spec: dict[str, Any] | None) -> tuple[str, str] | None:
@@ -1104,6 +1106,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             )
             if performance and settings.rc4_story_in_clips_enabled:
                 performance = rc4_approved_acting.as_approved(performance, acting_doc, shot_id, first=True)
+            if performance and taken:
+                performance = rc4_clip_story.eyes_free(performance, taken, rc3_scene_graph.names_for_shot(acting_doc, shot_id))
             if performance:
                 performance_text = performance
                 staging = f"{staging}\n\n{performance}"
@@ -1344,7 +1348,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
                     words=rc3_step4_words.shot_of(direction_doc, shot_id), nobody_yet=bool(comes_later["people"]),
                     now=now,
-                    acted=(rc4_approved_acting.opening_words(direction_doc, shot_id)
+                    acted=(rc4_clip_story.acted_before(rc4_approved_acting.opening_words(direction_doc, shot_id), taken)
                            if performance_text and settings.rc4_story_in_clips_enabled else None),
                     guide_sent=guide_sent, constraints=constraints, moment=moment,
                     **({"touching": bool(world["plan"].get("together")),
@@ -1373,6 +1377,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         put_away = rc4_clip_story.put_away(direction_doc, shot_id, said_names) if settings.rc4_story_in_clips_enabled else []
         if not_yet := rc4_clip_story.left_for_later({**comes_later, "items": [*comes_later["items"], *put_away]}):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{not_yet}"
+        denied = {i["id"] for i in [*comes_later["items"], *put_away]}
+        if in_no_hand := rc4_clip_story.in_no_hand([t for t in taken if t["id"] not in denied]):
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{in_no_hand}"
         if settings.rc4_story_in_clips_enabled and settings.rc4_shot_agreement_enabled and (
                 reaching := rc4_clip_story.reaching(direction_doc, shot_id, rc3_scene_graph.names_for_shot(direction_doc, shot_id))):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{reaching}"
