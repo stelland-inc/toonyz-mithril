@@ -375,6 +375,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_first_picture.py::was_asked": (ORCHESTRATION, None, "whether the reply has the fields it asks for, no state read"),
     C + "rc4_intent_mismatch.py::_begun": (AGREEMENT, None, "staging's events the engine applied, only for which are under way in the first picture"),
     C + "rc4_intent_mismatch.py::_held_back": (STRUCTURAL, None, "the scene's ID, for the engine's own review items"),
+    C + "rc4_intent_mismatch.py::_back_at_once": (AGREEMENT, None, "staging's events under way as the next picture begins, only for who is on their way in it"),
     C + "rc4_intent_mismatch.py::_there": (AGREEMENT, None, "the walked states it is given; events only for who goes through a door"),
     C + "rc4_position_names.py::links": (STRUCTURAL, None, "the IDs of the scene's zones and openings, no state read"),
     C + "rc4_position_names.py::of_graph": (STRUCTURAL, None, "the scene's ID"),
