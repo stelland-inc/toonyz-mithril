@@ -310,6 +310,17 @@ describe("Story setup: a new project in Single Chapter mode (#1175)", () => {
     const ids = (stored!.chapters as { id: string }[]).map((c) => c.id);
     expect(orchestrator.submitGlossaryJob.mock.calls[0][0].chapterSources.map((c: { id: string }) => c.id)).toEqual(ids);
   });
+
+  it("picks a running analysis up again after a reload", async () => {
+    const chapter = { id: "c1", fileName: "ch1.txt", key: "k/c1.txt", url: "https://cdn/c1.txt", charCount: 3 };
+    svc.getIdConverter.mockResolvedValue({ fileName: "", currentStep: "upload", uploadType: "chapter", chapters: [chapter], glossaryJobId: "g1" });
+    orchestrator.getJobStatus.mockResolvedValue({ status: "generating" });
+    renderStage();
+
+    const analyze = await screen.findByRole("button", { name: t("id_converter_chapter_analyze") });
+    await waitFor(() => expect(orchestrator.getJobStatus).toHaveBeenCalledWith("g1"));
+    expect((analyze as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe("Story setup: settings", () => {

@@ -711,7 +711,7 @@ function IdConverterStage() {
           }
 
           // Check if there's an active glossary job
-          const hasText = !!originalFullText || !!doc.textFileUrl;
+          const hasText = !!originalFullText || !!doc.textFileUrl || !!doc.chapters?.length;
           const shouldRestoreJob = doc.glossaryJobId && doc.currentStep === "upload" && hasText;
 
           if (shouldRestoreJob && doc.glossaryJobId) {
