@@ -3045,8 +3045,7 @@ and could move somebody or open a door that was approved otherwise.
 | 14 demo shots | 13 pass, nobody farther than 0.8 m from the approved spot; S03_SH01 is held: its camera cannot show one of the two people |
 | Real models and pictures | **None.** Whether an image model keeps to the request is stage 5D's paid test |
 
-**Before it is turned on:** the paid test of 5D on stories never used, with the camera's place asked of the real Direction; the 84 lost sentences of the PD
-prompt decided on; a Direction made anew, for `camera_place` is not in stored ones (without it the camera's side is read from the words, as before).
+**Before it is turned on:** the paid test of 5D on stories never used, with the camera's place asked of the real Direction; a Direction made anew, for `camera_place` is not in stored ones (without it the camera's side is read from the words, as before).
 
 **Accepted Lows and limits:**
 - A shot whose place has no approved plan is drawn with the approved people and doors, not compared, and the page says so.
@@ -3054,3 +3053,25 @@ prompt decided on; a Direction made anew, for `camera_place` is not in stored on
 - The guard reads no free text, and does not check which way somebody faces, what they hold, or the camera's side of a door.
 - The page's question about an edited sentence comes after that sentence was translated (a small text call), and it is translated again on "no".
 - Clips (step 6) still read the words. That is a later stage.
+
+## Three script rules (`rc4_script_scene_rules_enabled`)
+
+Built 2026-12-28, **off in every environment and in no quality profile**. The PD's edit of 2026-12-21 left out 84 sentences of 01, 02, 03, 05 and 07.
+Of them 48 are still said in other words, 9 lost only a detail, 9 are of no use to a model, and 18 are gone; those make three rules: places and times
+that differ are kept apart, spoken words are dialogue beats, and the script goes on to its last required result. The owner chose three short, general
+rules (2026-12-28) and not the old sentences, which spoke of one story. They are Mithril's own block (`app/prompts/rc4_script_scene_rules.py`), added
+to 01, 02 and 07 by the handlers, so an edit of the PD's files cannot drop them.
+
+| Item | State on 2026-12-28 |
+|---|---|
+| Off | 01, 02 and 07 are asked exactly what they were asked before; nothing new is stored |
+| On, tested without a model | The block comes once: plain, canon, must-have, with the narrative plan, with the source facts, in Korean and English projects |
+| Independent review | 2026-12-28, two rounds: READY WITH CONDITIONS (no High; four Medium in the wording, one in the tests: all fixed), then **READY**. Its two last Lows were fixed after it and not read again |
+| Real models | **None.** |
+
+**Before it is turned on:** a small paid check of the script step through the real worker, with the switch on and off, on stories with a dream or a
+flashback, a phone call, a line read aloud and a crowd line; the owner's own yes.
+
+**Accepted Lows:** the local evaluation scripts (`scripts/rc3_eval`, `scripts/rc3_optimizer`) do not add the block and the switch is not in a run's
+stored configuration (recording it there would change what is stored with it off); a call made with it says so in its prompt version (`scene-v1`). 07
+follows the switch of the moment, not of the script it reads.

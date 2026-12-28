@@ -509,6 +509,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
       "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
       "and the script is checked against it, warn-only"),
+    S("rc4_script_scene_rules_enabled", "B", "01, 02 and 07 get three rules the PD's edit of 2026-12-21 no longer says: places and times "
+      "kept apart, spoken words as dialogue beats, the script written to its last required result"),
     S("rc3_place_plan_enabled", "C", "Place plan: the script's places worked out as world records; directing, staging, "
       "keyframes and their checks read them",  # the episode has no stored plan: reached only by the line of every picture
       interacts=(*_DRAWN_WITH_THE_PLAN, "rc3_room_check_enabled", "rc4_shot_agreement_enabled")),
@@ -844,6 +846,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # and on: tests/test_rc4_narrative_step2.py (the 02 request byte-identical off; the plan, its template and the
     # check on).
     "rc4_narrative_plan_enabled",
+    # The three script rules (2026-12-28): added by the script job's and the review's handlers, which the matrix does not drive.
+    # Off and on: tests/test_rc4_script_scene_rules.py.
+    "rc4_script_scene_rules_enabled",
     # Production overhaul (2026-12-18): read only by the RC3 Direction job after its last write (one review call on
     # Gemini 4 Neon), which the matrix does not drive. Off and on: tests/test_rc4_story_reasoning_review.py (off: no
     # read, no call, no field).
