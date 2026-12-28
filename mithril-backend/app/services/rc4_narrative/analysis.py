@@ -67,7 +67,8 @@ SCHEMA_NAME = "rc4_narrative_plan"
 BRIEF_FIELDS = ("target_duration_sec", "purpose", "production_conditions", "genre", "dialogue_language")
 MAX_RECORDED_PROBLEMS = 30
 
-# Why a run has no plan (``narrativePlan.reason``); the page words the first three, and says of the rest only that there is no plan.
+# Why a run has no plan (``narrativePlan.reason``). The page has its own words for some of them
+# (``StoryPlanSummary.tsx``) and a general message for the others.
 SKIP_TRAILER = "trailer"
 SKIP_NO_TARGET = "no_target"
 SKIP_SOURCE_TOO_LONG = "source_too_long"
