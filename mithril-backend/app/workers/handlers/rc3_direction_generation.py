@@ -47,6 +47,7 @@ from app.core import (
     rc3_step3_people,
     rc3_step3_planning,
     rc3_watchers,
+    rc4_approved_picture,
     rc4_direction_positions,
     rc4_position_names,
     rc4_shot_agreement,
@@ -596,8 +597,8 @@ async def _editor_pass(
             editor_template = start_prompts.with_start(editor_template)
         editor_schema = add_takes(package_schema) if split is not None else package_schema
         if positions:
-            editor_template = positions_prompts.with_positions(editor_template)
-            editor_schema = positions_prompts.with_field(editor_schema)
+            editor_template = positions_prompts.with_positions(editor_template, camera=rc4_approved_picture.enabled(get_settings()))
+            editor_schema = positions_prompts.with_field(editor_schema, camera=rc4_approved_picture.enabled(get_settings()))
         editor_recorder = CallRecorder(recorder.s3_prefix, keep_status, job=recorder.job)
         editor_recorder.calls = recorder.calls  # one list: the direction's calls, in order
         edited_reply = await asyncio.wait_for(
@@ -1471,7 +1472,7 @@ async def process_rc3_direction(job_id: str) -> dict:
         # Spatial ownership, stage 3: where people and doors are, as data at the end of each shot. Off: nothing changes.
         positions_on = reading_on and settings.rc4_direction_positions_enabled
         if positions_on:
-            reading_call = {"schema": positions_prompts.with_field(reading_call["schema"]),
+            reading_call = {"schema": positions_prompts.with_field(reading_call["schema"], camera=rc4_approved_picture.enabled(settings)),
                             "validator": partial(rc3_direction_reading.package_schema_errors, positions=True)}
         template = direction_template(True, True, reading_on, source=source_block is not None)
         if step3_people is not None:
@@ -1484,7 +1485,7 @@ async def process_rc3_direction(job_id: str) -> dict:
         if rc4_shot_agreement.enabled(settings):
             template = start_prompts.with_start(template)
         if positions_on:
-            template = positions_prompts.with_positions(template)
+            template = positions_prompts.with_positions(template, camera=rc4_approved_picture.enabled(settings))
         try:
             reply = await call_stage(
                 recorder,

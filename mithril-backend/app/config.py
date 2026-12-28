@@ -662,6 +662,15 @@ class Settings(BaseSettings):
     # anywhere needs the owner's paid check first. Works only with ``rc4_direction_rewrite_enabled`` and all that needs. OFF everywhere and in no
     # quality profile. Off, nothing changes (tests/test_rc4_scene_split.py).
     rc4_scene_split_enabled: bool = False
+    # Spatial ownership, stage 5 (2026-12-28, ``app/core/rc4_approved_picture.py``): a keyframe shows the positions approved in Step 4. Who is
+    # in the first picture, the room, the doorway, the doors, the side of the frame and who touches whom come from the approved staging and
+    # Direction's own data, and no longer from Direction's sentences read once more; the layout may move nobody farther than a step from
+    # their spot; and a request that would show something else is held before anything is paid. Direction is also asked in which room the
+    # camera stands (one more field in its request: turning it on anywhere needs the owner's paid check first). Clips are not changed.
+    # Works only with ``rc4_position_review_enabled`` and all that needs, and with ``rc4_shot_agreement_enabled`` and
+    # ``rc3_place_plan_enabled``; a shot without that data is drawn as before and says so. OFF everywhere and in no quality profile. Off,
+    # nothing changes (tests/test_rc4_approved_picture.py).
+    rc4_picture_from_approved_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

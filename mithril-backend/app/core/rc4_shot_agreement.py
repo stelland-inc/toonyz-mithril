@@ -25,6 +25,7 @@ from typing import Any
 from app.core import (
     english_text,
     rc3_camera_side,
+    rc3_first_picture,
     rc3_key_shots,
     rc3_step4_words,
     rc4_card_needed,
@@ -723,15 +724,24 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
             if not rc3_step4_words.has_words(shot):
                 new_shots.append(staged)
                 continue
-            frame, changes, _ = _frame_of(shot, staged, state, people_of(direction_doc, shot_id, said_names))
-            new = {**staged, "in_frame": frame} if changes else staged
+            # Stage 5: the picture approved in Step 4 says who is in it, where, and how the doors are; the words are not asked again
+            picture = (direction_doc.get(rc3_first_picture.PICTURES) or {}).get(shot_id)
+            if picture is not None:
+                from app.core import (
+                    rc4_approved_picture,  # noqa: PLC0415 - it reads the comparison, which reads this module
+                )
+
+                new, changes = rc4_approved_picture.staged_as(staged, picture), []
+            else:
+                frame, changes, _ = _frame_of(shot, staged, state, people_of(direction_doc, shot_id, said_names))
+                new = {**staged, "in_frame": frame} if changes else staged
             if aim := _looks_at_those_left(new, changes, state):
                 new = {**new, "camera": {**(staged.get("camera") or {}), "toward": aim}}
                 new["in_frame"] = _side_by_side(new["in_frame"], state)
             # A continuous shot begins as the one before it ends, so no door opens between them: it opens in the shot, as staged,
             # and ``findings`` asks a person about the words.
             goes_on = bool(new_shots) and (staged.get("transition_in") or {}).get("kind") == "continuous"
-            door = None if goes_on else _opened(shot, staged, state)
+            door = None if goes_on or picture is not None else _opened(shot, staged, state)
             if door:
                 opened = _with_door(new, *door)
                 target = staged["events"][door[0]]["target"]
@@ -742,8 +752,10 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
                 new = _with_laid(new, laid)
                 changes = [*changes, *({"what": "laid_down", "item": pid, "from": who} for pid, who in laid)]
             if on_a_detail(shot, staged, state):
-                new = {**new, "camera": {**(staged.get("camera") or {}), DETAIL: True}}
+                new = {**new, "camera": {**((new if picture is not None else staged).get("camera") or {}), DETAIL: True}}
                 changes = [*changes, {"what": "on_a_detail"}]
+            if picture is not None and new is not staged:
+                changes = [*changes, {"what": "approved_picture"}]
             if changes:
                 record[shot_id], touched = changes, True
             new_shots.append(new)
@@ -753,10 +765,17 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
 
 
 def loaded(direction_doc: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None,
-           said_names: dict[str, str] | None) -> dict[str, Any] | None:
+           said_names: dict[str, str] | None, approved: bool = False) -> dict[str, Any] | None:
     """The Direction every step after Step 4 reads: a person's edits of the shown words, then ``agreed``, with the names the
-    words use (``SAID_NAMES``, for the place plan's camera; never stored)."""
-    made = agreed(rc4_frame_words.with_edits(direction_doc, storyboard_doc), said_names)
+    words use (``SAID_NAMES``, for the place plan's camera; never stored). ``approved`` (stage 5, a picture's readers only): with the
+    first pictures approved in Step 4, read before those edits: words changed on the storyboard page move nobody."""
+    pictures: dict[str, Any] = {}
+    if approved:
+        from app.core import rc4_approved_picture  # noqa: PLC0415 - as above
+
+        pictures = rc4_approved_picture.of_direction(direction_doc)
+    direction_doc = rc4_frame_words.with_edits(direction_doc, storyboard_doc)
+    made = agreed({**direction_doc, rc3_first_picture.PICTURES: pictures} if pictures else direction_doc, said_names)
     return {**made, SAID_NAMES: said_names} if isinstance(made, dict) and said_names else made
 
 

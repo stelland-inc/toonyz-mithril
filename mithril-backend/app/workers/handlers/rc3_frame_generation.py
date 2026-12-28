@@ -58,6 +58,7 @@ from app.core import (
     rc4_identity_drift,
     rc4_object_look,
     rc4_render_contract,
+    rc4_approved_picture,
     rc4_shot_agreement,
     rc4_shot_contract,
     rc4_staging_versions,
@@ -159,7 +160,8 @@ async def process_rc3_frame(job_id: str) -> dict:
     async def fail(code: str, message: str, error_code: str | None = None) -> dict:
         # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
         # and any other failure clears an earlier one. Off: the write is as before.
-        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() or rc4_staging_versions.on() else {}
+        coded = {"errorCode": error_code} if (rc4_step3_staleness.enabled() or rc4_staging_versions.on()
+                                               or rc4_approved_picture.enabled(settings)) else {}
         await write_frame({"status": "failed", "error": message, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
@@ -194,11 +196,15 @@ async def process_rc3_frame(job_id: str) -> dict:
             return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
         unseen_faces: dict[str, dict[str, str]] = {}
         faces_named: set[str] = set()
+        # Stage 5: the positions approved in Step 4 decide this picture, read before anybody's edit of the storyboard's words
+        from_approved = rc4_approved_picture.enabled(settings)
+        why_as_before = (rc4_approved_picture.why_not(direction_doc, shot_id)
+                         if from_approved and rc4_approved_picture.of_shot(direction_doc, shot_id) is None else None)
         if rc4_shot_agreement.enabled(settings):
             # One truth per shot: the words on the storyboard page, and staging where it differs from them. The run is read
             # without a fallback, as below: without its names nothing could be followed, and a wrong picture is paid for.
             shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
-            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names, approved=from_approved)
             unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names)
             faces_named = rc4_unseen_face.face_named(rc3_step4_words.shot_of(direction_doc, shot_id),
                                                      rc4_shot_agreement.people_of(direction_doc, shot_id, shot_names))
@@ -221,11 +227,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             outcome["refused"] = rc4_staging_versions.NOT_APPROVED  # as above: every waiting frame would be refused for the same reason
             return await fail("invalid_request", rc4_staging_versions.NOT_APPROVED_MESSAGE, rc4_staging_versions.NOT_APPROVED)
         staged = rc4_staging_versions.staged(direction_doc)
-        if rc4_step3_staleness.enabled() or staged is not None:
+        if rc4_step3_staleness.enabled() or staged is not None or from_approved:
             await write_frame({"errorCode": None})  # M-4 review L-a: an earlier refusal's code never outlives this job
         rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
         comes_later: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
         said_names: dict[str, str] = {}
+        picture = rc4_approved_picture.of(direction_doc, shot_id)
         whole_doc = direction_doc  # every person of the shot, for the approvals: the clip is checked with them too
         if settings.rc4_story_in_clips_enabled:
             # Step 6 story audit: the clip opens on this picture, so who or what only comes in during the shot (by the
@@ -234,8 +241,34 @@ async def process_rc3_frame(job_id: str) -> dict:
             said_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
             comes_later = rc4_clip_story.later(direction_doc, shot_id, said_names,
                                                rc3_scene_graph.names_for_shot(direction_doc, shot_id))
-            direction_doc = rc4_clip_story.opening_doc(direction_doc, shot_id, comes_later)
+            if picture is None:
+                direction_doc = rc4_clip_story.opening_doc(direction_doc, shot_id, comes_later)
+                rc3_step5_request_fixes.prime(direction_doc)
+        if from_approved:
+            direction_doc = rc4_approved_picture.opened(direction_doc)  # its neighbours too: they are planned as they were drawn
             rc3_step5_request_fixes.prime(direction_doc)
+        if picture is not None:
+            called = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+            comes_later = {**comes_later, "people": [{"id": p, "name": called.get(p) or said_names.get(p) or p} for p in picture["later"]]}
+            if waits := comes_later.pop(rc4_clip_story.WAITS, None):
+                if waits := [p for p in waits if p["id"] in picture["people"]]:
+                    comes_later[rc4_clip_story.WAITS] = waits
+        approved_check: dict[str, Any] = rc4_approved_picture.kept(rc4_approved_picture.NOT_USED, why=why_as_before) if why_as_before else {}
+
+        async def _as_approved(plan: dict[str, Any] | None, record: dict[str, Any], spec: dict[str, Any] | None) -> tuple[str, str] | None:
+            """What holds this picture, and its code: its plan or its list of people is not what was approved (recorded either way)."""
+            if rc4_approved_picture.faulty(plan):
+                return rc4_approved_picture.FAULT_MESSAGE, rc4_approved_picture.FAULT
+            shown = rc3_world_model_service.as_said(record, direction_doc, shot_id)
+            found = rc4_approved_picture.differs(picture, plan, shown, rc3_world_model.shot_inputs(direction_doc, shot_id, None), spec)
+            names = rc4_approved_picture.called(direction_doc, shot_id, shown)
+            held = rc4_approved_picture.held(found)
+            approved_check.update(rc4_approved_picture.kept(rc4_approved_picture.HELD if held else rc4_approved_picture.AS_APPROVED,
+                                                            found=rc4_approved_picture.named(found, names)))
+            if held:
+                await write_frame({"approvedPicture": dict(approved_check)})
+            refusal = rc4_approved_picture.message(found, names)
+            return (refusal, rc4_approved_picture.HOLD) if refusal else None
 
         await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
@@ -486,6 +519,19 @@ async def process_rc3_frame(job_id: str) -> dict:
                 )
             nowhere = rc4_clip_story.not_there(direction_doc, shot_id, shot_spec, said_names) if settings.rc3_place_plan_enabled else set()
             frame = {**frame, "asset_ids": [a for a in spec_check["assetIds"] if a not in nowhere]}
+        if from_approved:
+            # Before the first paid call: the approved positions laid out in the place, and the people the request will name. A shot
+            # whose place nobody planned cannot be compared: it is drawn, and says so.
+            layout = world_record if fact_gate_on else await rc3_world_model_service.record_for(
+                runs, project_id, list(frame.get("asset_ids") or []))
+            usable = bool(layout and rc3_world_model.planned(layout) and layout.get("status") == "approved" and settings.rc3_world_model_enabled)
+            if picture is not None and layout is not None and usable:
+                early = world_early if fact_gate_on else rc3_world_model_service.plan_only(direction_doc, shot_id, layout, carry, aspect_ratio)
+                if refusal := await _as_approved((early or {}).get("plan") or early, layout, shot_spec):
+                    return await fail("invalid_request", *refusal)
+            elif picture is not None:
+                approved_check = rc4_approved_picture.kept(rc4_approved_picture.NOT_USED, why=rc4_approved_picture.NO_PLAN)
+            await write_frame({"approvedPicture": dict(approved_check)})
         # Slice 2 (D6): with the fact gate on, the place step (plates by wall, a paid people check, the vision-read place
         # record as SET) does not run: none of it is an approved fact; the approved place pack replaces it (S2.4).
         place_on = settings.rc3_place_sets_enabled and not fact_gate_on
@@ -1301,6 +1347,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                     acted=(rc4_approved_acting.opening_words(direction_doc, shot_id)
                            if performance_text and settings.rc4_story_in_clips_enabled else None),
                     guide_sent=guide_sent, constraints=constraints, moment=moment,
+                    **({"touching": bool(world["plan"].get("together")),
+                        "wins": rc4_approved_picture.wins(picture, rc3_scene_graph.names_for_shot(direction_doc, shot_id))}
+                       if picture is not None else {}),
                     more=[lasting, ability_text,
                           written,
                           rc3_visual_qa.correction_block(corrections) if corrections else None],
@@ -1360,6 +1409,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         if validation_error:
             return await fail("invalid_request", validation_error)
 
+        if picture is not None and approved_check["status"] != rc4_approved_picture.NOT_USED:
+            # The same comparison on what is really sent: nothing between the first one and here may have moved anybody.
+            if refusal := await _as_approved((world or {}).get("plan") or (world or {}).get("trace"), layout, shot_spec):
+                return await fail("invalid_request", *refusal)
         request_record: dict[str, Any] | None = None
         if settings.rc4_request_record_enabled:
             # C-04: what this keyframe request sends, recorded just before it is sent (fail-open).
@@ -1528,6 +1581,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"factGate": {**fact_gate, "imageKey": image_key}} if fact_gate is not None else {}),
                 # Slice 4: the render contract this picture was drawn from (``rc4_render_contract.current``).
                 **({"renderContract": {**render_contract, "imageKey": image_key}} if render_contract is not None else {}),
+                # Stage 5: whether this picture was asked for as approved in Step 4, or why it was not (switch on only).
+                **({"approvedPicture": {**approved_check, "imageKey": image_key}} if from_approved else {}),
                 # Stage 2F: the positions this picture was drawn from, as the Direction had them when this job read it.
                 **rc4_staging_versions.stamp(direction_doc, shot_id, "imageKey", image_key),
                 "imageUrl": image_url,
@@ -1612,7 +1667,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"no_expression": no_expression} if no_expression else {}),
                 handoff_facts=carry, **({"close": close} if close is not None else {}),
                 **({"world_questions": asked} if (asked := [*(
-                    [*world["questions"], *background] if world and world["ok"] else []), *rc4_unseen_face.questions(
+                    [*world["questions"], *background] if world and world["ok"] else []), *(rc4_approved_picture.questions(
+                        picture, world["plan"], world["planRecord"], rc3_scene_graph.names_for_shot(direction_doc, shot_id),
+                        ((shot_spec or {}).get("framing") or {}).get("size"))
+                        if picture is not None and world and world["ok"] and world.get("planRecord") else []), *rc4_unseen_face.questions(
                         unseen_faces, {c.get("entityId") for c in (shot_spec or {}).get("visibleCast") or []})])
                    or (world and world["ok"]) else {}),
                 **({"earlier_view": earlier_view[1]} if earlier_view and any(

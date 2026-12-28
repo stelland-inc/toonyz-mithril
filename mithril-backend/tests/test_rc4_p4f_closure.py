@@ -443,6 +443,16 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_direction_rewrite.py::undone": (CONSUMER, None, "_evaluated"),
     "app/services/rc4_direction_rewrite.py::afterwards": (CONSUMER, None, "after_direction, the shadow record"),
     "app/services/rc4_scene_restage.py::_settle_words": (CONSUMER, None, "worked_out and undone"),
+    # Spatial ownership, stage 5 (rc4_picture_from_approved_enabled): the first picture drawn from the approved positions.
+    C + "rc4_approved_picture.py::of_shot": (AGREEMENT, None, "the walked start beside Direction's data; events only for who is just arriving in the first picture"),
+    C + "rc4_approved_picture.py::of_direction": (CONSUMER, None, "of_shot, for every shot"),
+    C + "rc4_approved_picture.py::_event_of": (AGREEMENT, None, "the staged arrival under way of one person"),
+    C + "rc4_approved_picture.py::differs": (CONSUMER, None, "the place plan against the approved picture"),
+    C + "rc4_approved_picture.py::called": (CONSUMER, None, "the names of the people of a shot"),
+    C + "rc4_approved_picture.py::staged_as": (AGREEMENT, None, "sides and depths of the frame, on the loaded copy; never stored"),
+    C + "rc4_approved_picture.py::opened": (AGREEMENT, None, "_opened, for every approved shot of the loaded copy; never stored"),
+    C + "rc4_approved_picture.py::_in_order": (AGREEMENT, None, "walk, dispatched: the later shots open as before, with an act moved to the cut"),
+    C + "rc4_approved_picture.py::_opened": (AGREEMENT, None, "who comes later out of the frame, an arrival that is over at the cut"),
     # Spatial ownership, stage 4D (rc4_scene_split_enabled): one scene divided into shots again, then those shots staged.
     C + "rc4_direction_rewrite.py::rows": (CONSUMER, None, "the decisions as a request says them, with the values a person was shown"),
     C + "rc4_scene_split.py::request": (CONSUMER, None, "rows; no staged state is sent"),

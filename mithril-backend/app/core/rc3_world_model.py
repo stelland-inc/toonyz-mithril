@@ -834,6 +834,75 @@ def _in_the_doorway(record: dict[str, Any], placed: dict[str, dict[str, Any]], i
     return {"who": me["entityId"], "openingId": o["openingId"], "placed": {**placed, me["entityId"]: here}}
 
 
+APPROVED_REACH = 0.8  # metres: as far as a group already steps aside; no step of a plan takes somebody farther from an approved spot
+AT_THE_DOOR = 0.3  # metres from the middle line of a doorway: who stands there is in it
+
+
+def doorway_of(record: dict[str, Any], at: dict[str, Any]) -> str | None:
+    """The doorway somebody placed at ``at`` stands in, or None."""
+    near = [(_point_segment((at["x"], at["y"]), *(tuple(p) for p in o["span"])), o["openingId"]) for o in record.get("openings") or []
+            if o.get("kind") == "door" and o.get("span") and at["room"] in (o.get("rooms") or [])]
+    return min(near)[1] if near and min(near)[0] <= AT_THE_DOOR else None
+
+
+def stands_in(record: dict[str, Any], at: dict[str, Any], key: str) -> bool:
+    """Whether somebody placed at ``at`` stands in this doorway; an archway is one too."""
+    o = _opening_for(record, key) or {}
+    return bool(o.get("span")) and at["room"] in (o.get("rooms") or []) \
+        and _point_segment((at["x"], at["y"]), *(tuple(p) for p in o["span"])) <= AT_THE_DOOR
+
+
+def in_their_doorways(record: dict[str, Any], placed: dict[str, dict[str, Any]], doorways: dict[str, str],
+                      doors: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """``placed`` with everybody of ``doorways`` ({entity ID: the record's opening ID}) in that doorway, on the side of their own
+    zone: staging has them there, and their zone is a point a metre into the room. Beside the leaf of a door part open."""
+    out = dict(placed)
+    for key in sorted(set(doorways.values())):
+        o = _opening_for(record, key)
+        who = sorted(e for e, k in doorways.items() if k == key and e in placed)
+        if not o or not o.get("span"):
+            continue
+        (ax, ay), (bx, by) = o["span"]
+        if o.get("hinge") and _close(tuple(o["hinge"]), (bx, by)):
+            (ax, ay), (bx, by) = (bx, by), (ax, ay)  # from the hinge to the free edge
+        long = math.hypot(bx - ax, by - ay) or 1.0
+        ux, uy = (bx - ax) / long, (by - ay) / long
+        middle = 0.7 if o.get("hinge") and doors.get(o["openingId"]) == "ajar" else 0.5
+        for i, e in enumerate(who):
+            me = placed[e]
+            along = min(max(middle * long + (i - (len(who) - 1) / 2) * 0.4, 0.15), long - 0.15)
+            x, y = ax + ux * along, ay + uy * along
+            side = 1.0 if (me["x"] - x) * -uy + (me["y"] - y) * ux > 0 else -1.0
+            out[e] = {**me, "x": round(x - uy * side * DOORWAY_STEP, 3), "y": round(y + ux * side * DOORWAY_STEP, 3), "lying": False,
+                      "room": me["room"] if me["room"] in o["rooms"] else o["rooms"][0]}
+    return out
+
+
+def near_their_spots(record: dict[str, Any], people: dict[str, dict[str, Any]], spots: dict[str, dict[str, Any]],
+                     free: set[str] | frozenset[str] = frozenset(), held: set[str] | frozenset[str] = frozenset()) -> bool:
+    """Whether everybody is still where the approved positions have them: the same room, within ``APPROVED_REACH``, and in a doorway
+    only where they were in it (``held``: who stands in one, and stays right there). ``free``: whom staging itself has move for this
+    picture (a foot in the gap)."""
+    for e, spot in spots.items():
+        at = people.get(e)
+        if e in free:
+            continue
+        if at is None or at["room"] != spot["room"] or doorway_of(record, at) != doorway_of(record, spot) \
+                or math.hypot(at["x"] - spot["x"], at["y"] - spot["y"]) > (0.05 if e in held or doorway_of(record, spot) else APPROVED_REACH) + 1e-6:
+            return False
+    return True
+
+
+def doorway_lines(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str]:
+    """``{entity ID: where they stand}`` for whoever is in a doorway by the approved positions (``inDoorways``)."""
+    out = {}
+    for e, key in (plan.get("inDoorways") or {}).items():
+        o = _opening_for(record, key) or {}
+        how = {"open": "open ", "ajar": "half-open " if o.get("ajarAngle") else "partly open "}.get((plan.get("doors") or {}).get(key) or "", "")
+        out[e] = f"in the {how}doorway of the {o.get('label') or 'door'}, right on the threshold"
+    return out
+
+
 ARMS = 0.45  # metres between two people who hold each other
 INSIDE = 0.35  # metres from a doorway: one step back from the threshold
 
@@ -2800,6 +2869,9 @@ def people_lines(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     for p in people_apart(record, plan):
         if stepped.get("entityId") in (p["a"], p["b"]):
             me, other = (p["aName"], p["bName"]) if stepped["entityId"] == p["a"] else (p["bName"], p["aName"])
+            if plan.get("inDoorways"):  # said once, with the person (``doorway_lines``)
+                out.append(f"{other} is about {p['distance']:.1f} m from {me}, who stands in the doorway.")
+                continue
             door = str((_opening_for(record, stepped["openingId"]) or {}).get("label") or "door")
             there = rooms.get(placed[p["b"]]["room"], {}).get("label") or placed[p["b"]]["room"]
             out.append(f"{me} stands in the open doorway of the {door}; {other} right in front, about "
@@ -2824,7 +2896,7 @@ def blocking_block(record: dict[str, Any], plan: dict[str, Any] | None) -> str |
     staging, not a fact of the place, so it goes with SHOT and never changes WORLD."""
     if not isinstance(plan, dict) or not plan.get("ok") or not builder_record(record):
         return None
-    lines = people_lines(record, plan)
+    lines = [f"{plan['placed'][e]['name']} is {where}." for e, where in doorway_lines(record, plan).items()] + people_lines(record, plan)
     return "\n".join([BLOCKING_HEAD, *(f"- {x}" for x in lines)]) if lines else None
 
 
@@ -3014,9 +3086,19 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     if not camera_room and shot.get("leafFrom") and _opening_for(record, staged_camera.get("toward")):
         camera_room = _leaf_room(record, _opening_for(record, staged_camera["toward"]), shot["leafFrom"])
     in_door = _in_the_doorway(record, placed, in_frame, doors) if shot.get("doorway") else None
-    if in_door:
+    approved, doorways = shot.get("approved"), {}
+    if approved is not None:  # stage 5: the positions approved in Step 4; what follows may only move them a step
+        doorways = {e: o["openingId"] for e, key in (approved.get("doorways") or {}).items()
+                    if e in placed and (o := _opening_for(record, key) or _opening_for(record, by_zones.get(key)))}
+        placed = in_their_doorways(record, placed, doorways, doors)
+        in_door = next(({"who": e, "openingId": k} for e, k in sorted(doorways.items()) if doors.get(k) == "open"), None)
+    spots = placed
+
+    def allowed(people: dict[str, dict[str, Any]] | None) -> bool:
+        return people is not None and (approved is None or near_their_spots(record, people, spots, set((shot.get("blockers") or {}).values()), set(doorways)))
+    if in_door and approved is None:
         placed = in_door["placed"]
-    elif planned(record) and (back := a_step_back(record, placed, in_frame, doors, previous)):
+    elif planned(record) and (back := a_step_back(record, placed, in_frame, doors, previous)) and allowed(back):
         placed = back
     if shot.get("atGap"):
         placed = at_the_gap(record, placed, doors, {(o or {}).get("openingId"): who for key, who in shot["blockers"].items()
@@ -3076,19 +3158,20 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                 + (1.0 if found["room"] != usual_room else 0.0))
 
     fore = far_in_the_foreground(placed, in_frame) if planned(record) else None
-    spots = FOREGROUND
+    fore_spots = FOREGROUND
     if planned(record) and staged_camera.get("detail") and shot.get("floor") and _opening_for(record, staged_camera.get("toward")):
         # a close-up of a doorway's floor: whoever staging has at one side of it, on the camera's side, has their feet there,
         # not where the camera lies (shot 3-5: it lay ten centimetres from her)
         fore = next((str(f.get("entity_id") or f.get("entityId")) for f in in_frame if f.get("screen") in ("left", "right")
                      and (q := placed.get(str(f.get("entity_id") or f.get("entityId")))) and not q["lying"]
                      and camera.get("solved") and q["room"] == camera["room"]), None)
-        spots = AT_A_DETAIL
+        fore_spots = AT_A_DETAIL
     if camera.get("solved"):
         usual_room = camera["room"]
         fewest = misses(camera, placed)
         # Review C-7: where the previous shot put the same people, unless that is worse than the usual way to stand
         kept = carried(record, placed, previous, doors)
+        kept = kept if allowed(kept) else None
         again = solve(kept) if kept else None
         if again and again.get("solved") and misses(again, kept) <= fewest:
             fewest, placed, camera = misses(again, kept), kept, again
@@ -3097,7 +3180,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                   *(by_the_words(record, placed, in_frame, doors, shot["stands"]) if shot.get("stands") else [])]
         if fewest <= OTHER_ORDER or shot.get("atGap"):  # whoever has a foot in a gap stands there
             others = []
-        for other in others:
+        for other in [x for x in others if allowed(x)]:
             again = solve(other)
             if again.get("solved") and misses(again, other) + OTHER_ORDER < fewest:
                 fewest, placed, camera = misses(again, other) + OTHER_ORDER, other, again
@@ -3107,13 +3190,13 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
             rest = [f for f in in_frame if str(f.get("entity_id") or f.get("entityId")) != fore]
             for way in (kept or placed, placed):
                 for again in [c for c in (solve(way, shown=rest), solve(way, (1.0, 1.25, 1.5), shown=rest)) if c.get("solved")]:
-                    for other in in_the_foreground(record, way, fore, screen, again, doors, aspect, spots):
+                    for other in [x for x in in_the_foreground(record, way, fore, screen, again, doors, aspect, fore_spots) if allowed(x)]:
                         hides = HIDES * _hidden_behind(view(record, again, other, doors, aspect), in_frame)
                         if misses(again, other) + hides + OTHER_ORDER < fewest:
                             fewest, placed, camera = misses(again, other) + hides + OTHER_ORDER, other, again
     if camera_room and _cannot_see(camera):
         moved = _into_the_gap(record, placed, in_frame, doors, camera_room, tuple(z["at"]))
-        again = solve(moved) if moved else camera
+        again = solve(moved) if moved and allowed(moved) else camera
         if again.get("solved") and not _cannot_see(again):
             placed, camera = moved, again
     if not camera.get("solved"):
@@ -3127,7 +3210,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         lenses, usual, best = NAMED_LENSES.get(size, NAMED_LENS), placed, camera["score"]
         ways = _nearer_the_gap(record, usual, in_frame, doors, camera["room"]) if through else \
             _into_the_room(record, usual, in_frame, doors) if size in NAMED_LENSES else []
-        for further, other in [(0.0, usual), *ways]:
+        for further, other in [(0.0, usual), *((f, w) for f, w in ways if allowed(w))]:
             again = solve(other, lenses[2:] if further else lenses)
             # stepping away from the spot staging names must show clearly more of what the words name
             cost = again["score"] + (0.1 + 0.2 * further if further else 0.0) if again.get("solved") else math.inf
@@ -3154,7 +3237,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                                                          if (o := _opening_for(record, key) or _opening_for(record, by_zones.get(key)))})
         wrong = [len([x for x in _frame_findings(record, camera, p, in_frame, doors, view(record, camera, p, doors, aspect))
                       if x["code"] != SCREEN_UNSOLVED]) for p in (placed, back)]
-        placed = back if wrong[1] <= wrong[0] else placed
+        placed = back if wrong[1] <= wrong[0] and allowed(back) else placed
     pose = {k: camera[k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
     seen = view(record, pose, placed, doors, aspect, **({"wanted": set(shot["named"])} if shot.get("named") else {}))
     if planned(record) and in_frame:
@@ -3204,6 +3287,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         # review L-7: the frame the plan was solved for, where it is not the usual 16:9 (a 16:9 plan stays as it was)
         **({"aspect": aspect} if abs(aspect - 16 / 9) > 1e-9 else {}),
         **({"inDoorway": {"entityId": in_door["who"], "openingId": in_door["openingId"]}} if in_door else {}),
+        **({"inDoorways": doorways} if doorways else {}),
         **({"floor": True} if shot.get("floor") else {}),
         **({"together": True} if together else {}),
         **({"cutAbove": sorted(shot["cutAbove"])} if lowered else {}),

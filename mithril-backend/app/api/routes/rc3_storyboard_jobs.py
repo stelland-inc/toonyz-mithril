@@ -19,7 +19,7 @@ from app.api.rc3_access import (
 )
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
-from app.core import rc3_auto_start, rc3_storyboard, rc4_frame_words
+from app.core import rc3_auto_start, rc3_storyboard, rc4_approved_picture, rc4_frame_words
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -142,6 +142,7 @@ _EDIT_STATUS = {
     "direction_changed": status.HTTP_409_CONFLICT,
     "storyboard_busy": status.HTTP_409_CONFLICT,
     "edit_limit": status.HTTP_409_CONFLICT,
+    "positions_asked": status.HTTP_409_CONFLICT,  # stage 5: a question to the person, not a failure
     "frame_approved": status.HTTP_409_CONFLICT,
 }
 
@@ -308,6 +309,13 @@ async def edit_rc3_storyboard(
                 except rc3_storyboard.Rc3StoryboardEditError as exc:
                     if not moved or exc.code != "nothing_to_change":
                         raise
+                if records and rc4_approved_picture.enabled(get_settings()) and rc4_approved_picture.of_shot(direction, request.shot_id):
+                    # Stage 5: who stands where in the first picture is approved in Step 4. These words change none of it, so the
+                    # person is asked first whether they were meant to.
+                    if not request.positions_stay:
+                        raise _edit_error("positions_asked", "People and doors of this picture are drawn as approved in step 4; "
+                                          "say whether this change moves them")
+                    records = [{**r, "positionsStay": True} for r in records]
             if moved:
                 new_moves, told = rc4_frame_words.edit_movement(doc, direction, request.shot_id, moved)
                 records = [*records, *told]

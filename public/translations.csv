@@ -7358,3 +7358,36 @@ rc3_demo_cuts_count,저장하려면 컷이 정확히 {needed}개여야 합니다
 rc3_demo_cuts_short,모든 클립은 0.5초 이상이어야 합니다.,,Every clip must be at least 0.5 seconds.
 rc3_demo_save_conflict,영상이 교체되었습니다. 페이지를 새로고침해 주세요.,,The video was replaced. Reload the page.
 rc3_demo_save_failed,컷을 저장하지 못했습니다. 다시 시도해 주세요.,,The cuts could not be saved. Please try again.
+rc4_picture_held,4단계에서 승인한 위치와 다른 그림이 될 뻔해서 멈췄습니다. 그림은 그리지 않았습니다.,,Stopped before drawing: the picture would not match the positions approved in step 4.
+rc4_picture_held_next,4단계(연출)에서 이 샷의 위치를 확인하고 고친 뒤 다시 그려 주세요.,,"Check and correct the positions of this shot in step 4 (Direction), then draw it again."
+rc4_picture_as_approved,4단계에서 승인한 위치대로 요청했습니다.,,Asked for with the positions approved in step 4.
+rc4_picture_as_approved_small,4단계에서 승인한 위치대로 요청했습니다. 작은 차이가 있습니다.,,"Asked for with the positions approved in step 4, with small differences."
+rc4_picture_not_used,"이 그림은 4단계에서 승인한 위치와 비교하지 않고, 이전 방식으로 그렸습니다.",,This picture was drawn the earlier way and was not compared with the positions approved in step 4.
+rc4_picture_not_used_no_data,이 샷의 연출에 위치 기록이 없습니다.,,The direction of this shot has no recorded positions.
+rc4_picture_not_used_no_staging,이 샷의 장면 배치가 없거나 최신이 아닙니다.,,The scene blocking of this shot is missing or out of date.
+rc4_picture_not_used_no_plan,이 장소의 승인된 평면도가 없습니다.,,This place has no approved floor plan.
+rc4_picture_found_missing,{who}: 그림에 보여야 하는데 보이지 않게 됩니다.,,{who} should be in the picture but would not be.
+rc4_picture_found_not_in_it,{who}: 이 순간에는 그림에 없어야 하는데 보이게 됩니다.,,{who} would be in the picture and should not be at this moment.
+rc4_picture_found_room,{who}: 승인한 방이 아닌 다른 방에 서게 됩니다.,,{who} would stand in another room than approved.
+rc4_picture_found_far,{who}: 승인한 자리에서 멀리 떨어지게 됩니다.,,{who} would stand far from the approved spot.
+rc4_picture_found_not_in_doorway,{who}: 승인한 문간에 서지 않게 됩니다.,,{who} would not stand in the approved doorway.
+rc4_picture_found_in_doorway,{who}: 문간에 서면 안 되는데 문간에 서게 됩니다.,,{who} would stand in a doorway and should not.
+rc4_picture_found_door,{door}: 승인한 상태는 '{approved}'인데 '{planned}'(으)로 그려지게 됩니다.,,"{door}: approved as ""{approved}"", but would be drawn as ""{planned}""."
+rc4_picture_found_swapped,{who}: 화면 '{approved}'에 있어야 하는데 '{planned}'에 있게 됩니다.,,"{who}: approved on the ""{approved}"" of the picture, but would be on the ""{planned}""."
+rc4_picture_found_aside,{who}: 화면 '{approved}' 대신 '{planned}'에 가깝게 보입니다.,,"{who} is nearer the ""{planned}"" of the picture than the ""{approved}""."
+rc4_picture_found_partly,{who}: 화면 가장자리에 걸치거나 보이지 않을 수 있습니다.,,{who} may be at the edge of the picture or out of it.
+rc4_picture_found_touch,{who}: 상대와 닿아 있지 않을 수 있습니다.,,{who} may not be touching the other person.
+rc4_picture_found_unplanned,승인한 위치를 이 장소의 평면도에 그대로 놓을 수 없습니다.,,The approved positions cannot be laid out on the floor plan of this place.
+rc4_picture_found_other,승인한 위치와 다른 점이 있습니다.,,Something differs from the approved positions.
+rc4_picture_door,문,,The door
+rc4_picture_found_not_shown,{who}: 이 샷의 카메라 자리에서는 보이지 않습니다.,,The camera of this shot cannot show {who} from where it stands.
+rc4_picture_held_camera,"위치가 맞더라도 카메라가 담지 못하는 구도입니다. 4단계(연출)에서 이 샷의 구도나 카메라 위치를 바꾼 뒤 다시 그려 주세요.",,"The positions may be right, but the camera cannot take them in. Change the framing or where the camera stands in step 4 (Direction), then draw it again."
+rc4_picture_fault,"기술 문제로 그림을 승인한 위치대로 준비하지 못했습니다. 위치는 고칠 필요가 없습니다. 다시 그려 주세요.",,"A technical problem kept this picture from being prepared as approved. The positions need no change. Please draw it again."
+rc4_picture_somebody,누군가,,Somebody
+rc4_picture_center,가운데,,Center
+rc4_picture_right,오른쪽,,Right
+rc4_edit_moves_title,"이 수정으로 사람의 자리나 문이 바뀌나요?",,Does this change move somebody or a door?
+rc4_edit_moves_note,"첫 그림의 자리와 문은 4단계에서 승인한 대로 그려집니다. 여기에 쓴 글은 표정, 손, 분위기만 바꿉니다.",,"People and doors in the first picture are drawn as approved in step 4. What you write here only changes expression, hands and mood."
+rc4_edit_moves_no,"아니요, 저장",,"No, save it"
+rc4_edit_moves_yes,"네, 연출 단계에서 고치기",,"Yes, change it in Direction"
+rc4_edit_moves_yes_note,여기에 쓴 글은 저장되지 않습니다.,,What you wrote here is not saved then.

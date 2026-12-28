@@ -59,7 +59,7 @@ def plan(doc: dict[str, Any], run: dict[str, Any], scene_id: str) -> dict[str, A
     if not wanted:
         raise SceneRestageError("nothing_to_correct", "No decision of this scene waits for the words to be corrected.")
     model, payload = model_now(), core.request(doc, run, scene_id, wanted)
-    return {"wanted": wanted, "shots": payload[prompt.REWRITE], "payload": payload, "price": core.price(model, payload), "model": model}
+    return {"wanted": wanted, "shots": payload[prompt.REWRITE], "payload": payload, "price": core.price(model, payload, pos.with_camera(doc)), "model": model}
 
 
 def _facts(doc: dict[str, Any], reads: Reads) -> dict[str, Any] | None:
@@ -161,8 +161,10 @@ async def called(ids: tuple[str, str, str], attempt: dict[str, Any], doc: dict[s
 
     if plan_["model"] != attempt["model"]:
         raise SceneRestageError("no_price", "Direction is written by another model now. Look at the price again.")
-    reply = await service._paid(ids, attempt, plan_, spent, template=prompt.Template(), stage=STAGE, schema_name="direction_rewrite", schema=prompt.SCHEMA,
-                                file_name=f"03_direction_{attempt['sceneId']}_rewrite.json", check=rc3_step3_planning.schema_validator(prompt.SCHEMA))
+    camera = pos.with_camera(doc)
+    schema = prompt.schema(camera)
+    reply = await service._paid(ids, attempt, plan_, spent, template=prompt.Template(camera), stage=STAGE, schema_name="direction_rewrite", schema=schema,
+                                file_name=f"03_direction_{attempt['sceneId']}_rewrite.json", check=rc3_step3_planning.schema_validator(schema))
     return core.taken(doc["direction"], reply, plan_["shots"])
 
 

@@ -16,6 +16,7 @@ export default function Rc3StoryboardStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 2, step.rc3Selection, step.sourceState);
+  const directionStage = step.stageIdOf('rc3-direction');
   // S3-007 R-M3: the direction picker's options, also used to name the direction shown instead of one left out.
   const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));
 
@@ -61,6 +62,7 @@ export default function Rc3StoryboardStep() {
           direction={up.direction}
           approver={step.approver}
           nested={false}
+          onGoToDirection={directionStage ? () => step.goToStage(directionStage) : undefined}
         />
       )}
     </div>

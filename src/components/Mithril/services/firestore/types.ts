@@ -4220,7 +4220,29 @@ export interface Rc3RenderContract {
   validation?: { removed?: Rc3ContractRemoval[]; dropped?: string[] } | null;
 }
 
+/** One thing of a first picture that differs, or would differ, from the positions approved in Step 4. */
+export interface Rc3ApprovedPictureFinding {
+  code: string;
+  /** True: the picture is not drawn like this. */
+  hold: boolean;
+  whoName?: string;
+  doorName?: string;
+  approved?: string;
+  planned?: string;
+}
+
+/** Stage 5: whether a first picture was asked for as approved in Step 4. */
+export interface Rc3ApprovedPicture {
+  status?: 'as_approved' | 'held' | 'not_used';
+  /** Why it was drawn the earlier way (`not_used`). */
+  why?: string;
+  found?: Rc3ApprovedPictureFinding[];
+  imageKey?: string | null;
+}
+
 export interface Rc3Frame {
+  /** Stage 5: this picture against the positions approved in Step 4. */
+  approvedPicture?: Rc3ApprovedPicture | null;
   /** Fact authority: the keyframe's fact check (its tasks when it is held before anything is paid). */
   factGate?: Rc3FactGate | null;
   /** Slice 4: the render contract this picture was drawn from. */

@@ -2086,6 +2086,8 @@ class Rc3StoryboardEditRequest(BaseModel):
     # Slice 6: "resync" checks one frame's words again against the approved records now (after the recompile, with the
     # render contract on) and, when they still fit, records the versions it was checked against.
     reset: Literal["shot", "all", "keep", "recompile", "resync"] | None = None
+    # Stage 5 (rc4_picture_from_approved_enabled): the person was asked and said that the change moves nobody and no door.
+    positions_stay: bool = False
     editor: Rc3Editor
 
 

@@ -310,11 +310,12 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
               performance: str | None, looks_at: dict[str, tuple[float, float]], feelings: dict[str, str],
               words: dict[str, Any] | None = None, beyond_door: dict[str, str] | None = None,
               now: dict[str, str] | None = None, acted: dict[str, str] | None = None,
-              nearer: dict[str, str] | None = None) -> list[str]:
+              nearer: dict[str, str] | None = None, touching: bool | None = None,
+              doorways: dict[str, str] | None = None) -> list[str]:
     """``nearer``: ``door_is_nearer``. ``words``: the Direction's shot, when its own words are sent: what they say of touch and shut eyes is not said
     otherwise here. ``now``: ``now_is``. ``acted``: the approved words a face is acted by
-    (``rc4_approved_acting.opening_words``), beside what it feels."""
-    held_close, asleep = rc3_step4_words.touching(words), rc3_step4_words.eyes_shut(words)
+    (``rc4_approved_acting.opening_words``), beside what it feels. ``touching``: ``compile_frame``. ``doorways``: ``wm.doorway_lines``."""
+    held_close, asleep = rc3_step4_words.touching(words) if touching is None else touching, rc3_step4_words.eyes_shut(words)
     size = str((spec.get("framing") or {}).get("size") or "").upper()
     looks, staged, acting, detail = _looks(look), _staged(staging), _acting(performance), on_a_detail(spec)
     out = []
@@ -322,6 +323,8 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         name, entity = str(c.get("name")), c.get("entityId")
         where = ", ".join(x for x in (_SIDES.get(c.get("side") or ""), _DEPTHS.get(c.get("depth") or "")) if x)
         says = [f"- {name}" + (f", {where}" if where else "") + "."]
+        if standing := (doorways or {}).get(str(entity)):
+            says.append(f"{name} is {standing}.")
         said, wears = looks.get(name, ("", ""))
         state = (now or {}).get(str(entity)) or ""
         if NEW_HAIR in state:  # the hair it had before is not the hair it has
@@ -365,7 +368,8 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             posed = posed.replace(said_already.replace(NEW_HAIR, "hair: "), "") if said_already else posed
         pose = ", ".join(x for x in (", ".join(p.strip() for p in posed.split(",") if p.strip()), way) if x)
         far = ""
-        if words and placed and (beyond_door or {}).get(placed.get("room")) and entity != (plan.get("inDoorway") or {}).get("entityId"):
+        if words and placed and (beyond_door or {}).get(placed.get("room")) and entity != (plan.get("inDoorway") or {}).get("entityId") \
+                and entity not in (doorways or {}):
             far = beyond_door[placed["room"]]  # a face in the room behind the gap
             if not alone and not detail:  # she was drawn out in the corridor, before the open leaf (shot 3-3, 2026-12-20)
                 far += f"{(nearer or {}).get(placed['room'], '').replace(NAME, name)}"
@@ -822,13 +826,16 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   feelings: dict[str, str], references: list[dict[str, Any]], guide_sent: bool, constraints: str | None = None,
                   moment: str | None = None, more: list[str | None] | None = None, no_lettering: bool = True,
                   own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False,
-                  now: dict[str, str] | None = None, acted: dict[str, str] | None = None) -> dict[str, Any]:
+                  now: dict[str, str] | None = None, acted: dict[str, str] | None = None,
+                  touching: bool | None = None, wins: str | None = None) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
     storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
     (``rc4_clip_story.later``), so no part of them is in the frame. ``now``: ``now_is``.
-    ``acted``: ``who_lines``."""
+    ``acted``: ``who_lines``. ``touching``, ``wins`` (stage 5, ``rc4_approved_picture``; None: read from the words, as before):
+    whether the approved staging has two people in each other's arms, and on what the Direction's words win."""
     words = words if rc3_step4_words.has_words(words) else None
+    held_close = rc3_step4_words.touching(words) if touching is None else touching
     for sentence in own or []:
         prose = prose.replace(sentence, " ")
     f = spec.get("framing") or {}
@@ -872,7 +879,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     pictured |= in_pictures(record, ids)
     who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
                     words=words, beyond_door=behind_doors(record, plan), now=now, acted=acted,
-                    nearer=door_is_nearer(record, plan))
+                    nearer=door_is_nearer(record, plan), touching=touching, doorways=wm.doorway_lines(record, plan))
     place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None)
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))
@@ -880,9 +887,9 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
             and any(it["kind"] == "opening" for it in plan["view"]["items"])]
     shown = {c.get("entityId") for c in cast}  # how far apart two people stand says something only where both are in the picture
     both = {**plan, "placed": {k: p for k, p in (plan.get("placed") or {}).items() if k in shown}}
-    apart = [_apart(x) for x in wm.people_lines(record, both)] if len(cast) > 1 and not rc3_step4_words.touching(words) else []
+    apart = [_apart(x) for x in wm.people_lines(record, both)] if len(cast) > 1 and not held_close else []
     sizes = [x for x in plan.get("scale") or [] if len(cast) > 1 and not x.startswith("The ")]
-    if words and len(cast) > 1 and not detail and not rc3_step4_words.touching(words):
+    if words and len(cast) > 1 and not detail and not held_close:
         sizes += sizes_seen(plan, shown)
     if words:
         told = rc3_step4_words.lines(words, unseen_names(words, record, plan)) + _other_side(words, record, plan)
@@ -899,12 +906,12 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     blocks = [
         moment, constraints, shot,
         "\n".join(["WHO (keep exactly):", *who, *(f"- {x}" for x in [*apart, *sizes])]) if who else None,
-        "\n".join(["WHAT HAPPENS (the approved direction, word for word; on pose, hands, touch and expression it wins):", *told, *held]) if told else
+        "\n".join([f"WHAT HAPPENS (the approved direction, word for word; {wins or 'on pose, hands, touch and expression it wins'}):", *told, *held]) if told else
         "\n".join(x for x in (f"WHAT HAPPENS: {text}" if text else "", *held, *staged["other"],
                               f"Also there: {staged['also']}." if staged["also"] else "") if x) or None,
         "\n".join(["PLACE: " + place[0], *place[1:]]),
         f"LIGHT: {staged['light']}." if staged["light"] else None,
-        "ASKED FOR THIS PICTURE (these words win over any line above): " + " ".join(own) if own else None,
+        f"ASKED FOR THIS PICTURE ({wins or 'these words win over any line above'}): " + " ".join(own) if own else None,
         *(more or []),
         " ".join(rules)]
     request = half_open("\n\n".join(b.strip() for b in blocks if b and b.strip()), record)
