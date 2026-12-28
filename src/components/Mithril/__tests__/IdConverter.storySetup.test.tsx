@@ -127,7 +127,7 @@ const renderStage = () =>
   );
 
 const chooseFile = async (container: HTMLElement, file: File) => {
-  const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+  const input = container.querySelector('[data-testid="story-file-input"]') as HTMLInputElement;
   await act(async () => {
     fireEvent.change(input, { target: { files: [file] } });
   });
@@ -264,6 +264,8 @@ describe("Story setup: replacing the story", () => {
 
   it("applies the first story of a fresh project directly", async () => {
     svc.getIdConverter.mockResolvedValue(null);
+    // One story file is the novel path; a new one-chapter project takes its files in the rows (#1175).
+    mithril.state = freshMithril({ uploadType: "novel" });
     const { container } = renderStage();
     await screen.findByText(t("story_setup_start_hint"));
 
@@ -282,6 +284,31 @@ describe("Story setup: replacing the story", () => {
 
     expect(await screen.findByText(t("story_setup_json_title"))).toBeTruthy();
     expect(svc.saveIdConverter).not.toHaveBeenCalled();
+  });
+});
+
+describe("Story setup: a new project in Single Chapter mode (#1175)", () => {
+  // No doc before the PD clicks "one chapter"; after the click, a doc holding only that choice (a reload).
+  it.each([null, { uploadType: "chapter" }])("takes several files in order and analyzes them (stored doc: %o)", async (initial) => {
+    let stored: Record<string, unknown> | null = initial;
+    svc.getIdConverter.mockImplementation(async () => stored);
+    svc.updateIdConverter.mockImplementation(async (_id: string, input: Record<string, unknown>) => {
+      stored = { ...stored, ...input };
+    });
+    const { container } = renderStage();
+    await screen.findByText(t("id_converter_chapter_dropzone_text"));
+
+    await act(async () => {
+      fireEvent.change(container.querySelector('input[type="file"][multiple]') as HTMLInputElement, {
+        target: { files: [textFile("ch1.txt", "one"), textFile("ch2.txt", "two")] },
+      });
+    });
+    await waitFor(() => expect(stored?.chapters).toMatchObject([{ fileName: "ch1.txt" }, { fileName: "ch2.txt" }]));
+    fireEvent.click(screen.getByRole("button", { name: t("id_converter_chapter_analyze") }));
+
+    await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
+    const ids = (stored!.chapters as { id: string }[]).map((c) => c.id);
+    expect(orchestrator.submitGlossaryJob.mock.calls[0][0].chapterSources.map((c: { id: string }) => c.id)).toEqual(ids);
   });
 });
 
@@ -1192,6 +1219,7 @@ describe("Story setup: asking the content language of an English story (#1122 R1
   /** A fresh project: the chosen file is applied, and analyzed, at once. */
   async function uploadFirstStory(text: string) {
     svc.getIdConverter.mockResolvedValue(null);
+    mithril.state = freshMithril({ uploadType: "novel" });
     const view = renderStage();
     await waitFor(() => expect(view.container.querySelector('input[type="file"]')).not.toBeNull());
     await chooseFile(view.container, textFile("ep1.txt", text));

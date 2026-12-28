@@ -1010,9 +1010,9 @@ function IdConverterStage() {
   const hasAppliedStory = state.currentStep !== "upload" || !!state.fileName || !!state.originalFullText;
   const hasAppliedStoryRef = useRef(hasAppliedStory);
   hasAppliedStoryRef.current = hasAppliedStory;
-  // Merge with #1035: the Single Chapter rows are only for a project whose story doc already has `chapters` (made on
-  // that path). Every other project, chapter mode included, keeps the story card, the draft flow and the drop zone.
-  const chapterFilesMode = uploadType === "chapter" && Array.isArray(state.chapters);
+  // #1035/#1175: the Single Chapter rows are for a project with no story yet, or whose story doc already has `chapters`
+  // (made on that path). A project with a story and no `chapters` keeps the story card, the draft flow and the drop zone.
+  const chapterFilesMode = uploadType === "chapter" && (Array.isArray(state.chapters) || !hasAppliedStory);
   const chapterFilesModeRef = useRef(chapterFilesMode);
   chapterFilesModeRef.current = chapterFilesMode;
 
