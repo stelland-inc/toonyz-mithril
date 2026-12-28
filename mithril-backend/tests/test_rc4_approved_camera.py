@@ -100,6 +100,76 @@ def test_who_sits_lies_or_stands_at_something_is_come_up_to(change, stays):
     assert _between({"placed": out}, "C_A", "C_B") <= 0.8 + 0.01
 
 
+HALL = {**MEADOW, "objects": [], "openings": []}
+
+
+def _at(**where):
+    return {e: {"entityId": e, "name": e, "x": float(x), "y": float(y), "room": "meadow", "zoneId": "z", "posture": how, "lying": False, "height": 1.7, "top": 1.7}
+            for e, (x, y, how) in where.items()}
+
+
+def test_two_who_hold_the_same_one_do_not_stand_in_each_other():
+    placed = _at(C_A=(4, 6, "standing"), C_G=(3, 6, "standing"), C_B=(8, 6, "sitting"))
+    out, held = wm.in_each_others_arms(HALL, placed, [["C_A", "C_B"], ["C_B", "C_G"]], set(), {})
+    assert len(held) == 2 and _between({"placed": out}, "C_A", "C_G") >= 2 * wm.BODY and out["C_B"] == placed["C_B"]
+
+
+def test_only_who_is_in_the_picture_is_in_the_way_of_two():
+    """He hid under the mat, on record right between the two (paid test 5D-4 S01_SH06)."""
+    placed = _at(C_A=(4, 6, "standing"), C_G=(4.5, 6, "standing"), C_B=(5, 6, "standing"))
+    out, held = wm.in_each_others_arms(HALL, placed, [["C_A", "C_B"]], set(), {}, {"C_A", "C_B"})
+    assert held and _between({"placed": out}, "C_A", "C_B") <= 0.46
+    out, held = wm.in_each_others_arms(HALL, placed, [["C_A", "C_B"]], set(), {})
+    assert held and _between({"placed": out}, "C_A", "C_B") <= wm.HOLDS and min(_between({"placed": out}, e, "C_G") for e in ("C_A", "C_B")) >= 2 * wm.BODY
+
+
+def test_nobody_is_brought_into_the_furniture():
+    table = {"objectId": "table", "label": "Table", "room": "meadow", "box": [6.6, 5.4, 7.7, 6.6], "z": [0.0, 0.8]}
+    out, held = wm.in_each_others_arms({**HALL, "objects": [table]}, _at(C_A=(4, 6, "standing"), C_B=(8, 6, "sitting")), [["C_A", "C_B"]], set(), {})
+    a = out["C_A"]
+    assert held and not (6.6 < a["x"] < 7.7 and 5.4 < a["y"] < 6.6)
+
+
+def test_who_holds_two_far_apart_stands_still_and_they_come():
+    placed = _at(C_A=(2, 3, "standing"), C_B=(8, 3, "standing"), C_G=(5, 8.5, "standing"))
+    out, held = wm.in_each_others_arms(HALL, placed, [["C_A", "C_B"], ["C_B", "C_G"]], set(), {})
+    assert len(held) == 2 and out["C_B"] == placed["C_B"]
+    for e in ("C_A", "C_G"):
+        assert wm._point_segment((out[e]["x"], out[e]["y"]), (placed[e]["x"], placed[e]["y"]), (8.0, 3.0)) <= wm.APPROVED_REACH
+
+
+def test_nobody_leaves_their_room_for_who_sits_deep_in_the_other():
+    placed, _ = wm.place_people(FLAT, INSIDE)
+    placed["C_B"]["posture"] = "sitting"
+    out, held = wm.in_each_others_arms(FLAT, placed, [["C_A", "C_B"]], set(), {"door": "open"})
+    assert {e: p["room"] for e, p in out.items()} == {e: p["room"] for e, p in placed.items()}
+    assert not held or _between({"placed": out}, "C_A", "C_B") <= wm.HOLDS
+
+
+def test_a_pair_that_ends_apart_is_not_said_to_be_together(monkeypatch):
+    real = wm.in_each_others_arms
+    monkeypatch.setattr(wm, "in_each_others_arms", lambda record, placed, *a: (placed, real(record, placed, *a)[1]))
+    made = plan([f("C_A", "left"), f("C_B", "right")], [ANA, BEN], together=True, approved={"doorways": {}, "touching": [["C_A", "C_B"]]})
+    assert _between(made, "C_A", "C_B") > wm.HOLDS and not made.get("together") and not made.get("pairs")
+
+
+def test_a_camera_spot_the_place_does_not_have_breaks_nothing():
+    made = plan([f("C_B", "center")], INSIDE, record=FLAT, doors={"door": "closed"}, cameraZone="z_nowhere", approved={"doorways": {}, "cameraRoom": "flat"})
+    assert made["camera"]
+
+
+def test_only_the_two_who_touch_lose_their_pose_and_distance():
+    """With a third in the picture the pose of all three was dropped (review H1)."""
+    cast = [{"entityId": e, "name": e[2:]} for e in ("C_ANA", "C_BEN", "C_GIA")]
+    staged = "\n".join(f"In frame: {c['name']}, sitting, calm, wearing coat." for c in cast)
+    placed = {c["entityId"]: {"x": 1.0 + i, "y": 3.0, "room": "R", "name": c["name"], "top": 1.7} for i, c in enumerate(cast)}
+    how = {"look": None, "staging": staged, "performance": None, "looks_at": {}, "feelings": {}, "touching": True}
+    made = {"placed": placed, "camera": {"x": 2.0, "y": 0.0, "z": 1.6, "yaw": 0.0, "hfov": 60.0, "pitch": 0.0}, "view": {"items": []}}
+    def said(arms):
+        return ["sitting" in x.lower() for x in fp.who_lines({"visibleCast": cast, "framing": {"size": "MS"}}, made, arms=arms, **how)]
+    assert said(None) == [False] * 3 and said({"C_ANA", "C_BEN"}) == [False, False, True]
+
+
 def test_two_who_both_stay_and_two_with_a_closed_door_between_them_are_left_where_they_are():
     placed, _ = wm.place_people(MEADOW, [ANA, BEN])
     assert wm.in_each_others_arms(MEADOW, placed, [["C_A", "C_B"]], {"C_A", "C_B"}, {}) == (placed, [])
@@ -112,7 +182,7 @@ def test_two_who_both_stay_and_two_with_a_closed_door_between_them_are_left_wher
 def test_the_third_who_holds_one_of_two_comes_to_them():
     placed, _ = wm.place_people(MEADOW, [ANA, BEN, {**GIA, "zone": "z_edge"}])
     out, held = wm.in_each_others_arms(MEADOW, placed, [["C_A", "C_B"], ["C_B", "C_G"]], set(), {})
-    assert len(held) == 2 and _between({"placed": out}, "C_A", "C_B") <= 0.46 and _between({"placed": out}, "C_B", "C_G") <= 0.56
+    assert len(held) == 2 and max(_between({"placed": out}, e, "C_B") for e in ("C_A", "C_G")) <= 0.56 and out["C_B"] == placed["C_B"]
 
 
 def test_the_sketch_says_who_touches_whom_only_among_more_than_two():
@@ -184,6 +254,8 @@ def test_what_somebody_carries_does_not_stand_in_its_place_too():
     def gone(*carried, more=()):
         out = ap.without_carried({"objects": [*record["objects"], *more]}, {"carried": list(carried)})
         return [o["objectId"] for o in out["objects"] if o.get(wm.LEFT_OUT)]
+    table = {"objectId": "table", "label": "Table"}
+    assert gone("basket of vegetables", more=[table]) == gone("toy table", more=[table]) == [], "no table is carried"
     assert gone("wooden back-carrier with two sacks and a red cord") == ["carrier"] and gone("umbrella") == []
     assert gone("bench", more=[{"objectId": "bench2", "label": "Bench"}]) == [], "which of the two nobody knows"
 
@@ -194,6 +266,8 @@ def test_what_somebody_carries_does_not_stand_in_its_place_too():
 def test_a_close_up_whose_focus_is_on_what_the_hands_hold_shows_them():
     shot = {"composition": "Only the face and the paper tag.", "focus": "The eyes, and the tag held in both hands."}
     assert words.hands_shown(shot, focus=True) and not words.hands_shown(shot)
+    for no in ("The door 손잡이.", "문 손잡이", "손님의 얼굴", "the second hand of the clock", "Her face; her hands stay out of frame."):
+        assert not words.hands_shown({"composition": "", "focus": no}, focus=True), no
     assert words.hands_shown({"composition": "얼굴과 꼬리표만.", "focus": "손에 들린 꼬리표"}, focus=True)
 
 
@@ -201,14 +275,57 @@ def test_a_room_goes_by_its_name_and_a_thing_by_words():
     record = {"rooms": [{"roomId": "L_HALL", "label": "the long hall"}, {"roomId": "L_SHED", "label": ""}]}
     assert wm.room_names(record) == {"L_HALL": "the long hall"}
     assert provider_text.clean("in L_HALL, beyond it L_SHED", wm.room_names(record)) == "in the long hall, beyond it the place"
-    assert provider_text.things_spoken("beside glove_rack at 2.35:1, C_MINA, a _x_ and Well_done") == "beside glove rack at 2.35:1, C_MINA, a _x_ and Well_done"
+    ids = provider_text.thing_ids({"objects": [{"objectId": "glove_rack", "label": "not_an_id"}, {"objectId": "bench"}]}, None)
+    assert ids == {"glove_rack"}
+    names = {**{k: k.replace("_", " ") for k in ids}, **wm.room_names(record)}
+    said = provider_text.known_spoken("From the L_HALL, beside glove_rack에, 'jisoo_92', a/glove_rack.png, my_glove_rack, glove_rack.", names)
+    assert said == "From the long hall, beside glove rack에, 'jisoo_92', a/glove_rack.png, my_glove_rack, glove rack."
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("on", [True, False])
 async def test_only_an_approved_picture_is_worded_so(monkeypatch, on):
-    monkeypatch.setattr(provider_text, "things_spoken", lambda text: text + " THINGS")
+    monkeypatch.setattr(provider_text, "known_spoken", lambda text, _names: text + " THINGS")
     monkeypatch.setattr(wm, "room_names", lambda _r: asked_for.append(1) or {})
     asked_for: list[int] = []
     state, asked = await draw(monkeypatch, approved_doc(), on=on)
     assert asked is not None and (" THINGS" in state.runs.frame["sentPrompt"]) is on and bool(asked_for) is on
+
+
+# --- the first picture is the first moment (paid test 5D-4, 2026-12-29) ----------------------------------------------------------
+
+
+def test_the_opening_has_the_last_word_over_what_the_whole_shot_does():
+    shot = {"entry_state": "Ana crouches by the water.", "composition": "They walk home, seen from behind.", "focus": "the door"}
+    now, before = words.lines(shot, ["Shelf"], opening_last=True), words.lines(shot, ["Shelf"])
+    assert now[0].startswith(words.WHOLE_SHOT) and "walk home" in now[0] and now[2] == f"{words.FIRST_MOMENT} “Ana crouches by the water.”"
+    assert before[0] == "“Ana crouches by the water.”" and before[2] == now[1] and "leave it out: Shelf" in now[1]
+    assert words.lines({"entry_state": "She waits."}, [], opening_last=True) == ["“She waits.”"]
+
+
+CACHE = {"objects": [{"objectId": "carrier", "label": "back-carrier with rice", "labelKo": "쌀가마를 얹은 지게"}, {"objectId": "willow", "label": "old willow tree", "labelKo": "버드나무"}]}
+
+
+@pytest.mark.parametrize("opening,later,hidden", [
+    ("오른쪽에 버드나무가 있다.", "가지를 젖히자 지게가 훤히 모습을 드러낸다.", {"carrier"}),
+    ("오른쪽에 버드나무가 있다.", "가지가 걷히며 드러난 지게 앞에서 멈춘다.", {"carrier"}),
+    ("버드나무 아래 지게가 서 있다.", "가지를 젖히자 지게가 모습을 드러낸다.", set()),
+    ("오른쪽에 버드나무가 있다.", "지게를 진 막동이 걷고, 두두리의 얼굴이 드러난다.", set()),
+    ("A willow tree stands on the right.", "He parts the branches to reveal the back-carrier with rice.", {"carrier"}),
+    ("A willow tree stands on the right.", "The back-carrier with rice comes into view.", {"carrier"}),
+    ("A willow tree stands on the right.", "He lifts the back-carrier with rice and his face appears.", set()),
+    ("A willow tree stands on the right.", "The moon reveals his face as he passes the back-carrier with rice.", set())])
+def test_what_the_shot_brings_to_light_is_hidden_in_its_first_picture(opening, later, hidden):
+    direction = {"shots": [{"shot_id": "S1", "scene_id": "A", "entry_state": opening, "composition": later}]}
+    assert words.comes_to_light(direction, "S1", CACHE) == hidden
+    marked = ap.without_hidden(CACHE, {"direction": direction}, "S1")["objects"]
+    assert {o["objectId"] for o in marked if o.get(wm.LEFT_OUT)} == hidden
+    direction["shots"].insert(0, {"shot_id": "S0", "scene_id": "A", "entry_state": "The back-carrier with rice stands there. 지게가 서 있다."})
+    assert words.comes_to_light(direction, "S1", CACHE) == set(), "it was seen before"
+
+
+def test_a_spot_at_a_door_puts_nobody_in_the_door():
+    record = {"openings": [{"label": "plank door of the mill"}], "rooms": [{"label": "Stream by the mill"}, {"label": "Inside the mill"}]}
+    said = "In frame: Ana in the plank door of the mill side of Stream by the mill, across the door from the plank door of the mill side of Inside the mill, kneeling"
+    assert fp.by_the_door(said, record) == "In frame: Ana in Stream by the mill, beside the plank door of the mill, kneeling"
+    assert fp.by_the_door("In frame: Ana in the kitchen", record) == "In frame: Ana in the kitchen" and fp.by_the_door(None, record) is None

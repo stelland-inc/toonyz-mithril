@@ -34,6 +34,9 @@ _EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\b(?:\s+(?
                         r"(?<!open )(?<!opens )(?<!opening )(?<!her )(?<!his )(?<!their )\bclosed eyes\b|\b(?:with|behind) (?:his |her |their )?closed eyes\b|"
                         r"잠든|잠들어\s*있|자고\s*있|\b(?<!not )(?<!half )(?<!half-)asleep\b|\b(?:is|are|lies|lie|lying|still|soundly) sleeping\b|\bsleeps\b", re.I)
 _HAND = re.compile(r"손|\b(?:hands?|fingers?|fists?|palms?|knuckles|thumbs?|fingertips?)\b", re.I)
+# ... which a door handle, a guest, a wrist watch and hands that stay out of the picture are not
+_NO_HAND = re.compile(r"손(?:잡이|님|목시계|수건|전등|수레|거울)|\bsecond hands?\b|\b(?:clock|watch)(?:'s)? hands?\b|\bhands? of (?:a|the) (?:clock|watch)\b|"
+                      r"\bno hands?\b|\bhands?\b[^.,;]{0,20}\b(?:out of (?:the )?(?:frame|picture|shot)|not (?:shown|seen|visible))|손[은이]?[^.,]{0,8}(?:보이지 않|안 보)", re.I)
 _OPENS = re.compile(r"문(?:을|짝을|이|짝이)?\s*(?:[가-힣]+\s+){0,3}?(?:밀어|당겨|벌컥|활짝|살짝)?\s*열(?:며|고|면서|어|린|려|리[는며고])|열린\s*(?:현관)?문|"
                     r"(?<!not )(?<!n't )(?<!never )(?<!without )(?<!to )\b(?:half-)?open(?:s|ing|ed)?\s+(?:(?!(?:at|by|in|near|on|to|and|behind|through|with|beside)\b)[\w'’-]+\s+){0,4}?door\b|"
                     r"\bdoor\b(?:(?!\b(?:not|never|eyes?|mouth)\b|n't)[^.,;]){0,30}?\b(?:open(?:s|ed)?|ajar)\b", re.I)
@@ -252,7 +255,8 @@ def eyes_shut(shot: dict[str, Any] | None) -> bool:
 
 def hands_shown(shot: dict[str, Any] | None, focus: bool = False) -> bool:
     """Whether the camera's own words have a hand in the picture; ``focus``: what they put in focus counts too."""
-    return any(_HAND.search(str((shot or {}).get(field) or "")) for field in (("composition", "focus") if focus else ("composition",)))
+    told = _HAND.search(str((shot or {}).get("composition") or ""))
+    return bool(told or (focus and _HAND.search(_NO_HAND.sub(" ", str((shot or {}).get("focus") or "")))))
 
 
 def _mentions(shot: dict[str, Any], name: str) -> bool:
@@ -288,8 +292,37 @@ def directed_spec(direction_doc: dict[str, Any] | None, shot_id: str, spec: dict
 # --- the request ----------------------------------------------------------------------------------------------------
 
 
-def lines(shot: dict[str, Any], left_out: list[str]) -> list[str]:
-    """The Direction's words for the request. ``left_out``: what they name that this camera does not see."""
+_KO_COMES = r"(?:이|가|도)\s(?:[가-힣]+\s){0,4}?(?:모습을\s)?(?:드러|나타나|나타난)"
+_KO_COME = r"(?:드러난|드러나는|나타난)\s(?:[가-힣]+\s){0,3}?"
+_EN_COMES = r"\b(?:\s(?:there|itself|slowly|finally|at last))?\s(?:(?:is|are) (?:finally |slowly |suddenly )?revealed|comes? into (?:view|sight)|appears?\b|emerges?\b)"
+_EN_COME = r"\breveal(?:s|ing|ed)?\s(?:(?!(?:and|as|that|while|behind|under|in|on|beside)\b)[\w'’-]+\s){0,4}?"
+
+
+WHOLE_SHOT = "How the whole shot is framed, from its start to its end; what somebody does or where they go in it comes later, and is not drawn:"
+FIRST_MOMENT = "This picture is the first moment, before any of that. Draw exactly this, with everybody in the pose it gives them:"
+
+
+def comes_to_light(direction: dict[str, Any] | None, shot_id: str, record: dict[str, Any]) -> set[str]:
+    """The things of the place that this shot itself brings to light, by its approved words after the opening ("he parts the branches, and
+    the carrier shows"): its first picture has them hidden still. Never what its opening, or that of a shot of the scene before it, names."""
+    shots = (direction or {}).get("shots") or []
+    shot = next((s for s in shots if s.get("shot_id") == shot_id), None)
+    if not shot:
+        return set()
+    told = " ".join(str(x) for x in (*(shot.get(k) or "" for k in ("composition", "focus", "camera_movement", "exit_state")),
+                                     *(a.get("instruction") or "" for a in shot.get("acting") or [] if isinstance(a, dict))))
+    out = {key for pattern, key in _names(record) if re.search(f"(?:{pattern}){_KO_COMES}|{_KO_COME}(?:{pattern})|(?:{pattern}){_EN_COMES}|{_EN_COME}(?:{pattern})", told, re.I)}
+    if out:
+        for s in shots[:shots.index(shot) + 1]:
+            if s.get("scene_id") == shot.get("scene_id"):
+                out -= {k for k, v in named({"entry_state": s.get("entry_state")}, record).items() if v["first"]}
+    return out
+
+
+def lines(shot: dict[str, Any], left_out: list[str], opening_last: bool = False) -> list[str]:
+    """The Direction's words for the request. ``left_out``: what they name that this camera does not see. ``opening_last``: the opening
+    has the last word: where the framing tells the whole shot, its end was drawn (paid test 5D-4, 2026-12-29: two who crouch by the
+    water walked home already)."""
     def quoted(field: str) -> str:
         return " ".join(str(shot.get(field) or "").split())
 
@@ -299,4 +332,6 @@ def lines(shot: dict[str, Any], left_out: list[str]) -> list[str]:
         out.append(f"Framing and focus; whatever moves or changes here comes later and is not in this picture yet: “{framed}”")
     if left_out:
         out.append(f"Named there, but out of this camera's view, so leave it out: {', '.join(left_out)}.")
+    if opening_last and framed:
+        out = [f"{WHOLE_SHOT} “{framed}”", *out[2:], f"{FIRST_MOMENT} {out[0]}"]
     return out

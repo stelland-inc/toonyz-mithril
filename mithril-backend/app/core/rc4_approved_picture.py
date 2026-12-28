@@ -24,10 +24,12 @@ Pure: no I/O, no settings, no model call.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from app.core import rc3_first_picture as first
 from app.core import rc3_scene_graph as sg
+from app.core import rc3_step4_words
 from app.core import rc4_direction_positions as positions
 from app.core import rc4_intent_mismatch as compared
 from app.core import rc4_position_names
@@ -333,15 +335,33 @@ def without_alone(record: dict[str, Any], picture: dict[str, Any], named: dict[s
     return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in gone else o for o in record["objects"]]}
 
 
+def without_hidden(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
+    """``record`` with the things marked that this very shot brings to light (``rc3_step4_words.comes_to_light``): the stolen rice stood in
+    plain sight in the picture that opens the shot in which it is found (paid test 5D-4, 2026-12-29)."""
+    from app.core import rc3_world_model as wm  # noqa: PLC0415 - as ``enabled``
+
+    hidden = rc3_step4_words.comes_to_light((direction_doc or {}).get("direction"), shot_id, record) & {str(o["objectId"]) for o in record.get("objects") or []}
+    return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in hidden else o for o in record["objects"]]} if hidden else record
+
+
+_SMALL = {"a", "an", "the", "of", "with", "and", "in", "on", "to", "its", "his", "her", "their"}
+
+
 def without_carried(record: dict[str, Any], picture: dict[str, Any]) -> dict[str, Any]:
     """``record`` with the thing marked that somebody of the picture has with them: the back-carrier on his shoulders stood under the
     willow too (free replay ko_b S02_SH06, 2026-12-29). Only where one thing of the place, and no more, may be the carried one."""
     from app.core import rc3_world_model as wm  # noqa: PLC0415 - as ``enabled``
     from app.core import rc4_clip_story  # noqa: PLC0415 - it reads this module
 
+    def of(name: str) -> set[str]:
+        return {w for w in re.findall(r"\w+", name.lower()) if w not in _SMALL}
+
+    def it(label: str, said: str) -> bool:  # every word of the place's name for it, and more than a bare "bed": a "doll bed" is no bed (review M1)
+        a, b = of(label), of(said)
+        return bool(a) and (a == b or (len(a) > 1 and a <= b and rc4_clip_story.same_thing(label, said)))
     gone = set()
     for said in picture["carried"]:
-        same = [str(o["objectId"]) for o in record.get("objects") or [] if o.get("label") and not o.get("doorOf") and rc4_clip_story.same_thing(str(o["label"]), said)]
+        same = [str(o["objectId"]) for o in record.get("objects") or [] if o.get("label") and not o.get("doorOf") and it(str(o["label"]), said)]
         gone |= set(same) if len(same) == 1 else set()
     return {**record, "objects": [{**o, wm.LEFT_OUT: True} if str(o["objectId"]) in gone else o for o in record["objects"]]} if gone else record
 
@@ -387,7 +407,8 @@ def differs(picture: dict[str, Any], plan: dict[str, Any] | None, record: dict[s
     used = plan.get("atThings") or {}
     at_things = {w: k for w, k in stands_at(picture, record).items() if w in spots and (used.get("things") or {}).get(w) == k}
     beside = [wm.at_their_things(record, spots, at_things, plan.get("doors") or {}, n, used.get("was"))[0] for n in range(used.get("sides") or 0)]
-    hugging = {who for pair in picture["touching"] for who in pair} if plan.get("together") else set()
+    joined = {frozenset(map(str, pair)) for pair in plan.get("pairs") or picture["touching"]} if plan.get("together") else set()
+    hugging = {who for pair in joined for who in pair}
     target = (inputs.get("camera") or {}).get("toward")
     shown = {str(it["id"]): it for it in plan["view"]["items"] if it["kind"] == "person"}
     asked = {str(c.get("entityId")) for c in spec.get("visibleCast") or []} if spec else set(shown)
@@ -417,7 +438,7 @@ def differs(picture: dict[str, Any], plan: dict[str, Any] | None, record: dict[s
             pass  # a foot in the gap: staging has them at that door
         elif there and there != wm.doorway_of(record, spot) and who not in hugging:
             add(IN_NO_DOORWAY, who=who, door=there)
-        elif (far := min(_apart(record, at, way[who], [way[o] for o in hugging - {who} if who in hugging and o in way])
+        elif (far := min(_apart(record, at, way[who], [way[o] for pair in joined if who in pair for o in pair - {who} if o in way])
                           for way in (spots, *beside))) > wm.APPROVED_REACH + 0.01:
             add(FAR, who=who, metres=round(far, 2))
         if who in shown and p["side"] in _SIDES:
@@ -430,8 +451,8 @@ def differs(picture: dict[str, Any], plan: dict[str, Any] | None, record: dict[s
         o = opening(key)
         if o is not None and o.get("kind") == "door" and wm.door_state(state) != (now := (plan.get("doors") or {}).get(o["openingId"])):
             add(DOOR, door=o["openingId"], approved=wm.door_state(state), planned=now)
-    if picture["touching"] and not plan.get("together"):
-        add(TOUCH, who=picture["touching"][0][0])
+    for pair in [p for p in picture["touching"] if frozenset(p) not in joined][:None if joined else 1]:
+        add(TOUCH, who=pair[0])
     if picture["restingOn"]:
         there = {str(it["id"]) for it in wm.view(whole(record), wm.pose_of(plan["camera"]), placed, plan.get("doors") or {}, plan.get("aspect") or 16 / 9)["items"]}
         for o in record.get("objects") or []:

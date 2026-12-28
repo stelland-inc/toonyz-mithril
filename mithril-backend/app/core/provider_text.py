@@ -86,12 +86,38 @@ def clean(text: str | None, names: dict[str, str]) -> str:
     return re.sub(r"[ \t]{2,}", " ", out).replace(" .", ".").replace(" ,", ",").replace("()", "").strip()
 
 
-_THING_ID = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+_THING_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
 
 
-def things_spoken(text: str) -> str:
-    """``text`` with a thing's or a door's ID said as words: "beside glove_rack" was sent as it is (free replay en_a, 2026-12-29)."""
-    return _THING_ID.sub(lambda m: m.group(0).replace("_", " "), text)
+def thing_ids(*docs: Any) -> set[str]:
+    """Every ID of a thing, a door or a spot in ``docs``: ``glove_rack``, never a file name or an account in somebody's words."""
+    out: set[str] = set()
+
+    def read(x: Any) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if isinstance(v, str) and str(k).lower().endswith("id") and _THING_ID.fullmatch(v):
+                    out.add(v)
+                read(v)
+        elif isinstance(x, list):
+            for v in x:
+                read(v)
+    for doc in docs:
+        read(doc)
+    return out
+
+
+def known_spoken(text: str, names: dict[str, str]) -> str:
+    """``text`` with the IDs of ``names`` said by name, also right before a Korean particle ("glove_rack에"), and "the" once. Nothing else
+    changes: "beside glove_rack" was sent as it is (free replay en_a, 2026-12-29), but "jisoo_92" on a sign is what the sign says."""
+    if not names:
+        return text
+    ids = "|".join(re.escape(k) for k in sorted(names, key=len, reverse=True))
+
+    def said(m: re.Match[str]) -> str:
+        name = names[m.group(2)]
+        return m.group(1) + (name[4:] if m.group(1) and name.lower().startswith("the ") else name)
+    return re.sub(rf"((?:\b[Tt]he )?)(?<![A-Za-z0-9_/.@-])({ids})(?![A-Za-z0-9_/@-]|\.[A-Za-z0-9])", said, text)
 
 
 def _kind(asset_id: str | None, role: str | None, default: str | None = "character") -> str | None:

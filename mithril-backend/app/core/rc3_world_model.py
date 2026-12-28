@@ -928,6 +928,7 @@ def doorway_lines(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str
 
 
 ARMS = 0.45  # metres between two people who hold each other
+HOLDS = 1.3  # ... and never farther than this: somebody lying is held by one who stands beside the bed
 INSIDE = 0.35  # metres from a doorway: one step back from the threshold
 
 
@@ -963,33 +964,49 @@ def held_close(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_fra
 
 
 def in_each_others_arms(record: dict[str, Any], placed: dict[str, dict[str, Any]], pairs: list[Any], stays: set[str],
-                        doors: dict[str, str]) -> tuple[dict[str, dict[str, Any]], list[tuple[str, str]]]:
+                        doors: dict[str, str], seen: set[str] | None = None) -> tuple[dict[str, dict[str, Any]], list[tuple[str, str]]]:
     """``placed`` with the approved pairs who touch each other within arm's length, however many others are in the picture, and the pairs
     it could do that for. ``held_close`` knows a picture of two only: with a third there, he held an arm whose owner was planned and
-    said to be four metres off (free replay ko_b S02_SH02, 2026-12-29). Who sits, lies, or ``stays`` (in a doorway, at a thing) is come
-    up to; two who both stay are left where they are."""
+    said to be four metres off (free replay ko_b S02_SH02, 2026-12-29). Who sits, lies, ``stays`` (in a doorway, at a thing) or is held by
+    more than one is come up to; two who both stay, and where there is no room beside them, are left where they are (review H2, H3). ``seen``: who is in the picture (None: all); nobody else is in the way of it: he hid under the
+    mat, on record right between the two, and they were left a metre apart."""
     out, held, busy = dict(placed), [], set()
-    for a, b in (tuple(map(str, pair)) for pair in pairs):
-        if a not in out or b not in out:
-            continue
-        p, q = out[a], out[b]
+    seen = set(placed) if seen is None else seen
+    pairs = [(a, b) for a, b in (tuple(map(str, pair)) for pair in pairs) if a in placed and b in placed]
+    held_by = {e: sum(e in pair for pair in pairs) for pair in pairs for e in pair}
+    for a, b in sorted(pairs, key=lambda pair: -max(held_by[e] for e in pair)):
         still = [e for e in (a, b) if e in stays or e in busy or out[e]["lying"] or out[e].get("posture") not in (None, "", "standing")]
-        far, reach = math.dist((p["x"], p["y"]), (q["x"], q["y"])), 0.8 if p["lying"] or q["lying"] else ARMS + (0.1 if still else 0.0)
-        if far > reach + 1e-6:
-            if not still:
-                near = held_close(record, out, [{"entity_id": a}, {"entity_id": b}], doors)
-            elif len(still) == 1 and not blocked(record, (p["x"], p["y"]), (q["x"], q["y"]), doors):
-                at, comes = out[still[0]], b if still[0] == a else a
-                x, y = (round(at[i] + (out[comes][i] - at[i]) * reach / far, 3) for i in ("x", "y"))
-                near = {**out, comes: {**out[comes], "x": x, "y": y, "room": room_of(record, (x, y)) or out[comes]["room"]}}
-            else:
-                near = None
-            if near is None:
-                continue
+        if not still and max(held_by[a], held_by[b]) > 1:
+            still = [a if held_by[a] >= held_by[b] else b]
+        reach = 0.8 if out[a]["lying"] or out[b]["lying"] else ARMS + (0.1 if still else 0.0)
+        near = out if _far(out, a, b) <= reach + 1e-6 else None
+        if near is None and not still:
+            near = held_close(record, out, [{"entity_id": a}, {"entity_id": b}], doors)
+            if near and any(_far(near, e, o) < BODY for e in (a, b) for o in seen & set(near) - {a, b}):  # right where a third one stands
+                near = next((x for w, to in ((a, b), (b, a)) if (x := _comes_up(record, placed, out, w, to, reach + 0.1, doors, seen))), None)
+        elif near is None and len(still) == 1:
+            near = _comes_up(record, placed, out, b if still[0] == a else a, still[0], reach, doors, seen)
+        if near is not None:
             out = near
-        held.append((a, b))
-        busy |= {a, b}
+            held.append((a, b))
+            busy |= {a, b}
     return out, held
+
+
+def _comes_up(record: dict[str, Any], spots: dict[str, dict[str, Any]], people: dict[str, dict[str, Any]], who: str, to: str, reach: float,
+              doors: dict[str, str], seen: set[str]) -> dict[str, dict[str, Any]] | None:
+    """``people`` with ``who`` beside ``to``, on their own side of any doorway, where there is room to stand, and no farther than a step
+    from the way between the two approved ``spots``; None where there is no such place."""
+    me, at = people[who], people[to]
+    here, others = (at["x"], at["y"]), [(q["x"], q["y"]) for e, q in people.items() if e in seen and e not in (who, to)]
+    a, b = ((spots[e]["x"], spots[e]["y"]) for e in (who, to))
+    toward = math.atan2(me["y"] - at["y"], me["x"] - at["x"])
+    for more in (0.0, 0.2, 0.35):
+        for turn in (0, 25, -25, 50, -50, 75, -75, 100, -100):
+            p = (round(here[0] + (reach + more) * math.cos(toward + math.radians(turn)), 3), round(here[1] + (reach + more) * math.sin(toward + math.radians(turn)), 3))
+            if _point_segment(p, a, b) <= APPROVED_REACH and _room_to_stand(record, me["room"], here, p, doors, others):
+                return {**people, who: {**me, "x": p[0], "y": p[1]}}
+    return None
 
 
 def a_step_back(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]], doors: dict[str, str],
@@ -2945,13 +2962,16 @@ def people_apart(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
     return out
 
 
-def people_lines(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
-    """WORLD's lines for ``people_apart``: how far apart the people stand, so a face-to-face moment is drawn as one."""
+def people_lines(record: dict[str, Any], plan: dict[str, Any], but: set[frozenset[str]] | frozenset[Any] = frozenset()) -> list[str]:
+    """WORLD's lines for ``people_apart``: how far apart the people stand, so a face-to-face moment is drawn as one. ``but``: pairs who
+    hold each other."""
     rooms = _rooms(record)
     placed = plan.get("placed") or {}
     stepped = plan.get("inDoorway") or {}
     out = []
     for p in people_apart(record, plan):
+        if frozenset((p["a"], p["b"])) in but:
+            continue
         if stepped.get("entityId") in (p["a"], p["b"]):
             me, other = (p["aName"], p["bName"]) if stepped["entityId"] == p["a"] else (p["bName"], p["aName"])
             if plan.get("inDoorways"):  # said once, with the person (``doorway_lines``)
@@ -3190,8 +3210,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                                             approved.get("way") or 0, approved.get("was"))
         in_door = next(({"who": e, "openingId": k} for e, k in sorted(doorways.items()) if doors.get(k) == "open"), None)
         framed = {str(f.get("entity_id") or f.get("entityId")) for f in in_frame}
-        placed, pairs = in_each_others_arms(record, placed, [p for p in approved.get("touching") or [] if set(p) <= framed],
-                                            {*doorways, *(approved.get("things") or {})}, doors)
+        apart, touching = placed, [p for p in approved.get("touching") or [] if set(p) <= framed]
+        placed, pairs = in_each_others_arms(record, placed, touching, {*doorways, *(approved.get("things") or {})}, doors, framed)
     spots = placed
 
     def allowed(people: dict[str, dict[str, Any]] | None) -> bool:
@@ -3205,6 +3225,12 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         placed = at_the_gap(record, placed, doors, {(o or {}).get("openingId"): who for key, who in shot["blockers"].items()
                                                     if (o := _opening_for(record, key) or _opening_for(record, by_zones.get(key)))},
                             shot["atGap"])
+        if pairs:  # who stands in the gap was taken out of the other's arms (review M3)
+            gap = set(shot["blockers"].values()) & set(placed)
+            together = in_each_others_arms(record, {**apart, **{e: placed[e] for e in gap}}, touching, {*doorways, *(approved.get("things") or {}), *gap}, doors, framed)
+            if together[1]:
+                placed, pairs = together
+                spots = placed
     prev_axis = None
     if previous and previous.get("ok"):
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
@@ -3301,7 +3327,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                         hides = HIDES * _hidden_behind(view(record, again, other, doors, aspect), in_frame)
                         if misses(again, other) + hides + OTHER_ORDER < fewest:
                             fewest, placed, camera = misses(again, other) + hides + OTHER_ORDER, other, again
-    if camera_room and shot.get("cameraZone") and _cannot_see(camera):
+    if camera_room and shot.get("cameraZone") and z and _cannot_see(camera):
         moved = _into_the_gap(record, placed, in_frame, doors, camera_room, tuple(z["at"]))
         again = solve(moved) if moved and allowed(moved) else camera
         if again.get("solved") and not _cannot_see(again):
@@ -3325,6 +3351,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                 best, camera, placed = cost, again, other
     # In each other's arms: where they would stand apart, brought together, the camera looking the same way as it did then
     together = held_close(record, placed, in_frame, doors) if shot.get("together") and planned(record) and approved is None else None
+    pairs = [(a, b) for a, b in pairs if _far(placed, a, b) <= max(_far(spots, a, b), ARMS) + 0.15 and _far(placed, a, b) <= HOLDS]
     if pairs:
         together = placed  # they stood so before the camera was chosen
     elif together:
