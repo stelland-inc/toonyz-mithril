@@ -899,12 +899,17 @@ describe('Rc3Script page', () => {
       );
 
     it('puts the script first: settings closed to one line, the review and the drafts beside the script', async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { genreHint: 'thriller' };
       showRuns([readyRunDoc('ws-run')]);
       renderStep();
       await waitFor(() => expect(screen.getByText('WORKSPACE STORY')).toBeTruthy());
       const settings = screen.getByTestId('script-settings');
       expect(within(settings).getByRole('button', { name: new RegExp(t('rc3_settings_change')) }).getAttribute('aria-expanded')).toBe('false');
-      expect(within(settings).getByText(DEFAULT_BRIEF_FORM.style)).toBeTruthy();
+      // The closed line names the genre, as the open fields do; the drawing style is set on the Sheets step (#1156).
+      const line = within(settings).getByRole('button', { name: new RegExp(t('rc3_settings_change')) });
+      expect(line.textContent).toContain(t('genre_thriller'));
+      expect(line.textContent).not.toContain(DEFAULT_BRIEF_FORM.style);
       expect(screen.getByTestId('script-editor').className).toContain('[grid-area:center]');
       const review = screen.getByTestId('script-review-column');
       expect(review.className).toContain('[grid-area:right]');

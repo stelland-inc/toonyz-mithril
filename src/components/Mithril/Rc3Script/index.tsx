@@ -216,6 +216,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
   const genreId = toWorkGenreId(pipelineSettings?.genreHint);
   const genre = WORK_GENRES.find((g) => g.id === genreId);
+  const genreText = pipelineSettingsLoaded ? t(genre ? genre.labelKey : "rc3_script_genre_none") : "";
   const goToStorySetup = () => {
     const stage = getStageIdByKey(projectType, "id-converter");
     if (stage !== undefined) setCurrentStage(stage);
@@ -611,7 +612,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             <span className="block text-small font-medium text-ink-muted">{t("rc3_script_genre")}</span>
             <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
               <span className="text-small text-ink" data-testid="rc3-script-genre">
-                {pipelineSettingsLoaded && t(genre ? genre.labelKey : "rc3_script_genre_none")}
+                {genreText}
               </span>
               <Button variant="secondary" size="sm" onClick={goToStorySetup}>
                 {t("rc3_script_genre_change")}
@@ -818,6 +819,7 @@ isRc3VoiceoverEnabled() ? (
         <div className="space-y-3">
           <ScriptSettings
             brief={savedBriefOf(form)}
+            genre={genreText}
             versions={versions}
             runLabel={(id) => formatRc3RunTag(runTags[id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
             narration={isRc3VoiceoverEnabled()}
