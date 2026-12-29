@@ -100,7 +100,8 @@ export function ApprovedPictureLine({ picture, imageKey, shotId }: { picture: Rc
     const why = picture.why ? NOT_USED[picture.why] : undefined;
     return (
       <p className="text-xs text-ink-muted" data-testid={`frame-approved-${shotId}`}>
-        {t("rc4_picture_not_used")} {why ? t(why) : ""}
+        {picture.why === "no_place_plan" ? "" : `${t("rc4_picture_not_used")} `}
+        {why ? t(why) : ""}
       </p>
     );
   }

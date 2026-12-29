@@ -67,7 +67,7 @@ def test_a_door_that_opened_is_told_how_it_stands_and_asked_one_fact_at_a_time(c
     (door,) = places
     assert (door["edge"], door["other"], door["moved"], door["state"]) == (edge, other, True, "open")
     told = ep.prompt(d, "SH1", names={}, said={}, found=NOBODY, beyond={}, doors=[], look=None, places=places)
-    assert f"hangs on the {edge} post of its doorway" in told and comes in told and f"never beside the {edge} post" in told
+    assert f"hangs on the {edge} post of its doorway" in told and comes in told and "never beside the post it hangs on" in told
     asked = _asked(d, places)
     assert list(asked) == ["end_ending", "end_place", "end_doorway", "end_hinge", "end_handle"]
     # asked for the fault: who only agrees with the question sends the picture back, and never lets a wrong door through
@@ -87,7 +87,9 @@ def test_a_door_at_rest_is_held_against_the_first_picture_and_a_shut_one_only_fo
 
 def test_a_sliding_door_has_no_hinge_to_ask_about():
     d, places = _doors(_does("open"), record=_place(look="sliding glass door"))
-    assert places[0]["edge"] is None and list(_asked(d, places))[2:] == ["end_doorway"] and ep.stands(places[0], places) is None
+    told = ep.stands(places[0], places)
+    assert places[0]["edge"] is None and list(_asked(d, places))[2:] == ["end_doorway", "end_slides"]
+    assert "It slides" in told and "hangs on" not in told and "handle" not in told
 
 
 def test_a_door_that_moves_is_asked_about_though_the_planned_camera_looks_past_it():
@@ -116,8 +118,74 @@ def test_a_picture_cut_closer_is_not_asked_how_wide_the_doorway_is():
     assert "end_doorway" not in _asked(d, places, closer=True) and "end_hinge" in _asked(d, places, closer=True)
 
 
-def test_without_the_place_or_its_camera_nothing_is_said_or_asked_and_the_request_is_as_before():
+def test_a_door_in_no_approved_place_is_asked_what_is_true_of_every_door():
+    """Many stories have no floor plan: none of the 88 stored shots with a door that moves was asked more than the one question of test 6D."""
     d, places = _doors(_does("open"))
+    assert places == ep.doors_at_end(d, "SH1", _place(), None)  # a place without the camera it is seen by
+    assert [(p["kind"], p["edge"], p["where"], p["moved"], p["wasShut"], p["state"]) for p in places] == [("hinged", None, None, True, True, "open")]
+    assert list(_asked(d, places))[2:] == ["end_doorway", "end_hinge", "end_handle"]
+    told = ep.prompt(d, "SH1", names={}, said={}, found=NOBODY, beyond={}, doors=[], look=None, places=places)
+    assert "one of the two upright posts" in told and "never on a line inside the opening" in told and "only if the first picture shows this doorway" in told
+    assert "None" not in told + "".join(q["question"] + q["correction"] for q in _asked(d, places).values())
+    d, places = _doors(_does("open"), door="ajar")
+    assert list(_asked(d, places))[2:] == ["end_doorway", "end_leaf"] and ep.stands(places[0], places) is None
+    d, places = _doors({**_does("close"), "to": "closed"}, door="open")
+    assert [p["state"] for p in places] == ["closed"] and list(_asked(d, places))[2:] == ["end_doorway"]
+
+
+def test_a_door_nobody_says_the_making_of_is_not_faulted_for_sliding():
+    """A plain "door" may be drawn as a sliding one: the first picture decides, and its open leaf is then no fault."""
+    d, places = _doors(_does("open"))
+    asked = _asked(d, places)
+    assert all("if this door slides" in asked[k]["question"] for k in ("end_hinge", "end_handle"))
+    assert "Where that is a door on hinges" in ep.stands(places[0], places)
+    d, places = _doors(_does("open"), record=_place())  # a place that says where it hangs is sure of it
+    assert not any("if this door slides" in q["question"] for q in _asked(d, places).values()) and "Where that is" not in ep.stands(places[0], places)
+
+
+def test_what_is_written_of_the_look_of_a_door_says_how_it_is_made(monkeypatch):
+    d, _ = _doors(_does("open"))
+    oid = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]["entry"]["openings"][0]["opening_id"]
+    monkeypatch.setattr(ep.rc3_state_review, "door_looks", lambda graph: {str(oid): "sliding glass door"})
+    places = ep.doors_at_end(d, "SH1")
+    assert places[0]["kind"] == "slides" and "slides" in ep.stands(places[0], places) and "end_slides" in _asked(d, places)
+
+
+def test_a_stopped_door_of_no_approved_place_keeps_its_own_words(monkeypatch):
+    d, _ = _doors(_does("open"))
+    oid = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]["entry"]["openings"][0]["opening_id"]
+    monkeypatch.setattr(ep.rc4_clip_story, "stopped_doors", lambda *a: [str(oid)])
+    places = ep.doors_at_end(d, "SH1")
+    assert places[0]["held"] and ep.stands(places[0], places) is None
+
+
+def test_a_door_of_the_approved_place_is_told_once():
+    for camera in (INSIDE, {**INSIDE, "yaw": 0.0}):  # in the picture, and behind the camera
+        assert len(_doors(_does("open"), record=_place(), camera=camera)[1]) == (camera is INSIDE)
+
+
+def _two(first, second):
+    """Two doors in no approved place, both opened in the shot."""
+    d, _ = _doors(_does("open"))
+    scene = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]
+    one = scene["geography"]["openings"][0]
+    scene["geography"]["openings"] = [{**one, "description": first}, {**one, "opening_id": "O_2", "description": second}]
+    scene["entry"]["openings"].append({**scene["entry"]["openings"][0], "opening_id": "O_2"})
+    scene["shots"][0]["events"].append({**_does("open"), "target": "O_2", "event_id": "EV_2"})
+    return ep.doors_at_end(d, "SH1")
+
+
+def test_doors_no_name_tells_apart_and_what_is_no_door_are_left_out():
+    assert [p["name"] for p in _two("Wooden door of the shed", "Iron gate of the yard")] == ["the wooden door", "Iron gate"]
+    assert _two("Wooden door", "wooden door") == []
+    # a name cut short is not one that fits the other door as well
+    assert [p["name"] for p in _two("Door to the kitchen", "Iron door to the yard")] == ["Door to the kitchen", "Iron door"]
+    assert [p["name"] for p in _two("Wooden door to the hall", "Old wooden door to the attic")][0] == "Wooden door to the hall"
+    assert [p["name"] for p in _two("Tall sash window overlooking the yard", "Iron gate of the yard")] == ["Iron gate"]
+
+
+def test_a_shot_no_door_moves_in_has_its_request_as_before():
+    d, places = _doors()
     assert places == [] and ep.doors_at_end(d, "SH1", _place(), None) == [] and ep.doors_at_end(d, "SH1") == []
     kw = {"names": {}, "said": {}, "found": NOBODY, "beyond": {}, "doors": [], "look": None}
     assert ep.prompt(d, "SH1", **kw) == ep.prompt(d, "SH1", **kw, places=[])
@@ -137,7 +205,7 @@ def test_a_door_that_stood_open_already_is_held_against_the_first_picture_that_s
     assert list(_asked(d, places))[2:] == ["end_doorway", "end_leaf"]
 
 
-@pytest.mark.parametrize("look", ["double doors", "쌍여닫이 나무문", "heavy curtain", "garage door", "trapdoor"])
+@pytest.mark.parametrize("look", ["double doors", "쌍여닫이 나무문", "heavy curtain", "garage door", "trapdoor", "tent flap", "Vinyl curtain door", "비닐 커튼 문"])
 def test_what_is_not_one_leaf_on_one_post_is_not_told_or_asked_as_such(look):
     d, places = _doors(_does("open"), record=_place(look=look))
     assert places[0]["edge"] is None and ep.stands(places[0], places) is None and list(_asked(d, places))[2:] == ["end_doorway"]

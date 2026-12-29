@@ -791,6 +791,17 @@ def test_rebuild_reference_ids_follows_the_direction_only_when_it_moved():
     assert core.rebuild_reference_ids(built, direction, "NOPE") is None
 
 
+def test_a_kept_shot_keeps_who_was_added_beside_its_own_list():
+    """A listener in the picture, or somebody who comes in later: a keep dropped them, and their sheet with them."""
+    direction, _ = _three_shots()
+    extras = {"X1": ["CHAR:LATE"]}
+    built = core.build_plan(SCRIPT, direction, {s["shot_id"]: 4 for s in direction["shots"]}, extras)
+    assert core.rebuild_reference_ids(built, direction, "X1", extras["X1"]) is None  # nothing moved
+    direction["shots"][1]["asset_ids"] = ["A9"]
+    refs = lambda e: core.rebuild_reference_ids(built, direction, "X1", e)["jobs"][1]["reference_ids"]  # noqa: E731
+    assert refs(extras["X1"]) == ["A9", "CHAR:LATE"] and refs(None) == ["A9"] and refs(["A9"]) == ["A9"]
+
+
 # --- #1027 S11: frame currency with the sheets it was drawn from -----------------------------
 
 _SHOT_CASES = json.loads(

@@ -119,6 +119,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_door_in_picture.py::door_hand": (V2, "calls", "what door_facts gives"),
     C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
     C + "rc4_end_picture.py::doors_at_end": (V2, "calls", "what door_facts gives (test 6D, 2026-12-29)"),
+    C + "rc4_end_picture.py::_doors_of_staging": (V2, "sg", "walk, dispatched: a door that moves and is in no approved place (2026-12-29)"),
     C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
     C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
     C + "rc4_approved_acting.py::_names": (V2, "sg", "names_for_shot, dispatched (2026-12-19)"),
@@ -454,6 +455,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_approved_clip.py::warnings": (CONSUMER, None, "of_shot, for the shots whose instruction was edited"),
     "app/api/routes/rc3_video_request_jobs.py::edit_rc3_video_prompt": (CONSUMER, None, "rc4_approved_clip.warnings"),
     W + "rc3_clip_generation.py::_start_shot": (STRUCTURAL, None, "_start_next, after a clip whose picture is not ready"),
+    C + "rc4_approved_clip.py::_never_comes": (AGREEMENT, None, "whether the staged events bring somebody into the shot"),
     C + "rc4_approved_clip.py::_doors_in": (AGREEMENT, None, "the staged arrival of who comes in later: by which opening"),
     # Spatial ownership, stage 5 (rc4_picture_from_approved_enabled): the first picture drawn from the approved positions.
     C + "rc4_approved_picture.py::of_shot": (AGREEMENT, None, "the walked start beside Direction's data; events only for who is just arriving in the first picture"),
@@ -961,6 +963,7 @@ EXERCISERS = {
             {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
     C + "rc4_end_picture.py::doors_at_end":
         lambda e: [rc4_end_picture.doors_at_end(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R", "x": 0.0, "y": 0.0}) for sid in e.shots],
+    C + "rc4_end_picture.py::_doors_of_staging": lambda e: [rc4_end_picture._doors_of_staging(_told(e), sid, None) for sid in e.shots],
     C + "rc4_clip_story.py::taken_out_in": lambda e: [rc4_clip_story.taken_out_in(_told(e), sid, "x") for sid in e.shots],
     C + "rc3_frame_prompt.py::now_is": lambda e: [rc3_frame_prompt.now_is(e.doc, sid) for sid in e.shots],
     C + "rc4_approved_acting.py::_names": lambda e: [rc4_approved_acting._names(_told(e), sid) for sid in e.shots],
@@ -1052,6 +1055,7 @@ EXPECTED = {
     C + "rc4_door_in_picture.py::door_hand": {"walk"},
     C + "rc4_end_picture.py::needed": {"walk"},
     C + "rc4_end_picture.py::doors_at_end": {"walk"},
+    C + "rc4_end_picture.py::_doors_of_staging": {"walk"},
     C + "rc4_clip_story.py::taken_out_in": {"walk"},
     C + "rc3_frame_prompt.py::now_is": {"walk"},
     C + "rc4_approved_acting.py::_names": {"names_for_shot"},

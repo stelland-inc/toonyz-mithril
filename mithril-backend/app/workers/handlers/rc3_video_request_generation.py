@@ -516,6 +516,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
         }
         extras: dict[str, list[str]] = {}
         dropped: dict[str, list[str]] = {}
+        frame_assets: dict[str, list[str]] = {}
         if settings.rc3_frame_refs_in_clip_enabled:
             # The frame's characters the shot's list lacks (listeners, POV subjects) also go to
             # the clip, so frame and clip draw from the same sheets.
@@ -523,7 +524,15 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 frame.get("shot_id"): list(frame.get("asset_ids") or [])
                 for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []
             }
+        if from_approved:
+            # Who only comes in during the shot is in no list of its picture: where Direction left them out of the shot's own list too, the
+            # clip had to make up their looks (a stored story, 2026-12-29). First in line where not all fit: the picture shows the others.
+            for shot_id, late in rc4_approved_clip.late_sheets(direction_doc, sources).items():
+                frame_assets[shot_id] = [*late, *frame_assets.get(shot_id, [])]
+        if frame_assets:
             extras, dropped = rc3_video.frame_reference_extras(direction, frame_assets)
+        if dropped:
+            logger.warning("[RC3-VIDEO-REQUEST] No room for the pictures of: %s", dropped)
         plan = rc3_video.build_plan(script, direction, lengths, extras)
         plan_errors, waived = rc3_video.plan_errors(
             plan,

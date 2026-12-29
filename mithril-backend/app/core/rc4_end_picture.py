@@ -16,7 +16,19 @@ import json
 import re
 from typing import Any
 
-from app.core import rc3_frame_prompt, rc3_step4_words, rc3_world_model, rc4_clip_story, rc4_close_look, rc4_object_look
+from app.core import (
+    rc3_frame_prompt,
+    rc3_state_review,
+    rc3_step4_words,
+    rc3_world_model,
+    rc4_clip_story,
+    rc4_close_look,
+    rc4_door_kind,
+    rc4_object_look,
+)
+from app.core import rc3_scene_graph as sg
+from app.core.rc3_handoff_carry import short_door
+from app.core.rc4_door_kind import HINGED, SLIDES, UNSURE
 
 VERSION = "rc4.endpicture.v1"
 WRONG = "END_PICTURE_WRONG"
@@ -187,38 +199,71 @@ def cut(box: list[int] | None, width: int, height: int, by: float) -> tuple[int,
 DOOR_SEEN = 0.01  # of the picture: a doorway smaller than this shows no hinge and no handle
 LEAF_TURNED = 0.25  # of the leaf's length: how much nearer or farther its free edge is before a picture shows it taller or shorter
 # What a doorway can hold that is not one leaf on one upright post: nothing is said or asked of its hinges.
-_NOT_ONE_LEAF = re.compile(r"쌍여닫이|양여닫이|양문|양쪽\s*문|두\s*짝|접이|차고|커튼|장막|휘장|발\s*문|해치|뚜껑|주렴"
-                           r"|\b(?:double|twin|paired|french|saloon|folding|accordion|garage|overhead|two\s+leaves|gates|half[- ]door|dutch|stable|curtains?|drapes?|flaps?|trapdoor|hatch|bead(?:ed)?|portcullis|drawbridge)\b", re.I)
+_NOT_ONE_LEAF = re.compile(r"쌍여닫이|양여닫이|양문|양쪽\s*문|두\s*짝|접이|차고|발\s*문|해치|뚜껑|주렴|(?:커튼|장막|휘장)\s*문"
+                           r"|\b(?:double|twin|paired|french|saloon|folding|accordion|garage|overhead|two\s+leaves|gates|half[- ]door|dutch|stable|trapdoor|flaps?|curtains?\s+doors?|hatch|bead(?:ed)?|portcullis|drawbridge)\b", re.I)
 
 
 def doors_at_end(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None = None,
                  camera: dict[str, Any] | None = None, aspect: float = 16 / 9) -> list[dict[str, Any]]:
     """The doors of the approved place that the last picture shows, as the camera of the first picture sees them:
-    ``[{name, where, moved, wasShut, held, state, edge, other, into, depth, way, edgeOn}]``. ``edge``: the post of its doorway a door hangs on,
+    ``[{key, name, kind, where, moved, wasShut, held, state, edge, other, into, depth, way, edgeOn}]``. ``edge``: the post of its doorway a door hangs on,
     None for one that slides, has two leaves or whose hinges the place does not say; ``into``: the side of the wall its leaf opens to, "here"
     or "beyond", None where the place does not say or the camera is in neither room; ``depth``: whether its free edge is "nearer" or "farther"
     than its hinges, None where hardly; ``way``: where its open leaf stretches from there. A door of the camera's own room that
     moves in the shot is one of them also where the planned camera looks past it: the approved words had it in the middle of the picture, and
-    so it was drawn (test 6D). Which post it hangs on is then still sure, how its leaf stretches is not. [] without the place or its camera."""
+    so it was drawn (test 6D). Which post it hangs on is then still sure, how its leaf stretches is not. A door that moves by staging and is
+    in no approved place (many stories have none, and none of their doors was asked about) is one of them too, with nothing known of its hinges."""
     if not record or not camera:
-        return []
+        return _doors_of_staging(direction_doc, shot_id, None)
     pose, out = rc3_world_model.pose_of(camera), []
     facts = [d for d in rc4_clip_story.door_facts(direction_doc, shot_id, record, camera) if d["id"]]
     states = {d["id"]: rc3_world_model.door_state(d["end"]) for d in facts}
     seen = {i["id"]: i["box"] for i in rc3_world_model.view(record, pose, {}, states, aspect, DOOR_SEEN)["items"] if i["kind"] == "opening"}
-    here = camera.get("room")
+    here, known = camera.get("room"), _doors_of_staging(direction_doc, shot_id, record)
     for d in facts:
         box, state = seen.get(d["id"]), states[d["id"]]
         if not box and not (d["way"] and d["edge"] and here in d["rooms"]):  # (no edge: it is behind the camera)
             continue
         o = rc3_world_model._opening_for(record, d["id"])
-        edge = None if _NOT_ONE_LEAF.search(f"{d['name']} {d['look']} {o.get('label') or ''} {o.get('labelKo') or ''}") else d["edge"]
+        said = [d["name"], d["look"], str(o.get("label") or ""), str(o.get("labelKo") or "")]
+        edge = None if _NOT_ONE_LEAF.search(" ".join(said)) or rc4_door_kind.cloth(*said) else d["edge"]
+        kind = HINGED if edge else rc4_door_kind.kind(*said) or UNSURE  # (a place that says where a door hangs is sure of it)
         leaf = rc3_world_model.leaf_seen(record, o, pose, state, aspect) if box and edge else None
         into = None if here not in d["rooms"] or not o.get("swingInto") else "here" if o["swingInto"] == here else "beyond"
-        out.append({"name": d["name"], "where": rc3_world_model._screen_word(box["uc"]) if box else None, "moved": bool(d["way"]),
+        out.append({"key": d["key"], "name": d["name"], "kind": kind, "where": rc3_world_model._screen_word(box["uc"]) if box else None, "moved": bool(d["way"]),
                     "wasShut": rc3_world_model.door_state(d["state"]) == "closed", "held": d["held"], "state": state, "edge": edge,
                     "other": {"left": "right", "right": "left"}.get(edge), "into": into, "depth": _leaf_depth(record, o, pose, state) if leaf and into else None,
                     "way": (leaf or {}).get("way"), "edgeOn": bool((leaf or {}).get("edgeOn"))})
+    return [*out, *known]
+
+
+def _doors_of_staging(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The doors that move in this shot by staging alone and are none of the approved place's (``record``, None where there is none). Not one
+    whose words name no door, nor one that no name tells from another of the scene."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return []
+    scene, state = sg._scene(graph), rc3_world_model.door_state
+    index = next(i for i, x in enumerate(scene.get("shots") or []) if x.get("shot_id") == shot_id)
+    walked = sg.walk(sg.up_to_shot(graph, index))[0]
+    start, end = (dict(walked[i].get("openings") or {}) for i in (index, index + 1))
+    moved = [k for k, was in start.items() if state(end.get(k, was)) != state(was)]
+    if not moved:
+        return []
+    called, looks, held, out = rc3_state_review.door_names(graph), rc3_state_review.door_looks(graph), set(rc4_clip_story.stopped_doors(direction_doc, shot_id)), []
+    told = {str(o.get("opening_id")): str(o.get("description") or "") for o in (scene.get("geography") or {}).get("openings") or []}
+    short, nouns, full = short_door(called), {k: rc4_door_kind.noun(v) for k, v in called.items()}, [v.strip().casefold() for v in called.values()]
+    for key in moved:
+        name = str(called.get(str(key)) or "").strip().rstrip(".")
+        kind = rc4_door_kind.kind(name, told.get(str(key)) or "", looks.get(str(key)) or "")
+        if not name or not kind or full.count(called[str(key)].strip().casefold()) > 1:
+            continue
+        if record and rc4_clip_story._the_door(record, direction_doc, shot_id, key, len(start)):
+            continue
+        words = set(nouns[str(key)].casefold().split())  # "Door" of "Door to the kitchen" would be the iron door to the yard as well
+        alone = not any(words <= set(re.findall(r"[\w'-]+", v.casefold())) for k, v in called.items() if str(k) != str(key))
+        out.append({"key": key, "name": short.get(str(key)) or (nouns[str(key)] if alone else name), "kind": kind, "where": None, "moved": True, "wasShut": state(start[key]) == "closed",
+                    "held": key in held, "state": state(end.get(key, start[key])), "edge": None, "other": None, "into": None, "depth": None, "way": None, "edgeOn": False})
     return out
 
 
@@ -241,10 +286,16 @@ def _this_door(door: dict[str, Any], doors: list[dict[str, Any]]) -> str:
 
 
 def stands(door: dict[str, Any], doors: list[dict[str, Any]]) -> str | None:
-    """How a hinged door that opened or closed during the shot, and is not shut when it ends, stands in the last picture."""
-    if not door["moved"] or not door["wasShut"] or door["held"] or door["state"] == "closed" or not door["edge"]:
+    """How a door that opened during the shot, and is not shut when it ends, stands in the last picture. ``edge`` None: on which post it hangs
+    is not known, and still it hangs on one of the two."""
+    if not door["moved"] or not door["wasShut"] or door["held"] or door["state"] == "closed" or door["kind"] == UNSURE:
         return None  # (how a stopped door stands is said by ``must_be``; one that stood open shows its hinges in the first picture)
     name, edge, other = _this_door(door, doors), door["edge"], door["other"]
+    shown = "" if door["where"] else " (All this only if the first picture shows this doorway: where it does not, no door is added.)"
+    opens = f"{name[:1].upper()}{name[1:]} stands {'open' if door['state'] == 'open' else 'partly open'} by now."
+    if door["kind"] == SLIDES:
+        return (f"{opens} It slides: its leaf has moved sideways in its own plane, flat along the wall. It never turns out of the wall as a door on hinges "
+                f"does. The doorway is as wide as in the first picture and in the same place.{shown}")
     comes = {"here": " From that post it comes out into this room, on the camera's side of the wall",
              "beyond": " From that post it goes back into the space beyond the doorway, on the far side of the wall"}.get(door["into"]) or ""
     turned = {"nearer": ", its free edge nearer to the camera and drawn taller than the edge it hangs on",
@@ -252,12 +303,14 @@ def stands(door: dict[str, Any], doors: list[dict[str, Any]]) -> str | None:
     looks = ("; seen from here it is almost edge-on, a narrow upright shape at that post" if door["edgeOn"] else
              f"; seen from here it stretches to the {door['way']} of that post, clear of the opening" if door["way"] == edge else
              f"; seen from here it stretches to the {door['way']} of that post, across part of the opening" if door["way"] else "")
-    comes = f"{comes}{turned}{looks}." if comes else ""
-    shown = "" if door["where"] else " (All this only if the first picture shows this doorway: where it does not, no door is added.)"
-    return (f"{name[:1].upper()}{name[1:]} stands {'open' if door['state'] == 'open' else 'partly open'} by now. Its leaf hangs on the {edge} post of its doorway "
-            f"over its whole height, and on nothing else: never on a line inside the opening.{comes} Its handle is at the free edge, "
-            f"never beside the {edge} post. The doorway is as wide as in the first picture and in the same place: its {edge} post and its {other} post "
-            f"stand where they stood, and no wall, post or panel has come between them.{shown}")
+    comes = f"{comes}{turned}{looks}." if comes and edge else ""
+    hangs = (f"the {edge} post of its doorway" if edge else
+             "one of the two upright posts of its doorway, the one the first picture shows its hinges at or the one away from its handle,")
+    posts = f"its {edge} post and its {other} post stand" if edge else "both its posts stand"
+    made = "Its leaf hangs on" if edge else "It is made as the first picture shows it. Where that is a door on hinges, its leaf hangs on"
+    return (f"{opens} {made} {hangs} over its whole height, and on nothing else: never on a line inside the opening.{comes} A handle at one of its "
+            f"edges is at the free edge, never beside the post it hangs on. The doorway is as wide as in the first picture and in the same place: {posts} "
+            f"where they stood, and no wall, post or panel has come between them.{shown}")
 
 
 def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any) -> list[dict[str, Any]]:
@@ -270,18 +323,27 @@ def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any) -> list
                            f"it or not. Against the image “{first}”, is that opening clearly narrower or wider, or has one of its posts moved to another "
                            "place on the wall? (unsure if people hide it or it is out of the picture)", "no",
                            f"the doorway of {name} is exactly as wide as in the first picture, with both its posts where they stood"))
-        if door["state"] == "closed" or not edge:
+        if door["state"] == "closed" or door["kind"] == UNSURE:
+            continue
+        if door["kind"] == SLIDES:
+            if door["moved"]:
+                out.append(ask("end_slides", f"Does the leaf of {name} stand turned out of the wall, as a door on hinges does, rather than flat along the wall? "
+                               "(unsure if it is hidden or out of the picture)", "no", f"the leaf of {name} slides flat along its wall and never turns out of it"))
             continue
         if not door["moved"] or not door["wasShut"]:  # it stood open in the first picture, which shows where it hangs
-            out.append(ask("end_leaf", f"Does the open leaf of {name} hang on another edge of its doorway than in the image “{first}”, or stand on another side of the "
-                           "wall? (unsure if it is hidden)", "no", f"the leaf of {name} hangs and stands as in the first picture"))
+            if edge or door["moved"]:
+                out.append(ask("end_leaf", f"Does the open leaf of {name} hang on another edge of its doorway than in the image “{first}”, or stand on another side "
+                               "of the wall? (unsure if it is hidden or out of the picture)", "no", f"the leaf of {name} hangs and stands as in the first picture"))
             continue
-        out.append(ask("end_hinge", f"Find the upright edge on which the open leaf of {name} turns, where the leaf meets the doorway. Is that edge anywhere else than "
-                       f"at the {edge} post of the doorway: part of the way across the opening, or at the {other} post? (unsure if it is hidden or out of the picture)", "no",
-                       f"the leaf of {name} hangs on the {edge} post of its doorway, never on a line inside the opening"))
+        or_other = "" if edge else ", or if this door slides, folds or lifts instead of turning on hinges"  # no text says how it is made
+        line = (f"Is that edge anywhere else than at the {edge} post of the doorway: part of the way across the opening, or at the {other} post?" if edge else
+                "Is that edge part of the way across the opening, with a stretch of the opening on both sides of it, rather than at one of the two posts of the doorway?")
+        out.append(ask("end_hinge", f"Find the upright edge on which the open leaf of {name} turns, where the leaf meets the doorway. {line} (unsure if it is hidden "
+                       f"or out of the picture{or_other})", "no", f"the leaf of {name} hangs on {f'the {edge} post' if edge else 'one of the two posts'} of its doorway, never on a "
+                       "line inside the opening"))
         out.append(ask("end_handle", f"Find the handle, ring or knob on the open leaf of {name}. Is it beside the edge on which the leaf turns, rather than near the "
-                       "free edge that swings? (unsure if no handle shows)", "no",
-                       f"the handle of {name} is at the free edge of its leaf, away from the {edge} post"))
+                       f"free edge that swings? (unsure if no handle shows{or_other})", "no",
+                       f"the handle of {name} is at the free edge of its leaf, away from the {f'{edge} ' if edge else ''}post it hangs on"))
     return out
 
 

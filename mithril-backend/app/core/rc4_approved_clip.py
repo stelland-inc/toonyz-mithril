@@ -46,12 +46,19 @@ def enabled(settings: Any) -> bool:
 
 def drawn(frame: dict[str, Any] | None) -> str | None:
     """How the frame's current picture was drawn: ``AS_APPROVED``; ``HELD`` where the last try to draw it so was stopped, or what is
-    recorded is of another picture; None for one drawn the older way."""
+    recorded is of another picture; None for one drawn the older way. A picture whose place nobody planned was asked for by the same
+    approved positions, in words alone: only the layout that would show them beforehand is missing. A person approves it as every other, and a
+    clip told the older way knew neither who comes in later nor how it ends (every shot of the two stored stories without a plan)."""
     mark = (frame or {}).get("approvedPicture")
-    if not isinstance(mark, dict) or mark.get("status") == rc4_approved_picture.NOT_USED:
+    if not isinstance(mark, dict):
         return None
-    if mark.get("status") == rc4_approved_picture.AS_APPROVED and mark.get("imageKey") and mark["imageKey"] == (frame or {}).get("imageKey"):
+    unplanned = mark.get("status") == rc4_approved_picture.NOT_USED and mark.get("why") == rc4_approved_picture.NO_PLAN
+    if mark.get("status") == rc4_approved_picture.NOT_USED and not unplanned:
+        return None
+    if (unplanned or mark.get("status") == rc4_approved_picture.AS_APPROVED) and mark.get("imageKey") and mark["imageKey"] == (frame or {}).get("imageKey"):
         return rc4_approved_picture.AS_APPROVED
+    if unplanned:
+        return None  # a picture chosen again since: no try was stopped
     return rc4_approved_picture.HELD
 
 
@@ -75,18 +82,27 @@ def of_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any
     start, end = states[index], states[index + 1]
     later = [*picture["later"], *(w for w in picture["hidden"] if w not in picture["later"])]
     others = sorted(set(start.get("characters") or {}) - set(picture["people"]) - set(later))  # of the scene, and not in this shot
+    picture_facts = {f["who"]: f for f in compared.of_shot(direction_doc, shot_id) or [] if f["what"] == compared.IN_PICTURE and f["when"] == compared.START}
     ending = (rc4_direction_positions.of_shot(direction_doc, shot_id) or {}).get(rc4_direction_positions.END) or {}
     here = {str(p.get("who")) for p in ending.get("people") or [] if p.get("here") is True}
     stay = [w for w in later if w in here and _in_sight(w, picture, start, end, sg._openings(scene))]
-    return {"picture": picture, "later": later, "stay": stay, "others": others, "comesBy": _doors_in(staged, later, start, picture["hidden"], sg._openings(scene)),
+    return {"picture": picture, "later": later, "stay": stay, "others": others,
+            "unseen": [w for w in others if _never_comes(w, staged, w in here and _in_sight(w, picture, start, end, sg._openings(scene)), picture_facts)], "comesBy": _doors_in(staged, later, start, picture["hidden"], sg._openings(scene)),
             "doorNames": rc3_state_review.door_names(graph),
             "ends": _ends(compared.of_shot(direction_doc, shot_id) or [], picture, later, start, end)}
 
 
+def _never_comes(who: str, staged: dict[str, Any], seen_last: bool, facts: dict[str, dict[str, Any]]) -> bool:
+    """Whether nothing of either side has somebody, who is in no list of the picture, come into the shot: staging lets them do nothing that
+    brings them there, they are not in sight when it ends, and both say that they are not in the picture."""
+    comes = any(str(e.get("actor")) == who and e.get("verb") in (*_COMES_BY, "open") for e in staged.get("events") or [])
+    return not comes and not seen_last and facts.get(who, {}).get("status") == compared.AGREE
+
+
 _OUT_OF_SIGHT = re.compile(
-    r"(?:화면|프레임|시야)\s*(?:밖|바깥)|보이지\s*않|안\s*보이|목소리만|소리만|혼자|홀로|(?:만|뿐)\s*(?:보이|보인|남)"
+    r"(?:화면|프레임|시야)\s*(?:밖|바깥)|보이지\s*않|안\s*보이|목소리만|소리만|기척|발소리|실루엣|그림자(?!\s*(?:속|진|가\s*진))|혼자|홀로|(?:만|뿐)\s*(?:보이|보인|남)"
     r"|\b(?:off|out\s+of|outside)[- ]?(?:the\s+)?(?:screen|frame|shot|view|sight|camera|picture)\b|\b(?:unseen|alone|offscreen|invisible)\b"
-    r"|\b(?:not|no\s+longer)\s+(?:seen|visible|in\s+(?:the\s+)?(?:frame|shot|view|picture|sight))\b|\bonly\b.{0,40}\b(?:heard|voice|visible)\b|\bvoice\s+only\b", re.I)
+    r"|\b(?:not|no\s+longer)\s+(?:seen|visible|in\s+(?:the\s+)?(?:frame|shot|view|picture|sight))\b|\bonly\b.{0,40}\b(?:heard|voice|visible)\b|\bvoice\s+only\b|\b(?:silhouettes?|footsteps?)\b|(?<!in )(?<!in the )\bshadows?\b", re.I)
 
 
 def _in_sight(who: str, picture: dict[str, Any], start: dict[str, Any], end: dict[str, Any], openings: dict[str, Any]) -> bool:
@@ -169,6 +185,7 @@ def loaded(direction_doc: dict[str, Any] | None, storyboard_doc: dict[str, Any] 
     # The last picture is drawn from, and checked against, the words of the last moment: who they do not name may not be in it, nor
     # anybody for sure where they say that somebody is out of sight, only heard, or alone.
     return {**made, KEY: {k: {**clip, "order": [str(w) for w in sg.in_frame_of(made, k) or []],
+                              "unseen": [w for w in clip["unseen"] if (name := (said_names or {}).get(w)) and not rc4_clip_story._named(ends[k], [name])],
                               "stay": [w for w in clip["stay"] if not _OUT_OF_SIGHT.search(ends[k]) and (name := (said_names or {}).get(w)) and rc4_clip_story._named(ends[k], [name])]}
                           for k, clip in clips.items()}}
 
@@ -179,6 +196,17 @@ def in_the_last_picture(direction_doc: dict[str, Any] | None, shot_id: str) -> s
     no last picture (stage 6D, 2026-12-29). Who is gone or
     shut out again by then, or is not surely in it, shows in neither picture for sure, and still needs their sheet."""
     return set((of(direction_doc, shot_id) or {}).get("stay") or [])
+
+
+def late_sheets(direction_doc: dict[str, Any] | None, sources: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+    """``{shot_id: [CHAR asset]}``: who comes in during each approved shot and has a drawn sheet."""
+    return {k: found for k, clip in ((direction_doc or {}).get(KEY) or {}).items()
+            if (found := [a for w in clip["later"] if (sources.get(a := f"CHAR:{w}") or {}).get("imageRef")])}
+
+
+def never_seen(direction_doc: dict[str, Any] | None, shot_id: str) -> set[str]:
+    """Who is of the scene and surely not in this shot (``_never_comes``), nor named by its last moment: behind a wall all the while. Asked for with their sheet, a clip of a still camera no longer opened on its approved picture (a stored story, 2026-12-29)."""
+    return set((of(direction_doc, shot_id) or {}).get("unseen") or [])
 
 
 def seen_early(clip: dict[str, Any] | None, found: dict[str, list[dict[str, str]]]) -> dict[str, list[dict[str, str]]]:
