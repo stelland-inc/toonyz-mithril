@@ -32,6 +32,7 @@ from app.providers.image.openai import TEXT_TO_VIDEO, draw_provider, draw_provid
 from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
+from app.services import picture_price
 from app.services.firestore import get_job_queue_service, get_prop_design_sheet_service
 from app.services.image_processor import make_blank_page
 from app.services.s3 import download_image, generate_prop_design_sheet_filename, upload_image
@@ -122,6 +123,7 @@ async def process_prop_design_sheet_generation(
 
     try:
         # === CHECKPOINT 1: Before preparing ===
+        await picture_price.use_project_model(job.project_id)
         await check_cancellation(job_id)
 
         # Get API key

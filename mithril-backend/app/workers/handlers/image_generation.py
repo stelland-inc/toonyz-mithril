@@ -27,6 +27,7 @@ from app.core.validators import validate_image_output
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
+from app.services import picture_price
 from app.services.firestore import get_job_queue_service, get_image_frame_service
 from app.services.s3 import download_image, generate_image_filename, upload_image
 from app.observability import bind_job_context
@@ -113,6 +114,8 @@ async def process_image_generation(
     try:
         # === CHECKPOINT 1: Before preparing ===
         await check_cancellation(job_id)
+
+        await picture_price.use_project_model(job.project_id)  # before the key check reads who draws
 
         # Get API key
         api_key = _get_api_key(job, custom_api_key)

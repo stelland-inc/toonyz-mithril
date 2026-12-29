@@ -76,3 +76,16 @@ describe('callSeedreamImage', () => {
     await expect(callSeedreamImage(params)).rejects.toThrow(message);
   });
 });
+
+describe('the project choice (#1200 D5)', () => {
+  it('outranks the server setting, and the task setting outranks it', () => {
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'seedream');
+    expect(resolveImageRoute('location_image', 'g', false, 'nano_banana')).toMatchObject({ provider: 'gemini', model: 'gemini-3-pro-image' });
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'gemini');
+    expect(resolveImageRoute('location_image', 'g', false, 'seedream').provider).toBe('seedream');
+    expect(resolveImageRoute('location_image', 'g', false, 'dall-e').provider).toBe('gemini');
+    vi.stubEnv('LOCATION_IMAGE_PROVIDER', 'openai');
+    expect(resolveImageRoute('location_image', 'g', false, 'seedream').provider).toBe('openai');
+    vi.unstubAllEnvs();
+  });
+});

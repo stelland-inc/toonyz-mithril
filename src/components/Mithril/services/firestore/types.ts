@@ -145,6 +145,9 @@ export interface Rc3BriefLogEntry {
   by: string;
 }
 
+/** #1200: who draws the project's pictures. Missing: the server's default. */
+export type ImageModelChoice = 'seedream' | 'nano_banana';
+
 export interface PipelineSettings {
   targetDuration?: string;
   genreHint?: string;
@@ -176,6 +179,8 @@ export interface PipelineSettings {
    * means not set, and the older sources apply.
    */
   rc3ArtStyle?: string;
+
+  imageModel?: ImageModelChoice;
 
   /**
    * #861 — per-project LLM provider override for the Story Adaptation and

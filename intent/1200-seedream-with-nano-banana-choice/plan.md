@@ -112,8 +112,8 @@ Seedream only once the setting is added.
 ## Open questions
 
 - Is Seedream good enough to be the production default? (step 5)
-- How does the RC3 page know that a project is adult? The frontend has a per-request mark, but the backend's RC3 draws
-  do not read one.
+- Adult projects (step 8): answered. No adult project type maps to RC3 (`toRc3ProjectType`), so the picker, on the
+  RC3 Sheets page, never shows for one and no lock was built.
 
 ## Rejected alternatives
 

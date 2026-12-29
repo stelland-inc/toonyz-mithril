@@ -7359,3 +7359,6 @@ rc3_demo_cuts_count,저장하려면 컷이 정확히 {needed}개여야 합니다
 rc3_demo_cuts_short,모든 클립은 0.5초 이상이어야 합니다.,,Every clip must be at least 0.5 seconds.
 rc3_demo_save_conflict,영상이 교체되었습니다. 페이지를 새로고침해 주세요.,,The video was replaced. Reload the page.
 rc3_demo_save_failed,컷을 저장하지 못했습니다. 다시 시도해 주세요.,,The cuts could not be saved. Please try again.
+rc3_image_model,이미지 모델,,Image model
+rc3_image_model_hint,새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.,,Only new pictures change. Mixing models can change the style.
+rc3_image_model_switch,Nano Banana로 바꾸기,,Switch to Nano Banana

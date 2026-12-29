@@ -115,6 +115,7 @@ from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness, video_frames
+from app.services import picture_price
 from app.services import rc3_places as rc3_places_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -261,6 +262,7 @@ async def process_rc3_clip(job_id: str) -> dict:
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
     bind_job_context(job)
+    await picture_price.use_project_model(job.project_id)
     runs = get_rc3_run_service()
     ids = (
         job.project_id,

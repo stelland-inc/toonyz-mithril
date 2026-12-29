@@ -62,7 +62,7 @@ export interface UseRc3PlacePlan {
 }
 
 /** `style`: the art style chosen for the project, in the words every other sheet is drawn with. */
-export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runId: string | null = null, style = ''): UseRc3PlacePlan {
+export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runId: string | null = null, style = '', imageModel?: string): UseRc3PlacePlan {
   const [read, setRead] = useState<{ key: string; view: PlacePlanView } | null>(null);
   const [failure, setFailure] = useState<UseRc3PlacePlan['failure']>(null);
   const [sending, setSending] = useState<string | null>(null);
@@ -91,7 +91,8 @@ export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runI
     return () => {
       current = false;
     };
-  }, [on, projectId, runId, again]);
+    // ``imageModel``: the price on the card is that model's, so a change reads it again.
+  }, [on, projectId, runId, again, imageModel]);
 
   useEffect(() => {
     if (!working && !drawing) return;

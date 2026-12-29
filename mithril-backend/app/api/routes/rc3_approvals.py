@@ -917,6 +917,7 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         "storyboardUsd": JOB_ESTIMATE_USD["rc3_storyboard"],
         # What one keyframe is estimated at: a redraw button says how many it draws and for how much.
         "frameUsd": picture_price.frame_usd(),
+        "imageModels": picture_price.page_models(),
         # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
         "clipCost": clip_cost(settings),
         # #1120: with the CD-109 gate on, a judgement is a review reason the director accepts, not a block. Sent only

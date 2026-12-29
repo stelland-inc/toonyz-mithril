@@ -10,6 +10,7 @@ import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
 import { resolveImageRoute } from "@/lib/ai/routing";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { canWriteProject } from "@/lib/projectAccess";
+import { getPipelineSettings } from "@/components/Mithril/services/firestore/pipelineSettings";
 import { checkSpend } from "@/lib/credits/spendCheck";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
@@ -158,7 +159,10 @@ export async function POST(request: NextRequest) {
     // 12-17: the text-to-video flow's place sheets are drawn by OpenAI or Seedream (only that flow: its page sends the
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
-    if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider !== "gemini") {
+    const flow = request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO;
+    // #1200: the project's picture model, read only after its access check above.
+    const imageModel = flow && projectId ? (await getPipelineSettings(projectId)).imageModel : undefined;
+    if (flow && resolveImageRoute(FLOW_TASK, MODEL_ID, false, imageModel).provider !== "gemini") {
       let home: { base64: string; mimeType: string } | null = null;
       const homeName = typeof body.homeName === "string" && body.homeName.trim() ? body.homeName.trim() : "the home";
       if (typeof body.homeReferenceUrl === "string" && body.homeReferenceUrl) {
@@ -170,6 +174,7 @@ export async function POST(request: NextRequest) {
         }
       }
       const { response, route, usage, attempts } = await callImage(FLOW_TASK, {
+        imageModel,
         params: {
           model: MODEL_ID,
           contents: home

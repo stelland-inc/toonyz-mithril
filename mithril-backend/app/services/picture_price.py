@@ -2,10 +2,36 @@
 for $0.06 to $0.09). ``credit_limit`` is pure and holds the two prices; the route is read here."""
 
 from app.core import credit_limit
+from app.core.model_routing import IMAGE_CHOICE, IMAGE_CHOICES
 
 KEYFRAME = "keyframe_image"
 # The task a page's picture of a place is drawn as (``rc3_background_views``).
 PLACE = "location_image"
+
+
+async def use_project_model(project_id: str | None) -> None:
+    """#1200: from here on in this job or request, pictures follow the project's choice. Call it after the access check."""
+    from app.services.firestore import get_rc3_run_service
+
+    IMAGE_CHOICE.set(await get_rc3_run_service().get_image_model(project_id) if project_id else None)
+
+
+def page_models() -> dict:
+    """What the page's picker shows: the server's own model, whether Seedream has a key, and one keyframe's price for
+    each choice (a ``<TASK>_PROVIDER`` setting outranks a choice, so it is priced through the route)."""
+    from app.config import get_settings
+
+    frame, before = {}, IMAGE_CHOICE.get()
+    try:
+        for choice in (None, *IMAGE_CHOICES):
+            IMAGE_CHOICE.set(choice)
+            frame[choice] = drawn_by(KEYFRAME)
+    finally:
+        IMAGE_CHOICE.set(before)
+    server = frame.pop(None)
+    return {"default": "nano_banana" if server == "gemini" else server,
+            "seedream": bool(get_settings().ark_api_key),
+            "frameUsd": {choice: credit_limit.picture_usd(provider) for choice, provider in frame.items()}}
 
 
 def drawn_by(task: str, text_to_video: bool = True) -> str:

@@ -499,6 +499,7 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
     approval. Only approved sheets drawn from the asset's current sheet reach frames and clips."""
     _require_state_refs()
     await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
+    await picture_price.use_project_model(request.project_id)
     if request.action not in _STATE_SHEET_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown state sheet action {request.action!r}")
     runs = get_rc3_run_service()
@@ -642,6 +643,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
     (paid), or read the Character Bible's ability attributes as suggestions."""
     _require_abilities()
     await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-17), P0-4g (SR-26)
+    await picture_price.use_project_model(request.project_id)
     if request.action not in _ABILITY_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown ability action {request.action!r}")
     runs = get_rc3_run_service()
@@ -895,6 +897,7 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
 
     _require_zone_views()
     await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
+    await picture_price.use_project_model(request.project_id)
     if request.action not in _VIEW_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown background view action {request.action!r}")
     if not request.background_id:

@@ -27,7 +27,7 @@
  */
 
 import { ADULT_HEADER } from '@/lib/ai/adultRequest';
-import { SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
+import { GEMINI_IMAGE_PRO_MODEL, SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
 import { OPENAI_IMAGE_MODEL } from '@/lib/ai/openaiImage';
 
 export { OPENAI_IMAGE_MODEL };
@@ -275,9 +275,15 @@ export interface ImageRoute {
  * The provider and model for a picture task: `<TASK>_PROVIDER`, else the family of `<TASK>_MODEL`, else
  * `IMAGE_DRAW_PROVIDER` unless auto (the switch #1163 shipped), else `AI_DEFAULT_PROVIDER` when it is openai or gemini,
  * else auto (OpenAI when its key is set). `geminiModel` is the route's model before
- * the migration. An adult request follows `NSFW_IMAGE_PROVIDER`, default Gemini.
+ * the migration. An adult request follows `NSFW_IMAGE_PROVIDER`, default Gemini. `choice` is the project's picture
+ * model (#1200, D5): the task's own settings outrank it, and it outranks the server's.
  */
-export function resolveImageRoute(task: ImageTask, geminiModel: string, adult = false): ImageRoute {
+export function resolveImageRoute(
+  task: ImageTask,
+  geminiModel: string,
+  adult = false,
+  choice?: string
+): ImageRoute {
   if (!(IMAGE_TASKS as readonly string[]).includes(task)) {
     throw new AiRoutingConfigError(`Unknown AI image task "${task}".`);
   }
@@ -290,6 +296,10 @@ export function resolveImageRoute(task: ImageTask, geminiModel: string, adult = 
     return { task, provider, model: fits ? envModel : provider === 'openai' ? OPENAI_IMAGE_MODEL : geminiModel };
   }
   const explicit = explicitDrawProvider(envKey(task, 'PROVIDER'));
+  if (!explicit && !envModel) {
+    if (choice === 'seedream') return { task, provider: 'seedream', model: SEEDREAM_IMAGE_MODEL };
+    if (choice === 'nano_banana') return { task, provider: 'gemini', model: GEMINI_IMAGE_PRO_MODEL };
+  }
   const provider =
     explicit ??
     (modelFamily(envModel) === 'seedream' ? 'seedream' : familyProvider(envModel)) ??

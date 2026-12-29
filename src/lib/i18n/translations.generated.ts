@@ -7343,6 +7343,9 @@ export const TRANSLATIONS = {
   rc3_demo_cuts_short: { ko: "모든 클립은 0.5초 이상이어야 합니다.", en: "Every clip must be at least 0.5 seconds." },
   rc3_demo_save_conflict: { ko: "영상이 교체되었습니다. 페이지를 새로고침해 주세요.", en: "The video was replaced. Reload the page." },
   rc3_demo_save_failed: { ko: "컷을 저장하지 못했습니다. 다시 시도해 주세요.", en: "The cuts could not be saved. Please try again." },
+  rc3_image_model: { ko: "이미지 모델", en: "Image model" },
+  rc3_image_model_hint: { ko: "새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.", en: "Only new pictures change. Mixing models can change the style." },
+  rc3_image_model_switch: { ko: "Nano Banana로 바꾸기", en: "Switch to Nano Banana" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

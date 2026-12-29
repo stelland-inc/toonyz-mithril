@@ -45,7 +45,8 @@ for vision), pending the owner's confirmation. No task ever defaults to a model 
 How a task resolves (``route_for``):
 
 - provider: ``<TASK>_PROVIDER`` (not "auto") > the family of ``<TASK>_MODEL`` > the task's legacy pin when set
-  explicitly or to a non-default value (for pictures: ``IMAGE_DRAW_PROVIDER`` unless "auto") > ``AI_DEFAULT_PROVIDER``
+  explicitly or to a non-default value (for pictures: the project's choice, ``IMAGE_CHOICE``, then
+  ``IMAGE_DRAW_PROVIDER`` unless "auto") > ``AI_DEFAULT_PROVIDER``
   when the task accepts it > auto (OpenAI when ``OPENAI_API_KEY`` is set, else Gemini). So
   ``AI_DEFAULT_PROVIDER=anthropic`` moves text tasks only; pictures and vision follow the key. Pictures resolve in
   the same order on the frontend (``src/lib/ai/routing.ts``): ``<TASK>_PROVIDER`` > ``IMAGE_DRAW_PROVIDER`` >
@@ -67,6 +68,7 @@ today's model, so with ``AI_DEFAULT_PROVIDER=gemini`` every call is exactly what
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -79,6 +81,11 @@ NEON = "gemini-4-neon"  # the id the M-7 trial sent (job e10a23b5…, booked $1.
 SUNBURST = OPENAI_IMAGE_MODEL
 OWNER_MODELS = frozenset({SOL, TERRA, NEON, SUNBURST})
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
+
+# #1200 D5: the project's picture model (``settings/pipeline.imageModel``). A job or route sets it once
+# (``picture_price.use_project_model``); every draw, price and booking after that reads it through ``route_for``.
+IMAGE_CHOICES = {"seedream": ("seedream", SEEDREAM_IMAGE_MODEL), "nano_banana": ("gemini", GEMINI_IMAGE_PRO_MODEL)}
+IMAGE_CHOICE: ContextVar[str | None] = ContextVar("project_image_model", default=None)
 
 PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 IMAGE_PROVIDERS = frozenset({"openai", "gemini", "seedream"})  # "seedream" is never a default or auto
@@ -419,6 +426,8 @@ def route_for(task: str, *, settings: Any | None = None) -> Route:
     legacy = (spec.legacy_provider, spec.legacy_model)
 
     provider = _explicit_provider(settings, task, spec)
+    if not provider and spec.kind == "image" and (chosen := IMAGE_CHOICES.get(IMAGE_CHOICE.get())):
+        return Route(task, *chosen, None, None)  # D5: the task's own settings > the project's choice > the server's
     if not provider and spec.legacy_provider and _pinned(settings, legacy):
         provider = (_value(settings, spec.legacy_provider) or str(_field_default(spec.legacy_provider) or "gemini")).lower()
     if not provider:

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ImageModelChoice } from '@/components/Mithril/services/firestore/types';
 import { useEffect, useMemo, useState } from "react";
 
 /** Owner decision R3: the server's rates for estimating what a clip action may cost. */
@@ -140,6 +141,8 @@ export interface Rc3ServerConfig {
   storyboardUsd?: number;
   /** What drawing one keyframe is estimated at. */
   frameUsd?: number;
+  /** #1200: the server's own picture model, whether Seedream has a key there, and one keyframe's price per choice. */
+  imageModels?: { default: string; seedream: boolean; frameUsd: Record<ImageModelChoice, number> };
   /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
   clipCost?: Rc3ClipCostRates;
 }

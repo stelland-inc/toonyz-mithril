@@ -30,6 +30,8 @@ export interface ImageRequest {
   attempts?: AiAttempt[];
   /** An adult (NSFW) project's picture: it follows `NSFW_IMAGE_PROVIDER`, default Gemini (OpenAI refuses it). */
   adult?: boolean;
+  /** The project's picture model (#1200), for a route that has a project. */
+  imageModel?: string;
 }
 
 export interface ImageResult {
@@ -65,9 +67,10 @@ export function imageRouteFor(
   task: ImageTask,
   geminiModel: string,
   customGeminiKey?: string | null,
-  adult = false
+  adult = false,
+  choice?: string
 ): ImageRoute {
-  const route = resolveImageRoute(task, geminiModel, adult);
+  const route = resolveImageRoute(task, geminiModel, adult, choice);
   return route.provider === 'seedream' && customGeminiKey ? { task, provider: 'gemini', model: geminiModel } : route;
 }
 
@@ -88,7 +91,13 @@ export function imageKeyMissingMessage(task: ImageTask, geminiModel: string, adu
 
 /** Draw one picture with the provider the task's switch names. Throws the provider's error, as before. */
 export async function callImage(task: ImageTask, request: ImageRequest): Promise<ImageResult> {
-  const route = imageRouteFor(task, request.params.model, request.geminiApiKey, request.adult);
+  const route = imageRouteFor(
+    task,
+    request.params.model,
+    request.geminiApiKey,
+    request.adult,
+    request.imageModel
+  );
   const attempts: AiAttempt[] = [];
   const started = new Date();
   const record = (attempt: AiAttempt) => {

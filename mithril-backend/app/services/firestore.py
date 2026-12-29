@@ -8344,6 +8344,18 @@ class Rc3RunService:
         value = (snapshot.to_dict() or {}).get("rc3ArtStyle") if snapshot.exists else None
         return value if isinstance(value, str) else ""
 
+    async def get_image_model(self, project_id: str) -> str | None:
+        """``imageModel`` from ``settings/pipeline`` (#1200), None when not set. Read only; a failed read raises."""
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("settings")
+            .document("pipeline")
+            .get()
+        )
+        value = (snapshot.to_dict() or {}).get("imageModel") if snapshot.exists else None
+        return value if isinstance(value, str) else None
+
     async def get_project(self, project_id: str) -> dict | None:
         """The project doc. Read only."""
         snapshot = await self.db.collection("projects").document(project_id).get()

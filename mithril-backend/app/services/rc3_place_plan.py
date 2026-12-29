@@ -27,7 +27,7 @@ from typing import Any
 from app.core import rc3_place_names
 from app.core import rc3_place_plan as core
 from app.core.model_routing import FIXED_ROUTES, fixed_route
-from app.services import rc3_step3_fill
+from app.services import picture_price, rc3_step3_fill
 
 logger = logging.getLogger(__name__)
 
@@ -558,6 +558,7 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
         api_key = get_settings().gemini_api_key or ""
         if not api_key:
             raise PlanRefused(NO_KEY)
+        await picture_price.use_project_model(project_id)
         group = await _group(project_id, claimed["place"])
         wanted = {p["pictureId"] for p in pictures_open(group, claimed.get("only"))}
         todo = [p for p in core.picture_order(group) if p["pictureId"] in wanted][:claimed["count"]]

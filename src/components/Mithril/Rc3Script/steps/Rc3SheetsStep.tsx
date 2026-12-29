@@ -58,6 +58,7 @@ import { PlacePlanCard, plannedPlace } from '../components/PlacePlanCard';
 import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
 import { personName, personViews, textIn } from '../utils/step3Records';
 import ArtStyleField from '../components/ArtStyleField';
+import ImageModelField, { SwitchToNanoBanana } from '../components/ImageModelField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -263,7 +264,7 @@ export default function Rc3SheetsStep() {
 
   // Owner decisions 2026-12-19: one card per character and version, filled in and approved before the drawing.
   const placePlanOn = config?.placePlan === true;
-  const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null, sheets.styleText);
+  const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null, sheets.styleText, step.imageModel);
   // The pictures just drawn are the places' own pictures too (the server saves them so): the list reads them again.
   const drawingPlaces = placePlan.drawing;
   const wasDrawingPlaces = useRef(false);
@@ -725,6 +726,14 @@ export default function Rc3SheetsStep() {
               onSave={step.saveArtStyle}
             />
           )}
+          {step.projectId && config?.imageModels && (
+            <ImageModelField
+              key={step.projectId}
+              saved={step.imageModel}
+              models={config.imageModels}
+              onSave={step.saveImageModel}
+            />
+          )}
           {step.projectId && (
             <StyleProfilePanel
               projectId={step.projectId}
@@ -878,6 +887,9 @@ export default function Rc3SheetsStep() {
                               {t(state.overPicture ? 'rc3_sheets_last_attempt_failed' : 'rc3_sheets_failed')}:{' '}
                               {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : jobFailureText(state.error, language)}
                               {state.overPicture && ` ${t('rc3_sheets_earlier_picture_kept')}`}
+                              <div className="mt-2 empty:hidden">
+                                <SwitchToNanoBanana current={step.imageModel ?? config?.imageModels?.default} onSave={step.saveImageModel} />
+                              </div>
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
@@ -1186,7 +1198,12 @@ export default function Rc3SheetsStep() {
                       {placePlanOn && row.kind === 'background' && (
                         // Owner, 2026-12-19: what is in this place and what its doors open onto, worked out from the script.
                         <div className={cn('px-6 py-5 empty:hidden', !planned && !planFirst && 'border-t border-line')}>
-                          <PlacePlanCard place={row.id} plan={placePlan} before={row.imageRef} />
+                          <PlacePlanCard
+                            place={row.id}
+                            plan={placePlan}
+                            before={row.imageRef}
+                            switchModel={<SwitchToNanoBanana current={step.imageModel ?? config?.imageModels?.default} onSave={step.saveImageModel} />}
+                          />
                         </div>
                       )}
                       {row.kind === 'background' && !(planned && planned.opensOnto.length > 0) && sheets.rows.filter((other) => other.kind === 'background').length > 1 && (
