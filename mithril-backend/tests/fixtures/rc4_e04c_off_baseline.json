@@ -2,7 +2,7 @@
  "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
-   "config": "acb92fe5ffa66b203a4413fe47a59fa6c9d105c43b3a245945a218a5712f7d81",
+   "config": "16cc2c4b1e1111634d65d13d45dcea354d200a1feeff0ad2bbda964949c280f4",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -41,7 +41,7 @@
    ]
   },
   "config:records": {
-   "config": "46790c7dca8ff229ba5668f246f8585926ed0efa8fa8d8369ab571dbbb3650e7",
+   "config": "f7a969fb7492b2c310c7de6a26530356eb73619345303dde170aab67f59e7d48",
    "keys": [
     "backgroundSetText",
     "clipCost",

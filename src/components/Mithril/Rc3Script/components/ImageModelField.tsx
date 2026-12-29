@@ -11,7 +11,7 @@ import type { ImageModelChoice } from '../../services/firestore/types';
 export const IMAGE_MODEL_NAMES: Record<string, string> = {
   seedream: 'Seedream 4.5',
   nano_banana: 'Nano Banana Pro',
-  openai: 'OpenAI',
+  openai: 'GPT Image 2.6',
 };
 
 interface Props {
@@ -43,11 +43,7 @@ export default function ImageModelField({ saved, models, onSave }: Props) {
         <NativeSelect value={value} onChange={(event) => void pick(event.target.value as ImageModelChoice)}>
           {(models.seedream || value === 'seedream') && <option value="seedream">{IMAGE_MODEL_NAMES.seedream}</option>}
           <option value="nano_banana">{IMAGE_MODEL_NAMES.nano_banana}</option>
-          {value === 'openai' && (
-            <option value="openai" disabled>
-              {IMAGE_MODEL_NAMES.openai}
-            </option>
-          )}
+          {(models.openai || value === 'openai') && <option value="openai">{IMAGE_MODEL_NAMES.openai}</option>}
         </NativeSelect>
       </Field>
       <p className="text-xs leading-relaxed text-ink-subtle">{t('rc3_image_model_hint')}</p>
@@ -60,10 +56,10 @@ export default function ImageModelField({ saved, models, onSave }: Props) {
   );
 }
 
-/** #1200 D4: offered beside a failed Seedream draw. It saves the choice only; the person draws again. */
+/** #1200 D4: offered beside a failed Seedream or GPT Image draw. It saves the choice only; the person draws again. */
 export function SwitchToNanoBanana({ current, onSave }: { current?: string; onSave: Props['onSave'] }) {
   const { t } = useLanguage();
-  if (current !== 'seedream') return null;
+  if (current !== 'seedream' && current !== 'openai') return null;
   return (
     <Button
       variant="secondary"

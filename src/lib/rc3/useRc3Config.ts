@@ -141,8 +141,8 @@ export interface Rc3ServerConfig {
   storyboardUsd?: number;
   /** What drawing one keyframe is estimated at. */
   frameUsd?: number;
-  /** #1200: the server's own picture model, whether Seedream has a key there, and one keyframe's price per choice. */
-  imageModels?: { default: string; seedream: boolean; frameUsd: Record<ImageModelChoice, number> };
+  /** #1200: the server's own picture model, whether Seedream and OpenAI have a key there, and one keyframe's price per choice. */
+  imageModels?: { default: string; seedream: boolean; openai?: boolean; frameUsd: Record<ImageModelChoice, number> };
   /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
   clipCost?: Rc3ClipCostRates;
 }

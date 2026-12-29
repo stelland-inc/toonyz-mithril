@@ -298,6 +298,7 @@ export function resolveImageRoute(
   const explicit = explicitDrawProvider(envKey(task, 'PROVIDER'));
   if (!explicit && !envModel) {
     if (choice === 'seedream') return { task, provider: 'seedream', model: SEEDREAM_IMAGE_MODEL };
+    if (choice === 'openai') return { task, provider: 'openai', model: OPENAI_IMAGE_MODEL };
     if (choice === 'nano_banana') return { task, provider: 'gemini', model: GEMINI_IMAGE_PRO_MODEL };
   }
   const provider =

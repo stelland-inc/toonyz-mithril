@@ -84,7 +84,8 @@ ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
 
 # #1200 D5: the project's picture model (``settings/pipeline.imageModel``). A job or route sets it once
 # (``picture_price.use_project_model``); every draw, price and booking after that reads it through ``route_for``.
-IMAGE_CHOICES = {"seedream": ("seedream", SEEDREAM_IMAGE_MODEL), "nano_banana": ("gemini", GEMINI_IMAGE_PRO_MODEL)}
+IMAGE_CHOICES = {"seedream": ("seedream", SEEDREAM_IMAGE_MODEL), "nano_banana": ("gemini", GEMINI_IMAGE_PRO_MODEL),
+                 "openai": ("openai", OPENAI_IMAGE_MODEL)}
 IMAGE_CHOICE: ContextVar[str | None] = ContextVar("project_image_model", default=None)
 # #1200 D7: an adult project's pictures stay on Gemini, whatever any setting or choice says.
 IMAGE_ADULT: ContextVar[bool] = ContextVar("project_is_adult", default=False)

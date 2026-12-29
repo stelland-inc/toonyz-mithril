@@ -87,7 +87,7 @@ import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from 
 import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { useImageModelSetting } from "../../MithrilContext";
-import { IMAGE_MODEL_NAMES, SwitchToNanoBanana } from "./ImageModelField";
+import ImageModelField, { IMAGE_MODEL_NAMES, SwitchToNanoBanana } from "./ImageModelField";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { PromptSources, type Rc3PromptSource } from "./PromptSources";
@@ -1202,6 +1202,9 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       </ReviewPanel>
       )}
 
+      {showGrid && !stale && config?.imageModels && (
+        <ImageModelField saved={imageModel} models={config.imageModels} onSave={saveImageModel} />
+      )}
       {showGrid && !stale && <KeyframeStartPanel api={keyframes} onOpenShot={showFrame} />}
 
       {showGrid && storyboard.storyboard && (

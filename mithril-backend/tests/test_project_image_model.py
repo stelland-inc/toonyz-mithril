@@ -34,8 +34,24 @@ def test_the_choice_outranks_the_server_for_every_picture_task(task):
     IMAGE_CHOICE.set("seedream")
     route = route_for(task, settings=_settings(image_draw_provider="gemini"))
     assert (route.provider, route.model) == ("seedream", model_routing.SEEDREAM_IMAGE_MODEL)
+    IMAGE_CHOICE.set("openai")
+    route = route_for(task, settings=_settings())
+    assert (route.provider, route.model) == ("openai", model_routing.OPENAI_IMAGE_MODEL)
     # the task's own setting still wins (D5)
     assert route_for(task, settings=_settings(**{f"{task}_provider": "gemini"})).provider == "gemini"
+
+
+def test_the_page_offers_openai_with_its_key_and_price(monkeypatch):
+    from app import config
+    from app.core.credit_limit import OPENAI_FRAME_USD
+    from app.providers.image import openai
+
+    for key in ("", "k"):
+        settings = _settings(ark_api_key="", openai_api_key=key)
+        monkeypatch.setattr(config, "get_settings", lambda: settings)
+        monkeypatch.setattr(openai, "get_settings", lambda: settings)
+        models = picture_price.page_models()
+        assert models["openai"] is bool(key) and models["frameUsd"]["openai"] == OPENAI_FRAME_USD
 
 
 def test_an_unknown_value_is_no_choice():

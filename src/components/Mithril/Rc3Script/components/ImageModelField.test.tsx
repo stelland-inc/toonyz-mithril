@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import ImageModelField, { SwitchToNanoBanana } from './ImageModelField';
 
-const models = { default: 'seedream', seedream: true, frameUsd: { seedream: 0.07, nano_banana: 0.17 } };
+const models = { default: 'seedream', seedream: true, frameUsd: { seedream: 0.07, nano_banana: 0.17, openai: 0.1 } };
 const show = (ui: React.ReactElement) => render(<LanguageProvider>{ui}</LanguageProvider>);
 
 describe('ImageModelField (#1200)', () => {
@@ -23,10 +23,17 @@ describe('ImageModelField (#1200)', () => {
     expect(screen.getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['nano_banana']);
   });
 
-  // D4: the switch saves the choice and nothing else; it takes no draw callback, so it cannot start a second draw.
-  it('after a failed Seedream draw, only saves the choice', () => {
+  it('offers GPT Image where the server has its key, and saves it', () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    const { rerender } = show(<SwitchToNanoBanana current="seedream" onSave={onSave} />);
+    show(<ImageModelField models={{ ...models, openai: true }} onSave={onSave} />);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'openai' } });
+    expect(onSave).toHaveBeenCalledWith('openai');
+  });
+
+  // D4: the switch saves the choice and nothing else; it takes no draw callback, so it cannot start a second draw.
+  it.each(['seedream', 'openai'])('after a failed %s draw, only saves the choice', (current) => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = show(<SwitchToNanoBanana current={current} onSave={onSave} />);
     fireEvent.click(screen.getByTestId('rc3-switch-image-model'));
     expect(onSave.mock.calls).toEqual([['nano_banana']]);
     rerender(<LanguageProvider><SwitchToNanoBanana current="nano_banana" onSave={onSave} /></LanguageProvider>);

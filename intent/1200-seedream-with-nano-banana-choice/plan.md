@@ -12,7 +12,7 @@ Part 1 adds the Seedream engine and is tried on sandbox. Part 2 adds the picker.
 |---|---|
 | D1 | Model: `seedream-4-5-251128`. 5.5 is untested and not planned here. |
 | D2 | Seedream draws all seven routed picture tasks (`IMAGE_TASKS`). |
-| D3 | Alternative: Nano Banana Pro (`gemini-3-pro-image`), picked in the app, one choice per project. OpenAI is not offered in the app; it draws only by server settings, as today. |
+| D3 | Alternative: Nano Banana Pro (`gemini-3-pro-image`), picked in the app, one choice per project. GPT Image 2.6 (`gpt-image-2.6-sunburst`) is offered too where the server has `OPENAI_API_KEY` (owner, 2026-12-29). The picker is on the Sheets step and the Storyboard step; both set the same choice. |
 | D4 | No automatic fallback. A failed draw offers a switch, and the person decides. |
 | D5 | Order: `<TASK>_PROVIDER` / `<TASK>_MODEL` > the project's choice > `IMAGE_DRAW_PROVIDER` > `AI_DEFAULT_PROVIDER` > auto. Seedream is the default where `IMAGE_DRAW_PROVIDER=seedream` is set. Auto never picks it. Text and vision tasks do not change. |
 | D6 | Request 2560x1440, 1440x2560 or 1920x1920 (4.5 needs at least 3,686,400 pixels). Shrink and crop to today's size, save as PNG. |
@@ -83,7 +83,7 @@ Seedream only once the setting is added.
    uses the server default.
    Done when: on the Sheets page, a project on Seedream draws places with Seedream and one on Nano Banana draws them with
    `gemini-3-pro-image`, each with the home picture and booked under the model that drew.
-8. **Picker.** "Image model": Seedream 4.5, Nano Banana Pro, with the server's default shown until the person picks. Note: only new pictures change, and mixing models
+8. **Picker.** "Image model": Seedream 4.5, Nano Banana Pro, GPT Image 2.6, with the server's default shown until the person picks. Note: only new pictures change, and mixing models
    can change the style. A server without `ARK_API_KEY` does not offer Seedream. Adult projects: locked, with the reason.
    Done when: the choice survives a reload, and the estimates on screen follow it.
 9. **Failed draw.** The error offers "Switch to Nano Banana", which saves the choice. The person then draws again.

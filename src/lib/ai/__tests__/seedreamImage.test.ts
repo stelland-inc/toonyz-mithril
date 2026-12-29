@@ -97,6 +97,8 @@ describe('the project choice (#1200 D5)', () => {
     expect(resolveImageRoute('location_image', 'g', false, 'nano_banana')).toMatchObject({ provider: 'gemini', model: 'gemini-3-pro-image' });
     vi.stubEnv('IMAGE_DRAW_PROVIDER', 'gemini');
     expect(resolveImageRoute('location_image', 'g', false, 'seedream').provider).toBe('seedream');
+    expect(resolveImageRoute('location_image', 'g', false, 'openai')).toMatchObject({ provider: 'openai', model: 'gpt-image-2.6-sunburst' });
+    expect(resolveImageRoute('location_image', 'g', true, 'openai').provider).toBe('gemini');
     expect(resolveImageRoute('location_image', 'g', false, 'dall-e').provider).toBe('gemini');
     vi.stubEnv('LOCATION_IMAGE_PROVIDER', 'openai');
     expect(resolveImageRoute('location_image', 'g', false, 'seedream').provider).toBe('openai');

@@ -146,7 +146,7 @@ export interface Rc3BriefLogEntry {
 }
 
 /** #1200: who draws the project's pictures. Missing: the server's default. */
-export type ImageModelChoice = 'seedream' | 'nano_banana';
+export type ImageModelChoice = 'seedream' | 'nano_banana' | 'openai';
 
 export interface PipelineSettings {
   targetDuration?: string;

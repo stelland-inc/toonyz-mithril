@@ -25,7 +25,7 @@ async def use_project_model(project_id: str | None) -> None:
 
 
 def page_models() -> dict:
-    """What the page's picker shows: the server's own model, whether Seedream has a key, and one keyframe's price for
+    """What the page's picker shows: the server's own model, whether Seedream and OpenAI have a key, and one keyframe's price for
     each choice (a ``<TASK>_PROVIDER`` setting outranks a choice, so it is priced through the route)."""
     from app.config import get_settings
 
@@ -39,6 +39,7 @@ def page_models() -> dict:
     server = frame.pop(None)
     return {"default": "nano_banana" if server == "gemini" else server,
             "seedream": bool(get_settings().ark_api_key),
+            "openai": bool(get_settings().openai_api_key),
             "frameUsd": {choice: credit_limit.picture_usd(provider) for choice, provider in frame.items()}}
 
 

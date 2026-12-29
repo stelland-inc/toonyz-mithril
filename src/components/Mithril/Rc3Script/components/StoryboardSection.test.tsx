@@ -417,6 +417,17 @@ describe('StoryboardSection', () => {
     expect(mockKeyframes.options).toMatchObject({ enabled: false });
   });
 
+  it('has the image model picker where keyframes can be drawn, and not on an out-of-date storyboard (#1200)', () => {
+    mockConfig.value = { imageModels: { default: 'openai', seedream: true, openai: true, frameUsd: {} } };
+    show([storyboard()]);
+    renderSection();
+    expect((screen.getByLabelText(t('rc3_image_model')) as HTMLSelectElement).value).toBe('openai');
+    cleanup();
+    show([storyboard({ directionDigest: 'older' })]);
+    renderSection();
+    expect(screen.queryByLabelText(t('rc3_image_model'))).toBeNull();
+  });
+
   it('a held frame says so from its own record while the readiness is not known', () => {
     show([storyboard()], [frame('SH2', 1, { status: 'queued', waitingFor: 'facts', imageKey: null, imageUrl: null })]);
     renderSection();
