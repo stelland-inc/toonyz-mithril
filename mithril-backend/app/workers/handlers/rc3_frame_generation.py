@@ -32,6 +32,7 @@ from app.core import (
     rc3_frame_prompt,
     rc3_handoff_carry,
     rc3_identity,
+    rc3_input_images,
     rc3_language,
     rc3_place_names,
     rc3_places,
@@ -74,7 +75,7 @@ from app.models.reference_roles import MAX_COMPOSED_LABEL_CHARS
 from app.observability import bind_job_context
 from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
-from app.providers.image.openai import draw_provider, draw_provider_id
+from app.providers.image.openai import draw_provider, draw_provider_id, draws_with_openai
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.providers.image.gemini import sent_text as gemini_sent_text
@@ -1359,6 +1360,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                         "wins": rc4_approved_picture.wins(picture, rc3_scene_graph.names_for_shot(direction_doc, shot_id)),
                         "door_names": rc4_approved_picture.doors_by_name(direction_doc, shot_id, world["planRecord"]),
                         "became": became,
+                        # the numbers the Images API's text gives the pictures (``openai.layout``: the style picture comes first)
+                        "pictures": rc3_input_images.numbers(references, world["planRecord"], rc3_handoff_carry.item_links(
+                            shot_spec, direction_doc.get("assetSources") or {}), 2 if style_image else 1)
+                        if draws_with_openai(task="keyframe_image") else None,
                         "contacts": rc4_approved_picture.contacts(picture, {
                             str(c.get("entityId")): str(c["name"]) for c in shot_spec.get("visibleCast") or []})}
                        if picture is not None else {}),
@@ -1369,7 +1374,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 sent_prompt, framing, moment = compiled["text"], None, None
                 labels = [re.sub(r"\bWORLD\b", "the text", label) for label in labels]
                 found = rc3_frame_prompt.conflicts(
-                    spec=shot_spec, record=world["planRecord"], plan=world["plan"], text=sent_prompt, angle=angle)
+                    spec=shot_spec, record=world["planRecord"], plan=world["plan"],
+                    text=rc3_input_images.uncited(sent_prompt), angle=angle)
                 await write_frame({"promptCheck": {"version": compiled["version"], "words": compiled["words"],
                                                    "removed": compiled["removed"], "conflicts": found}})
                 held = rc3_frame_prompt.hold_message(found)

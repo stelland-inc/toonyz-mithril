@@ -15,7 +15,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from app.core import rc3_dialogue, rc3_step4_words
+from app.core import rc3_dialogue, rc3_input_images, rc3_step4_words
 from app.core import rc4_shot_record_v2 as v2
 from app.core.rc3_handoff_carry import AJAR_GLOSS
 from app.core.rc3_scene_graph import HIDDEN_FACE_CUE
@@ -196,7 +196,7 @@ def keyframe(record: dict[str, Any], frame: dict[str, Any] | None) -> list[dict[
         return [_missing(shot, KEYFRAME, "request", view.get("framing"), "no keyframe request stored")]
     rows: list[dict[str, Any]] = []
     spec = frame.get("shotSpec")
-    text = str(frame.get("sentPrompt") or "")
+    text = rc3_input_images.uncited(str(frame.get("sentPrompt") or ""))
     if not isinstance(spec, dict):
         rows.append(_missing(shot, KEYFRAME, "shotSpec", view.get("framing"), "the request kept no shot spec"))
     else:

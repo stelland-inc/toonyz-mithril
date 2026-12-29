@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 from app.core import rc3_first_picture as first
-from app.core import rc3_frame_prompt, rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_agreement, rc4_shot_contract
+from app.core import rc3_frame_prompt, rc3_input_images, rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_agreement, rc4_shot_contract
 from app.core import rc3_scene_graph as sg
 
 VERSION = "rc4.clipstory.v1"
@@ -681,7 +681,7 @@ def hold(found: dict[str, list[dict[str, str]]], frame: dict[str, Any]) -> str |
     done = done if done.get("imageKey") == frame.get("imageKey") else {}  # of another picture: says nothing of this one
     # A line that says who is elsewhere asks for nobody. The line about what is not in the picture yet stays: a picture that
     # was made from it carries the mark above, and without the mark it is the request of a redraw that never finished.
-    asked = "\n".join(x for x in str(frame.get("sentPrompt") or "").split("\n") if not x.startswith("Not in frame:"))
+    asked = "\n".join(x for x in rc3_input_images.uncited(str(frame.get("sentPrompt") or "")).split("\n") if not x.startswith("Not in frame:"))
     shown = [x["name"] for kind in ("people", "items") for x in found[kind]
              if x["id"] not in (done.get(kind) or []) and (x["name"].lower() in asked.lower() or _says(asked, [x["name"]]))]
     if not shown:
@@ -957,8 +957,8 @@ _PLACE_HEAD = "PLACE: "
 
 def place_drawn(picture_request: str | None) -> str | None:
     """The PLACE paragraph of the first picture's own request (``rc3_frame_prompt``), word for word, under ``DRAWN_FROM``;
-    None where that request has none."""
-    text = str(picture_request or "")
+    None where that request has none. Without the numbers of that request's pictures: the clip is sent others."""
+    text = rc3_input_images.uncited(str(picture_request or ""))
     at = 0 if text.startswith(_PLACE_HEAD) else text.find("\n\n" + _PLACE_HEAD) + 2
     if at == 1:  # not found
         return None
