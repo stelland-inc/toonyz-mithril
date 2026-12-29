@@ -450,6 +450,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_approved_picture.py::_things_of": (AGREEMENT, None, "the staged contacts of one person with the place, as the walked state has the thing now"),
     C + "rc4_approved_picture.py::_begun": (AGREEMENT, None, "the staged acts a first picture shows already, or those that end after it"),
     C + "rc4_approved_picture.py::_stayed_at": (AGREEMENT, None, "the walked zones of the shots before, and who was staged to go anywhere since"),
+    C + "rc4_approved_picture.py::become": (AGREEMENT, None, "the staging's own notes on a thing and its walked condition, of the shots before; never stored"),
+    C + "rc4_approved_picture.py::_conditions": (AGREEMENT, None, "the condition of each thing of a walked state, clause by clause"),
     C + "rc4_approved_picture.py::_resting": (AGREEMENT, None, "who of the walked state is not in this picture, with the contacts and acts of the shots before"),
     C + "rc4_clip_story.py::taken_later": (AGREEMENT, None, "what the walked start has in no hand of the picture, and the staged acts that take it later"),
     C + "rc4_approved_picture.py::differs": (CONSUMER, None, "the place plan against the approved picture"),
