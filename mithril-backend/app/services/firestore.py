@@ -8329,32 +8329,28 @@ class Rc3RunService:
         )
         return snapshot.to_dict() if snapshot.exists else None
 
+    async def _pipeline_text(self, project_id: str, field: str) -> str | None:
+        """A text field of ``settings/pipeline``, None when not set. Read only; a failed read raises."""
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("settings")
+            .document("pipeline")
+            .get()
+        )
+        value = (snapshot.to_dict() or {}).get(field) if snapshot.exists else None
+        return value if isinstance(value, str) else None
+
     async def get_rc3_art_style(self, project_id: str) -> str:
         """``rc3ArtStyle`` from ``settings/pipeline`` (#1156), "" when not set. Read only.
 
         A failed read raises: falling back would pay for a storyboard in the wrong style.
         """
-        snapshot = await (
-            self.db.collection("projects")
-            .document(project_id)
-            .collection("settings")
-            .document("pipeline")
-            .get()
-        )
-        value = (snapshot.to_dict() or {}).get("rc3ArtStyle") if snapshot.exists else None
-        return value if isinstance(value, str) else ""
+        return await self._pipeline_text(project_id, "rc3ArtStyle") or ""
 
     async def get_image_model(self, project_id: str) -> str | None:
         """``imageModel`` from ``settings/pipeline`` (#1200), None when not set. Read only; a failed read raises."""
-        snapshot = await (
-            self.db.collection("projects")
-            .document(project_id)
-            .collection("settings")
-            .document("pipeline")
-            .get()
-        )
-        value = (snapshot.to_dict() or {}).get("imageModel") if snapshot.exists else None
-        return value if isinstance(value, str) else None
+        return await self._pipeline_text(project_id, "imageModel")
 
     async def get_project(self, project_id: str) -> dict | None:
         """The project doc. Read only."""

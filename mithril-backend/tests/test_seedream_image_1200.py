@@ -63,7 +63,7 @@ def _answer(monkeypatch, status, body):
 @pytest.mark.asyncio
 async def test_it_asks_large_and_keeps_our_size_as_png(monkeypatch, ratio, asked, kept):
     sent = _answer(monkeypatch, 200, {"data": [{"b64_json": _png(tuple(int(n) for n in asked.split("x")))}]})
-    drawn = await seedream.seedream_image_provider.generate_image(
+    drawn = await seedream.SeedreamImageProvider().generate_image(
         ImageGenerateRequest(prompt="a house", aspect_ratio=ratio, reference_images=[b"\x89PNG\r\n\x1a\nx"]), "")
     picture = Image.open(io.BytesIO(drawn))
     assert (picture.format, picture.size) == ("PNG", kept)
@@ -84,7 +84,7 @@ async def test_it_asks_large_and_keeps_our_size_as_png(monkeypatch, ratio, asked
 async def test_each_refusal(monkeypatch, status, code, error, text, retried):
     _answer(monkeypatch, status, {"error": {"code": code, "message": "no"}})
     with pytest.raises(error, match=text) as caught:
-        await seedream.seedream_image_provider.generate_image(ImageGenerateRequest(prompt="x"), "")
+        await seedream.SeedreamImageProvider().generate_image(ImageGenerateRequest(prompt="x"), "")
     assert seedream.IMAGE_USAGE.get()["failed"]
     assert classify_exception(caught.value).retryable is retried
 

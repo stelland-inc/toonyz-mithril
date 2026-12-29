@@ -14,6 +14,7 @@ from app.core.errors import (
 )
 from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
+from app.core.model_routing import IMAGE_PROVIDERS
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.workers.completion_guard import (
@@ -394,7 +395,7 @@ async def _stage_generate(
 
         # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
-        _drawn = provider_id in ("gemini", "openai", "seedream")
+        _drawn = provider_id in IMAGE_PROVIDERS
         _call = image_call() if _drawn else None
         _cost = _call["costUsd"] if _call is not None else get_credit_cost(job.type.value, provider_id)
         # 12-17 (cost ledger): the model and usage of the drawn sheet; a vendor sheet at its flat price.

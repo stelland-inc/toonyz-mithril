@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from google.cloud import firestore
 
+from app.core.image_models import SEEDREAM_IMAGE_MODEL
 from app.services.firestore import get_db
 
 if TYPE_CHECKING:
@@ -203,7 +204,7 @@ IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-3.1-flash-image": (0.50, 60.00, 0.067),
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
-    "seedream-4-5-251128": (0.0, 0.0, 0.04),  # #1200: per picture only
+    SEEDREAM_IMAGE_MODEL: (0.0, 0.0, 0.04),  # #1200: per output picture; input pictures are free
     # 12-17: OpenAI's image model (image_draw_provider "openai"). Input is billed $8/1M for picture tokens and $5/1M
     # for text, output $30/1M; the provider books the exact split (``costUsd`` in its usage), and this row prices a call
     # whose split is unknown at the picture rate. About $0.07 per 1376x768 high picture with 7 inputs (benchmark X-2).
@@ -212,10 +213,8 @@ IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
 
 # 12-17: the flat price of one OpenAI picture where a job is booked by type, not by tokens.
 OPENAI_IMAGE_FLAT_USD = 0.08
-# #1200: Seedream 4.5, per output picture; input pictures are free.
-SEEDREAM_IMAGE_FLAT_USD = 0.04
 # providers whose flat price does not depend on the job type
-IMAGE_PROVIDER_FLAT_USD = {"openai": OPENAI_IMAGE_FLAT_USD, "seedream": SEEDREAM_IMAGE_FLAT_USD}
+IMAGE_PROVIDER_FLAT_USD = {"openai": OPENAI_IMAGE_FLAT_USD, "seedream": IMAGE_MODEL_PRICING[SEEDREAM_IMAGE_MODEL][2]}
 
 
 # Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M,

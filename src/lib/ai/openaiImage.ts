@@ -78,11 +78,17 @@ export function layoutRequest(contents: unknown, systemInstruction?: unknown): {
   return { prompt: texts.join('\n\n'), images };
 }
 
-/** The picture size for a Gemini aspect ratio ("16:9" → 1376x768): the long side 1376, both sides multiples of 16. */
-export function sizeFor(aspectRatio?: string): string {
+/** The two sides of an aspect ratio ("16:9" → [16, 9]); a missing or malformed one is square. */
+export function parseRatio(aspectRatio?: string): [number, number] {
   const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec((aspectRatio || '').trim());
   const [w, h] = match ? [Number(match[1]), Number(match[2])] : [1, 1];
-  if (!w || !h || w === h) return '1024x1024';
+  return w && h ? [w, h] : [1, 1];
+}
+
+/** The picture size for a Gemini aspect ratio ("16:9" → 1376x768): the long side 1376, both sides multiples of 16. */
+export function sizeFor(aspectRatio?: string): string {
+  const [w, h] = parseRatio(aspectRatio);
+  if (w === h) return '1024x1024';
   const short = Math.max(16, Math.round((LONG_SIDE * Math.min(w, h)) / Math.max(w, h) / 16) * 16);
   return w > h ? `${LONG_SIDE}x${short}` : `${short}x${LONG_SIDE}`;
 }

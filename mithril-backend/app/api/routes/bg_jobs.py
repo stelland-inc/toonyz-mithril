@@ -52,10 +52,10 @@ async def _create_rc3_place_job(request: BgJobSubmitRequest, user: Authenticated
     request.connected_places = [name for name in request.connected_places if not find_person_assoc(name)]
 
     await require_project_access(request.project_id, user)
-    await picture_price.use_project_model(request.project_id)
     target = {"bg_id": request.bg_id, "bg_angle": request.bg_angle}
     await refuse_if_running(request.project_id, "background", target)
     if not request.api_key:  # a draw on the user's own key bills nothing to the app
+        await picture_price.use_project_model(request.project_id)
         await enforce_spend(user.uid, "rc3_image_draw",
                             {"count": 1, "provider": picture_price.drawn_by(request.task or "background_image")})
     return await create_once(

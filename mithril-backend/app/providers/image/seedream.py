@@ -40,9 +40,9 @@ TIMEOUT_SECONDS = 600.0
 _SEMAPHORE = asyncio.Semaphore(4)
 
 
-def _shrink(data: bytes, size: tuple[int, int]) -> bytes:
+def _shrink(encoded: str, size: tuple[int, int]) -> bytes:
     out = io.BytesIO()
-    with Image.open(io.BytesIO(data)) as picture:
+    with Image.open(io.BytesIO(base64.b64decode(encoded))) as picture:
         ImageOps.fit(picture.convert("RGB"), size, Image.Resampling.LANCZOS).save(out, "PNG")
     return out.getvalue()
 
@@ -102,8 +102,6 @@ class SeedreamImageProvider(ImageProvider):
         asked, kept = SIZES[request.aspect_ratio]
         body: dict[str, Any] = {"model": self.model_name, "prompt": prompt, "size": asked,
                                 "response_format": "b64_json", "watermark": False}
-        if images:
-            body["image"] = [f"data:{mime.lower()};base64,{base64.b64encode(data).decode()}" for data, mime in images]
         started = time.monotonic()
         started_at = now_iso()
         attempts: list[dict[str, Any]] = []
@@ -118,6 +116,8 @@ class SeedreamImageProvider(ImageProvider):
 
         try:
             async with distributed_rate_limit("seedream_image"), _SEMAPHORE:
+                if images:  # encoded only once a slot is free: a waiting draw holds no second copy
+                    body["image"] = [f"data:{mime.lower()};base64,{base64.b64encode(data).decode()}" for data, mime in images]
                 async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
                     reply = await client.post(API, headers={"Authorization": f"Bearer {key}"}, json=body)
         except Exception as exc:
@@ -151,12 +151,9 @@ class SeedreamImageProvider(ImageProvider):
         IMAGE_MODEL_USED.set(self.model_name)
         IMAGE_USAGE.set(self._usage_fields(request_id, attempts))
         logger.info(f"[SEEDREAM-IMAGE] drew {asked} with {len(images)} pictures, kept {kept[0]}x{kept[1]}")
-        return await asyncio.to_thread(_shrink, base64.b64decode(data), kept)
+        return await asyncio.to_thread(_shrink, data, kept)
 
     def _usage_fields(self, request_id: str | None, attempts: list[dict[str, Any]]) -> dict[str, Any]:
         # no token counts: the price is per picture
         return {"model": self.model_name, "inputTokens": None, "outputTokens": None, "thoughtTokens": None,
                 "requestId": request_id, "attempts": attempts}
-
-
-seedream_image_provider = SeedreamImageProvider()

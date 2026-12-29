@@ -61,10 +61,10 @@ async def submit_prop_design_sheet_job(
     # Handoff open item: only the project's owner (or an admin) may draw its sheets, and a sheet drawn on the app's key
     # is checked against the balance first (#1053 gate), as every RC3 draw is. Own key: nothing is billed to the app.
     await require_project_access(request.project_id, user)
-    await picture_price.use_project_model(request.project_id)
     # A sheet still being drawn is refused before the balance is read, as on the RC3 routes.
     await refuse_if_running(request.project_id, "prop_design_sheet", {"prop_id": request.prop_id})
     if not request.api_key:
+        await picture_price.use_project_model(request.project_id)
         await enforce_spend(user.uid, "rc3_image_draw", {"count": 1, "provider": _drawn_by(request)})
     job_queue_service = get_job_queue_service()
 
@@ -104,9 +104,9 @@ async def submit_prop_design_sheet_batch(
     """
     # Handoff open item: the same project and balance checks as one sheet, for the whole batch before any is made.
     await require_project_access(request.project_id, user)
-    await picture_price.use_project_model(request.project_id)
     billed = [job_request for job_request in request.jobs if not (job_request.api_key or request.api_key)]
     if billed:
+        await picture_price.use_project_model(request.project_id)
         await enforce_spend(user.uid, "rc3_image_draw", {
             "count": len(billed), "provider": max(map(_drawn_by, billed), key=credit_limit.picture_usd)})  # the dearest one
     job_queue_service = get_job_queue_service()

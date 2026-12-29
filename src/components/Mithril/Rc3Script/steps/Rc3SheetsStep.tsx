@@ -265,6 +265,8 @@ export default function Rc3SheetsStep() {
   // Owner decisions 2026-12-19: one card per character and version, filled in and approved before the drawing.
   const placePlanOn = config?.placePlan === true;
   const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null, sheets.styleText, step.imageModel);
+  /** #1200 D4: offered beside every failed drawing on this page. */
+  const switchModel = <SwitchToNanoBanana current={step.imageModel ?? config?.imageModels?.default} onSave={step.saveImageModel} />;
   // The pictures just drawn are the places' own pictures too (the server saves them so): the list reads them again.
   const drawingPlaces = placePlan.drawing;
   const wasDrawingPlaces = useRef(false);
@@ -888,7 +890,7 @@ export default function Rc3SheetsStep() {
                               {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : jobFailureText(state.error, language)}
                               {state.overPicture && ` ${t('rc3_sheets_earlier_picture_kept')}`}
                               <div className="mt-2 empty:hidden">
-                                <SwitchToNanoBanana current={step.imageModel ?? config?.imageModels?.default} onSave={step.saveImageModel} />
+                                {switchModel}
                               </div>
                             </div>
                           )}
@@ -1202,7 +1204,7 @@ export default function Rc3SheetsStep() {
                             place={row.id}
                             plan={placePlan}
                             before={row.imageRef}
-                            switchModel={<SwitchToNanoBanana current={step.imageModel ?? config?.imageModels?.default} onSave={step.saveImageModel} />}
+                            switchModel={switchModel}
                           />
                         </div>
                       )}

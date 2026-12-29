@@ -8,7 +8,7 @@
 import sharp from 'sharp';
 
 import { SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
-import { layoutRequest, sizeFor, type GeminiShapedImageReply } from '@/lib/ai/openaiImage';
+import { layoutRequest, parseRatio, sizeFor, type GeminiShapedImageReply } from '@/lib/ai/openaiImage';
 
 const API = 'https://ark.ap-southeast.bytepluses.com/api/v3/images/generations';
 const MIN_PIXELS = 3_686_400;
@@ -16,8 +16,7 @@ const MAX_INPUT_PICTURES = 14;
 
 /** The size asked of Seedream: the aspect ratio at the smallest size it accepts ("16:9" → 2560x1440). */
 export function seedreamSizeFor(aspectRatio?: string): string {
-  const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec((aspectRatio || '').trim());
-  const [w, h] = match && Number(match[1]) && Number(match[2]) ? [Number(match[1]), Number(match[2])] : [1, 1];
+  const [w, h] = parseRatio(aspectRatio);
   const scale = Math.sqrt(MIN_PIXELS / (w * h));
   // the small subtraction keeps a whole side whole against floating point
   return `${Math.ceil(w * scale - 1e-6)}x${Math.ceil(h * scale - 1e-6)}`;

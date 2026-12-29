@@ -243,23 +243,21 @@ def drawing_provider(text_to_video: bool = True, task: str = DEFAULT_TASK) -> st
     return route_for(task, settings=get_settings()).provider
 
 
-def draws_with_openai(text_to_video: bool = True, task: str = DEFAULT_TASK) -> bool:
-    return drawing_provider(text_to_video, task) == "openai"
-
-
 def draw_provider(default: ImageProvider, text_to_video: bool = True, task: str = DEFAULT_TASK) -> ImageProvider:
     """The provider a picture of ``task`` is drawn with: OpenAI or Seedream (with the task's model) when the route says
     so, else ``default`` (the caller's Gemini provider, so a test's stand-in stays in place)."""
-    drawer = drawing_provider(text_to_video, task)
-    if drawer == "gemini":
+    if not text_to_video:
         return default
     from app.core.model_routing import route_for
 
-    model = route_for(task, settings=get_settings()).model
-    if drawer == "seedream":
-        from app.providers.image.seedream import SeedreamImageProvider, seedream_image_provider
+    route = route_for(task, settings=get_settings())
+    model = route.model
+    if route.provider == "gemini":
+        return default
+    if route.provider == "seedream":
+        from app.providers.image.seedream import SeedreamImageProvider
 
-        return seedream_image_provider if model == seedream_image_provider.model_name else SeedreamImageProvider(model)
+        return SeedreamImageProvider(model)
     if model == OPENAI_IMAGE_MODEL:
         return openai_image_provider
     if model not in _PROVIDERS_BY_MODEL:
