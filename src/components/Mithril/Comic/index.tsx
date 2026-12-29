@@ -4,7 +4,7 @@
  * The Comic step (#1209): a project's episodes, each with its pages and a check of what happens and who speaks.
  * "Use as story" turns an episode into a chapter file that Story setup prepares like any other.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
 import { Plus, Trash2 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -25,11 +25,14 @@ import { readEpisode } from './readEpisode';
 
 type CheckedPages = Record<string, ComicPanel[]>;
 
+const newEpisode = (name = '1'): ComicEpisode => ({ id: nanoid(), name, pageIds: [] });
+const serializePages = (pages: CheckedPages) => Object.fromEntries(Object.entries(pages).map(([id, panels]) => [id, JSON.stringify(panels)]));
+
 export default function ComicStep() {
   const { t } = useLanguage();
   const { currentProjectId: projectId, projectType, customApiKey } = useMithril();
   const splitter = useImageSplitter();
-  const { pages, activePageId, readingDirection } = splitter.state;
+  const { pages, activePageId } = splitter.state;
 
   const [comic, setComic] = useState<ComicDocument | null>(null);
   const comicRef = useRef<ComicDocument>({ episodes: [], roster: [] });
@@ -52,9 +55,9 @@ export default function ComicStep() {
 
   const load = async (id: string) => {
     const [doc, saved] = await Promise.all([getComic(id), getComicPages(id)]);
-    savedRef.current = Object.fromEntries(Object.entries(saved).map(([page, panels]) => [page, JSON.stringify(panels)]));
+    savedRef.current = serializePages(saved);
     // The first episode is written with the first change.
-    show(doc.episodes.length ? doc : { ...doc, episodes: [{ id: nanoid(), name: '1', pageIds: [] }] });
+    show(doc.episodes.length ? doc : { ...doc, episodes: [newEpisode()] });
     setChecked(saved);
   };
 
@@ -97,7 +100,11 @@ export default function ComicStep() {
   const pagesOf = (e?: ComicEpisode) => (e?.pageIds ?? []).flatMap((id) => byId.get(id) ?? []);
   const episodePages = pagesOf(episode);
   const unassigned = pages.filter((p) => !episodes.some((e) => e.pageIds.includes(p.id)));
-  const panelsOf = (page: MangaPage) => matchPanels(checked[page.id] ?? [], page.panels.map((p) => p.box_2d));
+  const matched = useMemo(
+    () => new Map(pages.map((page) => [page.id, matchPanels(checked[page.id] ?? [], page.panels.map((p) => p.box_2d))])),
+    [pages, checked],
+  );
+  const panelsOf = (page: MangaPage) => matched.get(page.id) ?? [];
   const textOf = (e: ComicEpisode) => {
     const all = pagesOf(e).flatMap((page) =>
       panelsOf(page).flatMap((panel, i) =>
@@ -166,7 +173,7 @@ export default function ComicStep() {
 
   const read = (only: MangaPage[], redo?: string[]) =>
     run(t('rc3_comic_reading'), async () => {
-      const { failed } = await readEpisode({
+      const result = await readEpisode({
         projectId,
         pages: only.filter((p) => p.status === 'completed' && p.panels.length),
         apiKey: customApiKey,
@@ -177,12 +184,11 @@ export default function ComicStep() {
         onProgress: (done, total) => setBusy(`${t('rc3_comic_reading')} ${done + 1}/${total}`),
       });
       // Only what the reading stored is new; the episodes on screen stay.
-      const [doc, saved] = await Promise.all([getComic(projectId), getComicPages(projectId)]);
-      savedRef.current = Object.fromEntries(Object.entries(saved).map(([page, p]) => [page, JSON.stringify(p)]));
-      show({ ...comicRef.current, roster: doc.roster });
-      setChecked(saved);
-      if (failed.length) {
-        setError(interpolate(t('rc3_comic_failed_pages'), { pages: failed.map((id) => byId.get(id)?.fileName ?? id).join(', ') }));
+      Object.assign(savedRef.current, serializePages(result.pages));
+      show({ ...comicRef.current, roster: result.roster });
+      setChecked((all) => ({ ...all, ...result.pages }));
+      if (result.failed.length) {
+        setError(interpolate(t('rc3_comic_failed_pages'), { pages: result.failed.map((id) => byId.get(id)?.fileName ?? id).join(', ') }));
       }
     });
 
@@ -220,12 +226,12 @@ export default function ComicStep() {
       // One by one: Clear all would delete the other episodes' pages.
       for (const page of episodePages) await splitter.remove(page.id);
       const rest = comicRef.current.episodes.filter((e) => e.id !== episode.id);
-      await saveEpisodes(rest.length ? rest : [{ id: nanoid(), name: '1', pageIds: [] }]);
+      await saveEpisodes(rest.length ? rest : [newEpisode()]);
     });
   };
 
   const addEpisode = () => {
-    const added = { id: nanoid(), name: String(episodes.length + 1), pageIds: [] };
+    const added = newEpisode(String(episodes.length + 1));
     setOpenId(added.id);
     setView('pages');
     saveEpisodes([...episodes, added]).catch(fail);

@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import * as pdfjsLib from 'pdfjs-dist';
 import { useToast } from '@/hooks/use-toast';
 import { useMithril } from '../../MithrilContext';
-import { isRc3ComicProjectType } from '../../config/projectTypes';
+import { panelStageId } from '../../config/projectTypes';
 import { imageSplitterReducer, initialState } from './reducer';
 import { nextPageIndex } from './pageNumbers';
 import { analyzeBatchQuality } from './triage';
@@ -193,8 +193,7 @@ function normalizePanels(panels: MangaPanel[]): MangaPanel[] {
 export function useImageSplitter() {
   const { setStageResult, currentProjectId, customApiKey, projectType, notifySplitterCropSaved, uiMode, uiModeHydrated } = useMithril();
   const isNsfw = projectType ? (projectType as string).includes('nsfw') : false;
-  // #1209 D5: stage 1 of a comic is Story setup, so its panels are the Comic step's result.
-  const resultStage = isRc3ComicProjectType(projectType) ? 46 : 1;
+  const resultStage = panelStageId(projectType);
   const { toast } = useToast();
   const [state, dispatch] = useReducer(imageSplitterReducer, initialState);
   const isLoadingRef = useRef(false);
@@ -1594,13 +1593,13 @@ export function useImageSplitter() {
     }
 
     dispatch({ type: 'RESET_PAGE_ANALYSIS', pageId: page.id });
-    setStageResult(1, { pages: stateRef.current.pages.filter((p) => p.id !== page.id && p.status === 'completed') });
+    setStageResult(resultStage, { pages: stateRef.current.pages.filter((p) => p.id !== page.id && p.status === 'completed') });
 
     toast({
       title: 'Page panels cleared',
       description: `Removed all cropped panels from ${page.fileName}. You can detect this page again.`,
     });
-  }, [currentProjectId, isAnalyzingScript, setStageResult, toast]);
+  }, [currentProjectId, isAnalyzingScript, setStageResult, resultStage, toast]);
 
   // Update panel
   const updatePanel = useCallback((panelId: string, updates: Partial<MangaPanel>) => {

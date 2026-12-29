@@ -6,6 +6,7 @@ import { isAdultRequest, resolveTextRoute } from "@/lib/ai/routing";
 import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaNameSpeakersV1 } from "@/lib/ai/prompts/manga";
+import { LINE_KINDS } from "@/components/Mithril/Comic/comicText";
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 const MODEL = "gemini-3.1-pro-preview";
@@ -13,7 +14,7 @@ const TASK = "image_analysis";
 const NSFW_TASK = "nsfw_analysis";
 const STAGE = "manga-name-speakers";
 const GROUP_SIZE = 20; // more panels than this in one call degrades, as in analyze-storyboard
-const KINDS = ["speech", "thought", "narration", "sfx"];
+const KINDS: readonly string[] = LINE_KINDS;
 
 export const maxDuration = 300;
 
@@ -38,7 +39,7 @@ const schema = object({
   panels: list(object({
     number: { type: Type.INTEGER },
     action: text,
-    lines: list(object({ kind: { type: Type.STRING, enum: KINDS }, speakerId: text, text })),
+    lines: list(object({ kind: { type: Type.STRING, enum: [...KINDS] }, speakerId: text, text })),
   })),
   characterNames: list(object({ id: text, name: text })),
 });

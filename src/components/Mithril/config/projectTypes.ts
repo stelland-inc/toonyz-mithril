@@ -689,6 +689,11 @@ export function getStageIdByKey(type: ProjectType, key: string): number | undefi
   return PROJECT_TYPE_CONFIGS[type]?.stages.find(s => s.key === key)?.id;
 }
 
+/** The stage that holds the splitter's panels: Comic for an RC3 comic (#1209 D5), where stage 1 is Story setup; else 1. */
+export function panelStageId(type: ProjectType | null | undefined): number {
+  return (type && getStageIdByKey(type, 'rc3-comic')) ?? 1;
+}
+
 /**
  * Get all available (non-deprecated) project types for the creation UI
  */

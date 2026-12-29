@@ -62,7 +62,7 @@ export async function saveComicSource(projectId: string, chapterId: string, sour
 
 /** D18: each story part's digest on the panel list of its file. */
 export async function addComicPartDigests(projectId: string, files: Array<{ id: string; text: string }>): Promise<void> {
-  for (const { id, text } of files) {
-    await updateDoc(sourceRef(projectId, id), { partDigests: arrayUnion(await sha256Hex(text)) });
-  }
+  await Promise.all(
+    files.map(async ({ id, text }) => updateDoc(sourceRef(projectId, id), { partDigests: arrayUnion(await sha256Hex(text)) })),
+  );
 }

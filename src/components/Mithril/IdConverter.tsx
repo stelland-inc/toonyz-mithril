@@ -68,6 +68,7 @@ import { takeStagedQuickstartText } from "@/lib/rc3/stagedText";
 import { sha256Hex } from "@/lib/digest";
 import { requestFix } from "@/lib/nav/fixTarget";
 import { STORY_SETUP_BLOCK_KEYS } from "./storySetup/gate";
+import { RC3_STEP_STAGE_IDS } from "./storySetup/stepStatus";
 import { StoryReader, type ReaderPart } from "./IdConverter/StoryReader";
 import { StoryAnalysis } from "./IdConverter/StoryAnalysis";
 import {
@@ -2157,7 +2158,7 @@ function IdConverterStage() {
               // #1035: Single Chapter rows take ordered files; 작품분석 prepares them at once (no draft).
               <div className="space-y-2">
                 <ChapterList
-                  onOpenComic={isComic ? () => requestFix({ stage: 46 }) : undefined}
+                  onOpenComic={isComic ? () => requestFix({ stage: RC3_STEP_STAGE_IDS.comic }) : undefined}
                   rows={rows}
                   uploadingRowIds={uploadingRowIds}
                   jobRunning={isLoading}

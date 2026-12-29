@@ -55,11 +55,11 @@ afterEach(() => vi.unstubAllGlobals());
 describe('readEpisode (R4, R5)', () => {
   it('keeps the other pages when one of three fails, and runs that page again', async () => {
     failing = 'b';
-    expect(await readEpisode(input(['a', 'b', 'c']))).toEqual({ failed: ['b'] });
+    expect(await readEpisode(input(['a', 'b', 'c']))).toMatchObject({ failed: ['b'], pages: { a: store.pages.a, c: store.pages.c } });
     expect(Object.keys(store.pages)).toEqual(['a', 'c']);
     failing = '';
     calls.length = 0;
-    expect(await readEpisode(input(['a', 'b', 'c']))).toEqual({ failed: [] });
+    expect(await readEpisode(input(['a', 'b', 'c']))).toMatchObject({ failed: [] });
     expect(calls).toEqual(['extract-characters', 'name-speakers']);
   });
 

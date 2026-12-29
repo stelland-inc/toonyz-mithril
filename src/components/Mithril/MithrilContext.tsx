@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES, isRc3ProjectType, isRc3ComicProjectType } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES, isRc3ProjectType, isRc3ComicProjectType, panelStageId } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 import {
@@ -943,7 +943,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       // Apply image splitter result
       if (imageSplitterResult) {
         const completedPages = imageSplitterResult.pages.filter((p) => p.status === 'completed');
-        const stage = isRc3ComicProjectType(currentProjectRef.current?.projectType) ? 46 : 1; // #1209 D5
+        const stage = panelStageId(currentProjectRef.current?.projectType);
         setStageResults(prev => ({ ...prev, [stage]: { pages: completedPages } }));
       }
 

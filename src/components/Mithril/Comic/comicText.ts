@@ -1,6 +1,9 @@
 /** Pure rules of the Comic step (#1209): what needs checking, matching by box, the roster, and the story text. */
 
-export type LineKind = 'speech' | 'thought' | 'narration' | 'sfx';
+import { iou } from '../ImageToVideo/ImageSplitter/triage';
+
+export const LINE_KINDS = ['speech', 'thought', 'narration', 'sfx'] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
 
 export interface ComicLine {
   kind: LineKind;
@@ -69,13 +72,6 @@ export function checkAgainstReading(
   return { lines: checked, missedWords: /[\p{L}\p{N}]/u.test(left) };
 }
 
-const overlap = (a: number[], b: number[]) => {
-  const h = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
-  const w = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
-  const area = (x: number[]) => (x[2] - x[0]) * (x[3] - x[1]);
-  return (h * w) / (area(a) + area(b) - h * w || 1);
-};
-
 /**
  * The saved panel for each of the page's current boxes; undefined means it has to be read. A panel whose box changed
  * is read again, except that a person's text moves to the box that overlaps it most and is marked to check.
@@ -87,7 +83,7 @@ export function matchPanels(saved: ComicPanel[], boxes: number[][]): (ComicPanel
     if (!panel.edited || matched.includes(panel)) continue;
     let best = -1;
     boxes.forEach((box, i) => {
-      if (!matched[i] && overlap(panel.box, box) > (best < 0 ? 0.5 : overlap(panel.box, boxes[best]))) best = i;
+      if (!matched[i] && iou(panel.box, box) > (best < 0 ? 0.5 : iou(panel.box, boxes[best]))) best = i;
     });
     if (best >= 0) matched[best] = { ...panel, box: boxes[best], lines: panel.lines.map((l) => ({ ...l, check: true })) };
   }

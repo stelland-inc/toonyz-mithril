@@ -6,9 +6,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import { Button } from '@/components/shadcnUI/Button';
 import type { MangaPage } from '../ImageToVideo/ImageSplitter/types';
-import { lineNeedsSpeakerOrText, markChecked, needsCheck, type ComicLine, type ComicPanel, type LineKind, type RosterEntry } from './comicText';
+import { LINE_KINDS, lineNeedsSpeakerOrText, markChecked, needsCheck, type ComicLine, type ComicPanel, type LineKind, type RosterEntry } from './comicText';
 
-const KINDS: LineKind[] = ['speech', 'thought', 'narration', 'sfx'];
 const FIELD = 'w-full rounded-lg border border-line bg-canvas/40 px-2 py-1 text-sm';
 
 export interface CheckPanelsProps {
@@ -107,8 +106,6 @@ export function CheckPanels({ pages, panelsOf, roster, disabled, onChange, onRen
           }
           const save = (changed: ComicPanel) => onChange(page.id, read.map((p) => (p === panel ? changed : p)));
           const edit = (fields: Partial<ComicPanel>) => save({ ...panel, ...fields, edited: true });
-          const setLines = (lines: ComicLine[]) =>
-            edit({ missedWords: false, lines: lines.map((l) => ({ ...l, check: lineNeedsSpeakerOrText(l) })) });
           // An edited line is re-judged on its own; the marks on the other lines stay.
           const setLine = (i: number, fields: Partial<ComicLine>) =>
             edit({
@@ -157,7 +154,7 @@ export function CheckPanels({ pages, panelsOf, roster, disabled, onChange, onRen
                       aria-label={t('rc3_comic_kind')}
                       className={`${FIELD} !w-28`}
                     >
-                      {KINDS.map((kind) => <option key={kind} value={kind}>{t(`rc3_comic_kind_${kind}`)}</option>)}
+                      {LINE_KINDS.map((kind) => <option key={kind} value={kind}>{t(`rc3_comic_kind_${kind}`)}</option>)}
                     </select>
                     {(line.kind === 'speech' || line.kind === 'thought') && (
                       <input
@@ -185,7 +182,7 @@ export function CheckPanels({ pages, panelsOf, roster, disabled, onChange, onRen
                     <Button type="button" variant="ghost" size="icon" disabled={i === panel.lines.length - 1} onClick={() => move(i, 1)} aria-label={t('rc3_comic_move_down')}>
                       <ArrowDown className="h-4 w-4" />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" onClick={() => setLines(panel.lines.filter((_, j) => j !== i))} aria-label={t('rc3_comic_remove_line')}>
+                    <Button type="button" variant="ghost" size="icon" onClick={() => save(markChecked({ ...panel, lines: panel.lines.filter((_, j) => j !== i) }))} aria-label={t('rc3_comic_remove_line')}>
                       <X className="h-4 w-4" />
                     </Button>
                   </div>

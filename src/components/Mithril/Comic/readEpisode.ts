@@ -28,11 +28,15 @@ async function post(url: string, body: object) {
   return result;
 }
 
-/** Returns the IDs of pages that could not be read; the others are saved, and running again continues from there. */
-export async function readEpisode(input: ReadEpisodeInput): Promise<{ failed: string[] }> {
+export interface ReadEpisodeResult {
+  failed: string[]; // pages that could not be read; running again continues from there
+  roster: RosterEntry[];
+  pages: Record<string, ComicPanel[]>; // the pages read and saved by this run
+}
+
+export async function readEpisode(input: ReadEpisodeInput): Promise<ReadEpisodeResult> {
   const { projectId, apiKey, redo = [] } = input;
-  const comic = await getComic(projectId);
-  const saved = await getComicPages(projectId);
+  const [comic, saved] = await Promise.all([getComic(projectId), getComicPages(projectId)]);
 
   const unread = input.pages.filter((p) => p.panels.some((panel) => !panel.storyboard?.text)).map((p) => p.id);
   const read = unread.length ? await input.transcribe(unread) : {};
@@ -54,9 +58,9 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<{ failed: st
 
   const crops = new Map<string, string>();
   for (const { page, panels } of todo) {
-    for (const [i, panel] of panels.entries()) {
+    await Promise.all(panels.map(async (panel, i) => {
       crops.set(`${page.id}:${i}`, base64(await input.crop(page.previewUrl, panel.box_2d, page.width!, page.height!)));
-    }
+    }));
   }
 
   // One roster for the project, passed on window by window (D19).
@@ -82,6 +86,7 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<{ failed: st
   }
   if (todo.length) await saveComic(projectId, { roster });
 
+  const pages: Record<string, ComicPanel[]> = {};
   for (const [done, { page, panels, kept, wanted }] of todo.entries()) {
     input.onProgress?.(done, todo.length);
     try {
@@ -115,10 +120,11 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<{ failed: st
         };
       });
       await saveComicPage(projectId, page.id, next);
+      pages[page.id] = next;
     } catch (error) {
       console.error(`[comic] could not name the speakers of page ${page.id}:`, error);
       failed.push(page.id);
     }
   }
-  return { failed };
+  return { failed, roster, pages };
 }
