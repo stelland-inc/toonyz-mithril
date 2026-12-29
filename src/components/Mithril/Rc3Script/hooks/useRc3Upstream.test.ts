@@ -494,3 +494,43 @@ describe('useRc3Upstream directionsLoaded (CC-14 review M-1)', () => {
     expect(renderHook(() => useRc3Upstream('p1', true, 1, selection)).result.current.directionsLoaded).toBe(false);
   });
 });
+
+describe('useRc3Upstream storyboards with open pictures (stage 6)', () => {
+  const board = (id: string, createdAt: number) =>
+    toRc3Storyboard(id, 'r1', 'd', {
+      status: 'ready',
+      directionDigest: 'dd-d',
+      createdAt: ts(createdAt),
+      storyboard: { frames: ['S1', 'S2'].map((shot_id) => ({ shot_id, asset_ids: [], start_state: 's', visual_instruction: 'v' })) },
+    });
+  const pictures = (approved: string[]) =>
+    ['S1', 'S2'].map((id) =>
+      toRc3Frame(id, {
+        status: 'done',
+        imageKey: `k-${id}`,
+        prompt: 's\n\nv',
+        approval: approved.includes(id) ? { imageKey: `k-${id}`, storyboardDigest: '', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) } : null,
+      })
+    );
+  const read = (own?: boolean) => renderHook(() => useRc3Upstream('p1', true, 3, selection, undefined, own)).result.current;
+
+  beforeEach(() => {
+    directions = [approvedDirection('d', 'd2', 1)];
+  });
+
+  it('lists one with some pictures ready only when each clip waits for its own', () => {
+    storyboards = [board('none', 3), board('some', 2)];
+    framesByStoryboard = { none: pictures([]), some: pictures(['S1']) };
+    expect([read().storyboard, read().storyboardApproved]).toEqual([null, false]);
+    const own = read(true);
+    expect([own.storyboards.map((s) => s.id), own.storyboard?.id, own.storyboardApproved]).toEqual([['some'], 'some', false]);
+  });
+
+  it('takes one with every picture approved over a newer one with some', () => {
+    storyboards = [board('some', 3), board('all', 2)];
+    framesByStoryboard = { some: pictures(['S1']), all: pictures(['S1', 'S2']) };
+    const own = read(true);
+    expect([own.storyboard?.id, own.storyboardApproved, own.storyboards.length]).toEqual(['all', true, 2]);
+    expect(read().storyboards.map((s) => s.id)).toEqual(['all']);
+  });
+});

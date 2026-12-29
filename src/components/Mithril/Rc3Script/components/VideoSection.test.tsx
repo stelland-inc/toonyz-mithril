@@ -279,6 +279,108 @@ describe('VideoSection', () => {
     }
   });
 
+  describe('a clip waits for its own picture only (stage 6, the server switch)', () => {
+    const open = [frame('SH1', 0), frame('SH2', 1, false)];
+    const redo = (id: string) => screen.getByTestId(`clip-redo-${id}`) as HTMLButtonElement;
+    const generate = () => screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement;
+    beforeEach(() => {
+      mockConfig.value = { clipFromApproved: true };
+    });
+    afterEach(() => {
+      mockConfig.value = null;
+    });
+
+    it('off: one open picture holds every clip, and nothing is said about it, as before', () => {
+      mockConfig.value = {};
+      show([plan({ goingOn: {} })]);
+      renderSection(open);
+      expect([redo('SH1').disabled, redo('SH2').disabled, generate().disabled]).toEqual([true, true, true]);
+      expect(screen.queryByTestId('clip-waits-SH2')).toBeNull();
+      expect(screen.queryByTestId('clips-waiting')).toBeNull();
+    });
+
+    it('holds the clip of the open picture, says why, and makes the other', async () => {
+      const go = vi.fn();
+      show([plan({ goingOn: {} })]);
+      renderSection(open, storyboard, { onGoStoryboard: go });
+      expect([redo('SH1').disabled, redo('SH2').disabled]).toEqual([false, true]);
+      expect(screen.queryByTestId('clip-waits-SH1')).toBeNull();
+      expect(screen.getByTestId('clip-waits-SH2').textContent).toContain(t('rc4_clip_waits_own'));
+      expect(screen.getByTestId('clips-waiting').textContent).toBe(interpolate(t('rc4_clip_waits_count'), { n: 1 }));
+      fireEvent.click(within(screen.getByTestId('clip-waits-SH2')).getByRole('button', { hidden: true }));
+      expect(go).toHaveBeenCalled();
+      fireEvent.click(generate());
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', true, undefined, { chainCount: 1 }));
+    });
+
+    it('holds also the clip that goes straight on from it; without a record, the next one', () => {
+      const first = [frame('SH1', 0, false), frame('SH2', 1)];
+      for (const [goingOn, held] of [[{ SH2: 'SH1' }, true], [undefined, true], [{}, false]] as const) {
+        show([plan({ goingOn: goingOn as Record<string, string> | undefined })]);
+        const view = renderSection(first);
+        expect(redo('SH2').disabled).toBe(held);
+        expect(Boolean(screen.queryByTestId('clip-waits-SH2'))).toBe(held);
+        expect(generate().disabled).toBe(held);
+        view.unmount();
+      }
+    });
+
+    it('holds a picture whose last try to draw it as approved was stopped', () => {
+      show([plan({ goingOn: {} })]);
+      renderSection([frame('SH1', 0), { ...frame('SH2', 1), approvedPicture: { status: 'held', imageKey: 'key-SH2' } }]);
+      expect(redo('SH2').disabled).toBe(true);
+    });
+
+    it('holds a picture drawn from other positions than its shot has now', () => {
+      const schema = 'rc4.staging_versions.v1';
+      const now = { ...direction, stagingRecord: { schema, digest: 'd', shots: { SH1: 'a', SH2: 'new' }, changed: {} } } as Rc3Direction;
+      const drawn = (id: string, order: number, digest: string) => ({ ...frame(id, order), stagingShot: { schema, digest, imageKey: `key-${id}` } });
+      show([plan({ goingOn: {} })]);
+      renderSection([drawn('SH1', 0, 'a'), drawn('SH2', 1, 'old')], storyboard, { direction: now });
+      expect([redo('SH1').disabled, redo('SH2').disabled]).toEqual([false, true]);
+      expect(screen.getByTestId('clip-waits-SH2')).toBeTruthy();
+    });
+
+    it('goes on to the next clip when the server knows of a picture that is not ready', async () => {
+      mockSubmitClip.mockResolvedValueOnce({ success: false, error: 'x', code: 'CLIP_WAITS_FOR_PICTURE' });
+      show([plan({ goingOn: {} })]);
+      renderSection();
+      fireEvent.click(generate());
+      await waitFor(() => expect(screen.getByTestId('clip-waits-SH1')).toBeTruthy());
+      fireEvent.click(generate());
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { chainCount: 1 }));
+    });
+
+    it('says nothing of a text compared for another picture', () => {
+      const early = [{ code: 'person_too_early', whoName: 'Jun' }];
+      show([plan({ goingOn: {}, modelGeneration: promptJobs({ SH1: 'before' }), promptWarnings: { SH1: { imageKey: 'older', found: early } } })], [
+        clip('SH2', { approvedClip: { found: [], instruction: early } }),
+      ]);
+      renderSection();
+      expect(screen.queryByTestId('clip-text-warning-SH1')).toBeNull();
+      expect(screen.getByTestId('clip-text-warning-SH2').textContent).toContain(t('rc4_clip_text_warning_ai'));
+    });
+
+    it('says that planning needs every picture', () => {
+      renderSection(open);
+      expect(screen.getByTestId('video-plan-needs-pictures').textContent).toContain(t('rc4_clip_plan_needs_all'));
+    });
+
+    it('says what stopped a clip and what an edited instruction says otherwise', () => {
+      const early = { code: 'person_too_early', hold: true, whoName: 'Jun' };
+      show(
+        [plan({ goingOn: {}, modelGeneration: promptJobs({ SH1: 'before' }), promptWarnings: { SH1: { imageKey: 'key-SH1', found: [{ code: 'door_state', doorName: 'Front door', approved: 'closed', told: 'open' }] } } })],
+        [clip('SH2', { status: 'failed', videoUrl: null, error: { code: 'CLIP_NOT_AS_APPROVED', message: 'CLIP_NOT_AS_APPROVED: x' }, approvedClip: { found: [early] } })]
+      );
+      renderSection();
+      expect(screen.getByTestId('clip-SH2').textContent).toContain(t('rc4_clip_held'));
+      expect(screen.getByTestId('clip-approved-found-SH2').textContent).toBe(interpolate(t('rc4_clip_found_too_early'), { who: 'Jun' }));
+      expect(screen.getByTestId('clip-text-found-SH1').textContent).toBe(
+        interpolate(t('rc4_clip_found_door'), { door: 'Front door', approved: t('rc4_positions_door_closed'), told: t('rc4_positions_door_open') })
+      );
+    });
+  });
+
   it('is hidden until every frame is approved, and while no plan exists', () => {
     renderSection([frame('SH1', 0), frame('SH2', 1, false)]);
     expect(screen.queryByTestId('video-section')).toBeNull();

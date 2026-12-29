@@ -57,7 +57,7 @@ def words_half(text: str) -> bool:
     """Whether the words the clip quotes for its own first picture ("The clip opens on: “…”") have a door half open, read by
     the workers' own reader (``rc3_step4_words.half_open``). Other quotes (the clip before) are not this shot's picture, and
     "반쯤 닫혀" (half shut) is no half-open door."""
-    m = re.search(r"The clip opens on: “([^”]*)”", text)
+    m = re.search(r"The clip opens on[^“]*“([^”]*)”", text)
     return bool(m) and rc3_step4_words.half_open({"entry_state": m.group(1)})
 
 

@@ -10,6 +10,7 @@ import {
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
+  rc3PicturesNotReady,
   rc3LiveAssetSources,
   rc3DirectionSheetChanges,
   subscribeToRc3Directions,
@@ -56,6 +57,8 @@ export interface Rc3Upstream {
   direction: Rc3Direction | null;
   storyboards: Rc3Storyboard[];
   storyboard: Rc3Storyboard | null;
+  /** Every picture of `storyboard` is approved. Only with `ownPictures` can it be false while there is a `storyboard`. */
+  storyboardApproved?: boolean;
   /** Audit P1.7 (UX-09): every direction's and storyboard's stable number, as their tabs show it. */
   directionSeq: Record<string, number>;
   storyboardSeq: Record<string, number>;
@@ -115,7 +118,10 @@ export function useRc3Upstream(
   /** The current story (MithrilContext.storySourceState, or just its part digests). A script written from an
    *  earlier story is left out, so no later step builds on it without the user noticing; by default a step takes
    *  a script verified as current over one whose source cannot be checked (audit RC3-03). */
-  sourceDigests?: SourceState | readonly string[] | null
+  sourceDigests?: SourceState | readonly string[] | null,
+  /** Stage 6: also list a storyboard with only some pictures ready; each clip then waits for its own. One with every picture
+   *  approved is still taken first. */
+  ownPictures = false
 ): Rc3Upstream {
   const [allRuns, setAllRuns] = useState<Rc3Run[]>([]);
   const [runsRead, setRunsRead] = useState<ReadMark>(null);
@@ -263,22 +269,19 @@ export function useRc3Upstream(
   // #1037 D9: the on-screen texts each shot shows now; undefined until the run has the feature.
   const sceneTexts = useMemo(() => rc3SceneTextsForRun(run, direction?.direction), [run, direction]);
 
-  const { options: storyboards, selected: storyboard } = useMemo(
-    () =>
-      pickApproved(
-        allStoryboards,
-        (s) =>
-          isRc3StoryboardApproved(
-            s,
-            framesById[s.id] ?? [],
-            sheetDocs.loaded ? assetSources : undefined,
-            sceneTexts
-          ) &&
-          (!direction || isRc3StoryboardCurrent(s, direction)),
-        selection.storyboardId
-      ),
-    [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sceneTexts, sheetDocs.loaded]
-  );
+  const { options: storyboards, selected: storyboard, approved: storyboardApproved } = useMemo(() => {
+    const sources = sheetDocs.loaded ? assetSources : undefined;
+    const approved = (s: Rc3Storyboard) => isRc3StoryboardApproved(s, framesById[s.id] ?? [], sources, sceneTexts);
+    const begun = (s: Rc3Storyboard) =>
+      ownPictures && rc3PicturesNotReady(s, framesById[s.id] ?? [], direction?.stagingRecord, sources, sceneTexts).size < (s.storyboard?.frames ?? []).length;
+    const picked = pickApproved(
+      allStoryboards,
+      (s) => (approved(s) || begun(s)) && (!direction || isRc3StoryboardCurrent(s, direction)),
+      selection.storyboardId,
+      approved
+    );
+    return { ...picked, approved: picked.selected !== null && approved(picked.selected) };
+  }, [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sceneTexts, sheetDocs.loaded, ownPictures]);
 
   const runsState = stateFor(runsRead, live ? projectId : null);
   const directionsState = stateFor(directionsRead, runId);
@@ -301,6 +304,7 @@ export function useRc3Upstream(
     direction,
     storyboards,
     storyboard,
+    storyboardApproved,
     directionSeq: seqById(allDirections),
     storyboardSeq: seqById(allStoryboards),
     assetSources,

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { subscribeToRc3Clips, subscribeToRc3Cuts, subscribeToRc3VideoPlans } from '../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3Cut, Rc3VideoPlan } from '../services/firestore/types';
 import type { Rc3Selection } from '../hooks/useRc3Selection';
@@ -51,7 +52,9 @@ export function useRc3StepOverview(args: {
 }): Rc3StepOverview | null {
   const { projectId, enabled, selection, story, setupBlock, videoStoryboard } = args;
   const live = enabled && projectId !== null;
-  const up = useRc3Upstream(projectId, live, 3, selection, story);
+  // Stage 6 (the server's switch): the Video step opens with some pictures still open; the Final cut still needs every one.
+  const up = useRc3Upstream(projectId, live, 3, selection, story, Boolean(useRc3Config()?.clipFromApproved));
+  const picturesApproved = up.storyboardApproved !== false;
 
   const runId = up.run?.id ?? null;
   const directionId = up.direction?.id ?? null;
@@ -75,7 +78,7 @@ export function useRc3StepOverview(args: {
   const partCount = story?.digests?.length ?? 0;
   const finalLive = useMemo(
     () =>
-      up.run && up.direction && up.storyboard && plan && clips && cuts
+      up.run && up.direction && up.storyboard && picturesApproved && plan && clips && cuts
         ? {
             run: up.run,
             direction: up.direction,
@@ -88,7 +91,7 @@ export function useRc3StepOverview(args: {
             cut: null,
           }
         : null,
-    [up.run, up.direction, up.storyboard, up.frames, plan, clips, cuts, up.assetSources]
+    [up.run, up.direction, up.storyboard, picturesApproved, up.frames, plan, clips, cuts, up.assetSources]
   );
   const finals = useRc3FinalApproval({ projectId, enabled: live, partCount, sourceState: story, live: finalLive });
 
@@ -115,6 +118,7 @@ export function useRc3StepOverview(args: {
           storyboards: up.allStoryboards ?? [],
           framesById: up.framesById ?? {},
           picked: up.storyboard,
+          pickedApproved: picturesApproved,
           assetSources,
           sceneTexts: up.sceneTexts,
         })

@@ -30,6 +30,7 @@ import asyncio
 import contextlib
 import contextvars
 import copy
+import functools
 import logging
 import os
 import shutil
@@ -90,7 +91,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
-from app.core import rc4_auto_remake, rc4_compact_prompt, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
+from app.core import rc4_approved_clip, rc4_auto_remake, rc4_compact_prompt, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -122,6 +123,7 @@ from app.services.credits import (
     get_seedance_token_cost,
 )
 from app.services.firestore import (
+    Rc3StoryboardRefused,
     get_id_converter_service,
     get_job_queue_service,
     get_rc3_run_service,
@@ -353,6 +355,7 @@ def _job_error_code(code: str) -> str:
         rc4_fact_gate.ERROR,  # Fact authority: held before anything was paid
         rc4_step3_staleness.STEP3_CHANGED,  # Phase B review M-4: refused before anything was paid
         rc4_staging_versions.NOT_APPROVED,  # stage 2F: likewise
+        rc4_approved_clip.HOLD, rc4_approved_clip.PICTURE_FIRST,  # stage 6: likewise
     ) else "provider_error"
 
 
@@ -531,6 +534,15 @@ async def _start_shot(job: Any, ids: tuple, plan_id: str, next_shot: str, *, lan
             job.user_id,
         )
         await enqueue_clip(next_job.id)
+    except Rc3StoryboardRefused as refused:
+        if refused.reason != rc4_approved_clip.REFUSED:
+            logger.exception(f"[RC3-CLIP] Could not start shot {next_shot}")
+            await _fail_queued(ids, plan_id, STORYBOARD_CHANGED, f"The chain stopped: {refused}")
+            return
+        # Stage 6: one picture that is not ready holds its own clip; the shots after it are still made.
+        await get_rc3_run_service().upsert_clip(*ids, plan_id, next_shot, {
+            "status": "failed", "error": {"code": rc4_approved_clip.PICTURE_FIRST, "message": str(refused)}})
+        await _start_next(job, ids, plan_id)
     except Exception as exc:
         logger.exception(f"[RC3-CLIP] Could not start shot {next_shot}")
         await _fail_queued(ids, plan_id, STORYBOARD_CHANGED, f"The chain stopped: {exc}")
@@ -1218,26 +1230,34 @@ async def _generate_in(
     if not direction_doc or not storyboard_doc or not plan_doc or not plan_doc.get("plan"):
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
     unseen_faces: dict[str, dict[str, str]] = {}
+    # Stage 6 (rc4_clip_from_approved_enabled): a shot whose picture was drawn from the positions approved in Step 4 is told by them too.
+    from_approved = rc4_approved_clip.enabled(settings)
+    frames = await runs.list_frames(*ids) if from_approved else []
     if rc4_shot_agreement.enabled(settings):
         shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
-        direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
+        direction_doc = (rc4_approved_clip.loaded(direction_doc, storyboard_doc, shot_names, frames) if from_approved
+                         else rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names))
         unseen_faces = rc4_unseen_face.in_a_clip(direction_doc, shot_id, shot_names)
     if settings.rc3_place_plan_enabled:
         # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
         direction_doc = rc3_camera_side.with_stands(direction_doc)
+    if from_approved:
+        direction_doc = rc4_approved_clip.opened(direction_doc)
     if settings.rc4_fact_gate_enabled:
         # The approved place records' own names for staging's zones, as the keyframe was sent them (never stored).
         direction_doc = rc4_place_names.named(
             direction_doc, await rc4_fact_gate_service.approved_places(project_id))
     rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1 (off: nothing)
 
-    frames = await runs.list_frames(*ids)
+    if not from_approved:
+        frames = await runs.list_frames(*ids)
     sources = await live_asset_sources(runs, project_id, direction_doc)  # #1027 S9
     live_sources = sources
     doubles_only = await rc3_places_service.doubles_only_images(runs, project_id, frames)
-    if plan_doc.get("status") != "ready" or not rc3_video.storyboard_approved(
+    # Stage 6: with its switch on a clip waits for its own pictures only (below), not for every picture of the episode.
+    if plan_doc.get("status") != "ready" or not (from_approved or rc3_video.storyboard_approved(
         storyboard_doc, frames, sources, doubles_only=doubles_only
-    ):
+    )):
         message = "The storyboard is no longer fully approved, or the plan changed"
         if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
             summary = rc3_video.not_ready_summary(
@@ -1316,9 +1336,13 @@ async def _generate_in(
     if staged is not None and not in_flight:
         if not rc4_staging_versions.approval_stands(direction_doc):
             raise ClipStopped(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE, chain=False)
-        if not rc3_video.storyboard_approved(storyboard_doc, frames, live_sources, doubles_only=doubles_only, staged=staged):
+        if not from_approved and not rc3_video.storyboard_approved(
+                storyboard_doc, frames, live_sources, doubles_only=doubles_only, staged=staged):
             raise ClipStopped(STORYBOARD_CHANGED, "Some pictures were drawn from other positions than their shots have now: "
                               + ", ".join(rc4_staging_versions.stale_shots(direction_doc, frames)), chain=False)
+    if from_approved and not in_flight and (waits := rc4_approved_clip.waits_for(plan_doc, shot_id, rc4_approved_clip.ready(
+            storyboard_doc, frames, live_sources, doubles_only=doubles_only, staged=staged))):
+        raise ClipStopped(rc4_approved_clip.PICTURE_FIRST, rc4_approved_clip.waits_message(waits))  # the other shots go on
     staging_asked = rc4_staging_versions.asked(direction_doc, shot_id, job.id, previous if in_flight else None)
     # The paid render was asked for with other positions than are approved now: only that render is finished.
     finish_only = in_flight and rc4_staging_versions.asked_for_other(staging_asked, direction_doc, shot_id)
@@ -1698,22 +1722,44 @@ async def _generate_in(
         follows = rc4_clip_joins.going_on(direction_doc, spoken_script, run_doc.get("sceneTimelineOverrides"))
         goes_on_from = follows.get(shot_id)
         goes_on_to = next((s for s, before in follows.items() if before == shot_id), None)
+    approved_clip = rc4_approved_clip.of(direction_doc, shot_id)  # stage 6; None: told as before
+    approved_record: dict[str, Any] | None = None
+    line_whose: rc4_clip_story.Whose | None = None
+    held_now: tuple[str, str] | None = None  # stage 6: a render already paid for is finished, and no other is bought with this text
     if settings.rc4_story_in_clips_enabled:
         said_names = rc3_script.entity_names(run_doc.get("storyPack") or {})
         staged_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
-        comes_later = rc4_clip_story.as_drawn(
-            rc4_clip_story.later(direction_doc, shot_id, said_names, staged_names), frame)
+        comes_later = rc4_clip_story.later(direction_doc, shot_id, said_names, staged_names)
+        comes_later = (rc4_approved_clip.comes_later(approved_clip, comes_later, staged_names, said_names) if approved_clip
+                       else rc4_clip_story.as_drawn(comes_later, frame))
         # In the reference mode too: the picture is still what the clip is drawn after, and a redraw that failed leaves its
         # own references beside the older picture, which changes the mode.
-        too_early = rc4_clip_story.hold(comes_later, frame) if mode_fields.get("frameMode") != "chain" else None
-        if too_early and not finish_only:
+        too_early = rc4_clip_story.hold(rc4_approved_clip.seen_early(approved_clip, comes_later), frame) if (
+            mode_fields.get("frameMode") != "chain") else None
+        # Stage 6: a render already paid for is finished, whatever is found now.
+        if too_early and not finish_only and not (approved_clip and in_flight):
             raise ClipStopped(rc4_clip_story.HELD, too_early)
+        if too_early and approved_clip:
+            held_now = (rc4_clip_story.HELD, too_early)
+        if approved_clip:
+            # Read back from the text itself, before anything is paid: the people and the doors of the approved picture, and no others.
+            line_whose = functools.partial(rc4_approved_clip.whose, clip=approved_clip, names=staged_names)
+            staging = rc4_approved_clip.staging(staging, approved_clip, staged_names)
+            opening, _ = rc4_clip_story.staging(staging, direction_doc, shot_id, comes_later, doors_told=False, whose=line_whose)
+            unlike = rc4_approved_clip.named(rc4_approved_clip.differs(opening, approved_clip, staged_names), approved_clip, staged_names)
+            approved_record = rc4_approved_clip.record(approved_clip, unlike, staged_names, rc4_approved_clip.contradicts(
+                request.get("providerPrompt"), approved_clip, {**said_names, **staged_names}))
+            if rc4_approved_clip.held(unlike) and in_flight:
+                held_now = (rc4_approved_clip.HOLD, rc4_approved_clip.message(unlike))
+            elif rc4_approved_clip.held(unlike):
+                raise ClipStopped(rc4_approved_clip.HOLD, rc4_approved_clip.message(unlike), fields={"approvedClip": approved_record})
         if settings.rc4_end_picture_enabled:
             known = {i["id"] for i in comes_later["items"]}
             comes_later = {**comes_later, "items": [*comes_later["items"], *(
                 i for i in rc4_clip_story.brought_out(direction_doc, shot_id, said_names) if i["id"] not in known)]}
         story = rc4_clip_story.block(direction_doc, shot_id, said_names, staged_names,
-                                     rc4_clip_joins.just_before(direction_doc, goes_on_from), close_up=close_up)
+                                     rc4_clip_joins.just_before(direction_doc, goes_on_from), close_up=close_up,
+                                     as_approved=approved_clip is not None)
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
     # by a re-voice. Planned now, from reads only, before anything is paid; a voice the Voice Bible refuses stops it here.
     voice_after: dict[str, Any] | None = None
@@ -1816,13 +1862,13 @@ async def _generate_in(
     beyond: dict[str, dict[str, str]] = {}  # who stands on the other side of a door from that camera
     if story:
         sent_prompt = rc4_clip_story.with_story(sent_prompt, story, rc3_binding.FIRST_FRAME_LINE if first_frame else None)
-        staging, story_fixed = rc4_clip_story.staging(staging, direction_doc, shot_id, comes_later)
+        staging, story_fixed = rc4_clip_story.staging(staging, direction_doc, shot_id, comes_later, doors_told=approved_clip is None, whose=line_whose)
         if staging:
             place_now = await _place_of_the_picture(runs, project_id, frame, clip_contract)
             door_lines = rc4_clip_story.doors_move(direction_doc, shot_id, goes_on_to, **place_now)
             beyond = rc4_clip_story.beyond_a_door(
                 direction_doc, shot_id, **place_now, stand=((carry or {}).get("camera") or {}).get("zone"))
-            staging = rc4_clip_story.on_their_side(staging, comes_later, beyond, staged_names) or staging
+            staging = rc4_clip_story.on_their_side(staging, comes_later, beyond, staged_names, line_whose) or staging
             door_lines += rc4_clip_story.stops_from_beyond(direction_doc, shot_id, beyond, staged_names)
             staging = "\n".join([staging, *door_lines])
     if staging and performance and not (story and (close_up or _only_a_part(direction_doc, shot_id, frame))):
@@ -1838,7 +1884,7 @@ async def _generate_in(
         # Hands off the door: the line also covers how a door is blocked, when STAGING says so (switch on).
         staging = f"{staging}\n{rc3_door_hands_off.wins_line(staging, rc3_handoff_carry.STAGING_WINS)}"
     if staging and story:
-        staging = f"{staging}\n{rc4_clip_story.WINS}"
+        staging = f"{staging}\n{rc4_clip_story.WINS_AS_APPROVED if approved_clip else rc4_clip_story.WINS}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
@@ -2018,7 +2064,8 @@ async def _generate_in(
     if story and close_up:
         sent_prompt = rc4_clip_story.shows_only_that(sent_prompt)
     long_prompt: str | None = None
-    if settings.rc4_compact_prompt_enabled and story and first_frame:
+    if settings.rc4_compact_prompt_enabled and story and first_frame and approved_clip is None:
+        # (Not for a clip of the approved positions: the short text has no words for who is not there yet, and the guard read the long one.)
         # Seedance research 2026-12-20: the same approved facts in a short, single-language text (rc4_compact_prompt).
         long_prompt = sent_prompt
         sent_prompt = provider_text.clean(_compact_prompt(
@@ -2112,6 +2159,8 @@ async def _generate_in(
             **({"story": {"version": rc4_clip_story.VERSION, "block": story, "putRight": story_fixed, "doors": door_lines}}
                if settings.rc4_story_in_clips_enabled else {}),
             **({"goesOnFrom": goes_on_from} if settings.rc4_clip_joins_enabled else {}),
+            # Stage 6: who comes in later and how it ends as approved in Step 4, and what its guard found (None: told as before).
+            **({"approvedClip": approved_record} if from_approved else {}),
             # The last picture this clip was sent (None: it was sent its first picture only).
             **({"endPicture": end_picture} if settings.rc4_end_picture_enabled else {}),
             # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
@@ -2240,6 +2289,8 @@ async def _generate_in(
         resumed = own_task if attempt == 1 and request is None else None
         if finish_only and not resumed:
             raise ClipStopped(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE, chain=False)
+        if held_now and not resumed:
+            raise _stopped_for(held_now, approved_record)
         try:
             task_id = resumed or (await provider.submit_job(request or submit, api_key)).job_id
         except Exception as exc:
@@ -2307,6 +2358,8 @@ async def _generate_in(
         current = await job_queue_service.get_job(job.id)
         if current and current.cancellation_requested:
             raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
+        if held_now:
+            return "held"
         if finish_only:
             return "staging"  # stage 2F: no further render of positions that are not the approved ones
         costs = [r["costUsd"] for r in renders if r["costUsd"] is not None]
@@ -2474,7 +2527,7 @@ async def _generate_in(
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         if native_result.video_path is None:
-            raise _no_render(native_result)
+            raise _stopped_for(held_now, approved_record) if native_result.stopped == "held" and held_now else _no_render(native_result)
         with open(native_result.video_path, "rb") as f:
             video = f.read()
         ship_fields = {
@@ -2674,7 +2727,8 @@ async def _generate_in(
             # Whether the clip did what the approved words say, from its first moment to its last, on the critical check's model.
             qa_fields["visualQa"] = await _check_story(
                 job, project_id, run_id, shot_id, video, tmpdir, float(request["durationSec"]), start_url,
-                rc4_clip_story.what_must_happen(direction_doc, shot_id, comes_later, beyond, door_lines, place=first_frame),
+                [*rc4_clip_story.what_must_happen(direction_doc, shot_id, comes_later, beyond, door_lines, place=first_frame),
+                 *(rc4_approved_clip.questions(approved_clip, staged_names, beyond) if approved_clip else [])],
                 qa_fields["visualQa"])
 
     if settings.rc4_clip_joins_enabled:
@@ -3092,8 +3146,9 @@ async def _revoice_in(
     if rc4_shot_agreement.enabled(settings):
         # As the plan and the render read it. Read as staged, somebody only heard was taken for a mouth in the picture, and
         # their line was not voiced (shot 1-4, 2026-12-20).
-        direction_doc = rc4_shot_agreement.loaded(
-            direction_doc, await runs.get_storyboard(*ids), rc3_script.entity_names(run_doc.get("storyPack") or {}))
+        read = (direction_doc, await runs.get_storyboard(*ids), rc3_script.entity_names(run_doc.get("storyPack") or {}))
+        direction_doc = (rc4_approved_clip.loaded(*read, await runs.list_frames(*ids)) if rc4_approved_clip.enabled(settings)
+                         else rc4_shot_agreement.loaded(*read))
     prepared = await rc3_lipsync.prepare(
         project_id=project_id,
         plan_doc=plan_doc,
@@ -3518,6 +3573,12 @@ async def _speech_onset(result: Any, media: Any, tmpdir: str, transcribe: Any) -
     except Exception:
         logger.warning("[RC3-CLIP] could not find where the render starts speaking", exc_info=True)
         return 0.0
+
+
+def _stopped_for(held_now: tuple[str, str], record: dict[str, Any] | None) -> ClipStopped:
+    """Stage 6: a clip whose paid render could not be used, and whose text may not buy another."""
+    return ClipStopped(held_now[0], held_now[1].replace("Nothing was rendered or charged.", "No other video was made for it."), chain=False,
+                       fields={"approvedClip": record} if record else None)
 
 
 def _no_render(result: rc3_native.NativeResult) -> ClipStopped:

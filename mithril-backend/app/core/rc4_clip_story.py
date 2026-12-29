@@ -17,6 +17,7 @@ Pure: no I/O, no settings, no model call. Nothing here reads a story: only a sho
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from app.core import rc3_first_picture as first
@@ -25,6 +26,8 @@ from app.core import rc3_scene_graph as sg
 
 VERSION = "rc4.clipstory.v1"
 HELD = "PICTURE_AHEAD_OF_STORY"
+Whose = Callable[[list[str]], dict[int, str]]
+NOT_YET = "not in the picture when the clip opens"  # in STAGING's line of somebody who only comes in later
 DRAWN_WITHOUT = "notYetInPicture"  # on a frame: who and what its picture was asked to leave for later
 
 # The rules below decide that something is not in the opening picture yet, which takes it out of a drawing and can hold a
@@ -112,6 +115,10 @@ TITLE = "STORY OF THIS CLIP (the approved direction, word for word; what happens
 IN_ENGLISH = ("The same shot told in English, to help read the words above; where the two differ, the approved words win, "
               "and nothing is added to them:")
 WINS = "On what happens, when, and what the clip opens and ends on, STORY OF THIS CLIP wins over every other text."
+# Stage 6: the clip opens on a picture drawn from the positions approved in Step 4, which the shot's own words may tell otherwise.
+WINS_AS_APPROVED = ("On what happens, when, and what the clip ends on, STORY OF THIS CLIP wins over every other text. On who is in the picture when "
+                    "the clip opens, where they stand and how the doors are then, STAGING wins over every other text, as the first picture shows it.")
+OPENS_AS_APPROVED = "- The clip opens on its first picture: who is there, where, and how the doors are is told in STAGING. The words for that moment: “{words}”"
 
 
 def _clean(value: Any) -> str:
@@ -642,14 +649,18 @@ def own_words_only(storyboard: dict[str, Any], direction_doc: dict[str, Any] | N
 
 
 def facts_as_approved(facts: list[dict[str, Any]], direction_doc: dict[str, Any] | None,
-                      said_names: dict[str, str] | None) -> list[dict[str, Any]]:
+                      said_names: dict[str, str] | None, later_in: Any = None) -> list[dict[str, Any]]:
     """``rc3_handoff_carry.shot_facts`` in line with the approved words, as the picture and STAGING are: nobody is in the
     first frame who only comes in later, no hand holds what is taken out later or what the words do not know, and what
-    comes later is listed as happening during the shot (06 writes no other change of hands or people)."""
+    comes later is listed as happening during the shot (06 writes no other change of hands or people). ``later_in``
+    (stage 6, ``rc4_approved_clip.later_in``): who comes later as approved in Step 4, in place of what the words say of it."""
     out = []
     for fact in facts:
         shot_id = str(fact.get("shot_id"))
-        found = later(direction_doc, shot_id, said_names, sg.names_for_shot(direction_doc, shot_id))
+        english = sg.names_for_shot(direction_doc, shot_id)
+        found = later(direction_doc, shot_id, said_names, english)
+        if later_in is not None:
+            found = later_in(direction_doc, shot_id, found, english, said_names or {})
         people = {p["id"] for p in found["people"]}
         gone = {i["name"] for i in found["items"]} | {p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
         start = fact.get("start_frame")
@@ -693,8 +704,10 @@ def hold(found: dict[str, list[dict[str, str]]], frame: dict[str, Any]) -> str |
 
 
 def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str,
-            found: dict[str, list[dict[str, str]]]) -> tuple[str | None, list[str]]:
-    """``(STAGING, what was put right)``: the notes about the opening brought in line with the approved words."""
+            found: dict[str, list[dict[str, str]]], doors_told: bool = True, whose: Whose | None = None) -> tuple[str | None, list[str]]:
+    """``(STAGING, what was put right)``: the notes about the opening brought in line with the approved words. ``doors_told`` off
+    (stage 6): the doors are as they were approved in Step 4, and the words are not asked again. ``whose`` (stage 6): which line
+    tells of whom, where a name alone does not say it."""
     shot = rc3_step4_words.shot_of(direction_doc, shot_id)
     if not text or not rc3_step4_words.has_words(shot):
         return text, []
@@ -706,7 +719,7 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
                 lines[i] = lines[i].replace(f"{name} sits down.", f"{name} sits up.")
                 changed.append("sits up")
     doors = [i for i, line in enumerate(lines) if _DOOR_LINE.match(line)]
-    if len(doors) == 1:
+    if doors_told and len(doors) == 1:
         m = _DOOR_LINE.match(lines[doors[0]])
         assert m is not None
         now = None
@@ -718,10 +731,11 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
             lines[doors[0]] = now
             lines = [line for line in lines if not _THROUGH.match(line)]
             changed.append("door")
+    told_of = whose(lines) if whose else None
     for person in found["people"]:
         for i, line in enumerate(lines):
-            if line.startswith(f"In frame: {person['name']} "):
-                lines[i] = f"{line.rstrip('.')}; not in the picture when the clip opens, only once the STORY brings them in."
+            if told_of.get(i) == person["id"] if told_of is not None else line.startswith(f"In frame: {person['name']} "):
+                lines[i] = f"{line.rstrip('.')}; {NOT_YET}, only once the STORY brings them in."
                 changed.append("person")
     gone = {i["name"] for i in found["items"]} | {
         p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
@@ -865,22 +879,25 @@ def beyond_a_door(direction_doc: dict[str, Any] | None, shot_id: str, record: di
 
 
 def on_their_side(text: str | None, found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]],
-                  names: dict[str, str] | None) -> str | None:
+                  names: dict[str, str] | None, whose: Whose | None = None) -> str | None:
     """STAGING with everybody beyond a door said to be there, never "in the foreground", and with where those come from who
-    come in during the shot."""
+    come in during the shot. ``whose``: as in ``staging``."""
     if not text or not beyond:
         return text
     late, lines = {p["id"] for p in found["people"]}, text.split("\n")
+    told_of = whose(lines) if whose else None
     for who, side in beyond.items():
         name = (names or {}).get(who)
         for i, line in enumerate(lines):
-            if not name or not line.startswith(f"In frame: {name} "):
+            if not name or (told_of.get(i) != who if told_of is not None else not line.startswith(f"In frame: {name} ")):
                 continue
             lines[i] = _DEPTH.sub("", line, count=1) + f" {comes_through(name, side)}" if who in late else _DEPTH.sub(
                 f", beyond {_the(side['door'])}", line, count=1)
     shown = [line for line in lines if line.startswith("In frame: ")]
     coming = [(names or {}).get(p) for p in late if p in beyond]
-    if shown and coming and all(any(line.startswith(f"In frame: {n} ") for n in coming if n) for line in shown):
+    nobody_yet = all(told_of.get(i) in late and told_of[i] in beyond for i, line in enumerate(lines) if line.startswith("In frame: ")) if (
+        told_of is not None) else all(any(line.startswith(f"In frame: {n} ") for n in coming if n) for line in shown)
+    if shown and coming and nobody_yet:
         # Nobody is there yet: the place is the camera's side of the door, not theirs.
         side = next(beyond[p] for p in late if p in beyond)
         lines = [f"Place: {side['here']}{line[len('Place: ' + side['there']):]}" if side["there"] and side["here"]
@@ -1208,9 +1225,10 @@ def called(pairs: list[tuple[str, str]]) -> list[str]:
 
 
 def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
-          english: dict[str, str] | None, before: str | None = None, close_up: bool = False) -> str | None:
+          english: dict[str, str] | None, before: str | None = None, close_up: bool = False, as_approved: bool = False) -> str | None:
     """The shot's approved words as the clip's story, or None where the Direction has none. ``before``: part 2's line.
-    ``close_up`` (``stays_on_a_detail``): said, in place of how the clip before ended, which tells of faces."""
+    ``close_up`` (``stays_on_a_detail``): said, in place of how the clip before ended, which tells of faces. ``as_approved``
+    (stage 6): the clip opens on the approved positions, which STAGING tells."""
     shot = rc3_step4_words.shot_of(direction_doc, shot_id)
     if not rc3_step4_words.has_words(shot):
         return None
@@ -1231,7 +1249,8 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
         out.append(CLOSE_UP)
     elif before:
         out.append(before)
-    out.append(f"- The clip opens on: “{_clean(shot.get('entry_state'))}”")
+    out.append(OPENS_AS_APPROVED.format(words=_clean(shot.get("entry_state"))) if as_approved else
+               f"- The clip opens on: “{_clean(shot.get('entry_state'))}”")
     beat: Any = None
     for act in acts:
         who = english.get(str(act.get("actor_ref"))) or said.get(str(act.get("actor_ref"))) or "Someone"

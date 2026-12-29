@@ -101,6 +101,8 @@ export const FRIENDLY_CODE_KEYS: Record<string, TranslationKey> = {
   network_error: 'error_network',
   backend_unreadable: 'error_server_problem',
   VIDEO_PROVIDER_UNAVAILABLE: 'error_video_service_unavailable',
+  // Stage 6: the picture this clip opens on is not ready.
+  CLIP_WAITS_FOR_PICTURE: 'rc4_clip_waits_error',
 };
 
 /** A developer's line (fallbacks such as "Failed to submit RC3 frame job", HTTP codes, stack traces). */

@@ -116,6 +116,8 @@ export interface Rc3DirectionFacts {
 export interface Rc3StoryboardFacts {
   /** A storyboard with every frame approved and current. */
   approvedCurrent: boolean;
+  /** Stage 6: clips can be made from the pictures that are ready, while others are still open. */
+  someReady?: boolean;
   /** Storyboards exist, but none fits the direction as it is now. */
   outdated: boolean;
   any: boolean;
@@ -226,10 +228,12 @@ export function rc3StoryboardFacts(input: {
   storyboards: Rc3Storyboard[];
   framesById: Record<string, Rc3Frame[]>;
   picked: Rc3Storyboard | null;
+  /** Stage 6: false when `picked` still has open pictures. */
+  pickedApproved?: boolean;
   assetSources?: Record<string, Rc3AssetSource>;
   sceneTexts?: Record<string, Rc3SceneTexts>;
 }): Rc3StoryboardFacts | null {
-  const { loaded, direction, storyboards, framesById, picked, assetSources, sceneTexts } = input;
+  const { loaded, direction, storyboards, framesById, picked, pickedApproved = true, assetSources, sceneTexts } = input;
   if (!loaded) return null;
   const current = storyboards.filter((s) => isRc3StoryboardCurrent(s, direction));
   const counted = picked ?? current[0] ?? null;
@@ -249,7 +253,8 @@ export function rc3StoryboardFacts(input: {
     }
   }
   return {
-    approvedCurrent: picked !== null,
+    approvedCurrent: picked !== null && pickedApproved,
+    ...(picked !== null && !pickedApproved ? { someReady: true } : {}),
     outdated: storyboards.length > 0 && current.length === 0,
     any: storyboards.length > 0,
     running: counted?.status === "running",
@@ -481,10 +486,10 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
     direction === null ? UNKNOWN : direction.approvedCurrent ? MET : missing("rc3_prereq_direction")
   );
   const videoPre = then(storyboardPre, () =>
-    storyboard === null ? UNKNOWN : storyboard.approvedCurrent ? MET : missing("rc3_prereq_storyboard")
+    storyboard === null ? UNKNOWN : storyboard.approvedCurrent || storyboard.someReady ? MET : missing("rc3_prereq_storyboard")
   );
   const finalPre = then(videoPre, () =>
-    video === null ? UNKNOWN : video.plan && video.clipsMade > 0 ? MET : missing("rc3_prereq_video")
+    storyboard?.someReady ? missing("rc3_prereq_storyboard") : video === null ? UNKNOWN : video.plan && video.clipsMade > 0 ? MET : missing("rc3_prereq_video")
   );
 
   const prerequisite: Record<Rc3StepKey, Rc3Prerequisite> = {

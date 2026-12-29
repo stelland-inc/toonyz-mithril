@@ -672,6 +672,15 @@ class Settings(BaseSettings):
     # ``rc3_place_plan_enabled``; a shot without that data is drawn as before and says so. OFF everywhere and in no quality profile. Off,
     # nothing changes (tests/test_rc4_approved_picture.py).
     rc4_picture_from_approved_enabled: bool = False
+    # Spatial ownership, stage 6 (``app/core/rc4_approved_clip.py``, owner 2026-12-29): a clip whose first picture was drawn as approved in
+    # Step 4 is told by the same record: who is there when it opens, who only comes in later, how the doors are, and one short line on how
+    # it ends. The clip is held before anything is paid where its text would open otherwise than its picture, and one picture that is not
+    # ready holds its own clip (and the one that goes straight on from it), not every clip; the final video still waits for all of them.
+    # Works only with ``rc4_picture_from_approved_enabled`` and all that needs, ``rc4_staging_versions_enabled``,
+    # ``rc3_scene_graph_enabled`` and ``rc4_story_in_clips_enabled``. A shot whose picture was drawn the older way is told as before. It
+    # changes what a paid model is asked: turning it on anywhere needs the owner's paid check first. OFF everywhere and in no quality
+    # profile. Off, nothing changes (tests/test_rc4_approved_clip.py).
+    rc4_clip_from_approved_enabled: bool = False
     # Three rules the PD's edit of 2026-12-21 no longer says (owner 2026-12-28, ``app/prompts/rc4_script_scene_rules.py``): places and
     # times that differ are kept apart, spoken words are dialogue beats, and the script goes on to its last required result. Added to 01, 02
     # and 07 as Mithril's own block. It changes what is asked of the model: turning it on anywhere needs the owner's paid check first. OFF

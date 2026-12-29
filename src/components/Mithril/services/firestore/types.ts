@@ -3835,7 +3835,7 @@ export interface Rc3Direction {
    * Stage 2F: which Staging the direction has now (backend `rc4_staging_versions`, its switch only). An approval sends the
    * `digest` back, so positions that changed after they were shown are not approved unseen.
    */
-  stagingRecord?: { schema?: string; digest?: string; changedAt?: string } | null;
+  stagingRecord?: { schema?: string; digest?: string; changedAt?: string; shots?: Record<string, string>; changed?: Record<string, string> } | null;
   /** Stage 4A: the answers to the position questions (backend `rc4_position_review`); `digest` names all that was decided. */
   positionReview?: { schema?: string; digest?: string | null } | null;
   /** Stage 4B: the latest scene staged again (backend `rc4_scene_restage`); the review says the rest. */
@@ -4249,7 +4249,29 @@ export interface Rc3ApprovedPicture {
   imageKey?: string | null;
 }
 
+/** One thing a clip's text says otherwise than the positions approved in Step 4. */
+export interface Rc3ApprovedClipFinding {
+  code: string;
+  /** True: the clip is not made like this. */
+  hold?: boolean;
+  whoName?: string;
+  doorName?: string | null;
+  approved?: string | null;
+  told?: string | null;
+}
+
+/** Stage 6: what a clip was told from the positions approved in Step 4 (backend `rc4_approved_clip.record`). */
+export interface Rc3ApprovedClip {
+  later?: { id: string; name: string; by?: string }[];
+  ending?: string | null;
+  found?: Rc3ApprovedClipFinding[];
+  /** What the instruction sent with it says otherwise; held nothing. */
+  instruction?: Rc3ApprovedClipFinding[];
+}
+
 export interface Rc3Frame {
+  /** Stage 2F: what the shot took from the scene blocking when this picture was drawn (backend `rc4_staging_versions`). */
+  stagingShot?: { schema?: string; digest?: string; imageKey?: string | null } | null;
   /** Stage 5: this picture against the positions approved in Step 4. */
   approvedPicture?: Rc3ApprovedPicture | null;
   /** Fact authority: the keyframe's fact check (its tasks when it is held before anything is paid). */
@@ -4391,6 +4413,10 @@ export interface Rc3DurationPlan {
 
 export interface Rc3VideoPlan {
   id: string;
+  /** Which shot goes straight on from which, `{[shotId]: shot before}`; absent on a plan made without it. */
+  goingOn?: Record<string, string | null> | null;
+  /** Stage 6: what an edited instruction says otherwise than the approved positions, with the picture it was compared for. Told, never a refusal. */
+  promptWarnings?: Record<string, { imageKey?: string | null; found?: Rc3ApprovedClipFinding[] }> | null;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   /** Audit P0.1: "silent_draft" when the PD chose to render without voice (provider not ready). */
@@ -4657,6 +4683,8 @@ export interface Rc3ClipVoice {
 }
 
 export interface Rc3Clip {
+  /** Stage 6: null or absent for a clip whose picture was not drawn from the approved positions. */
+  approvedClip?: Rc3ApprovedClip | null;
   /** Audit P2.2: the clip job's phase and ETA. */
   progress?: Rc3JobProgress | null;
   /** The shot id (doc id). */

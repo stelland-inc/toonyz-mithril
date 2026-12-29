@@ -274,6 +274,11 @@ describe("rc3StepOverview: Video", () => {
       state: "not_started",
       reason: "rc3_status_video_none",
     });
+    // Stage 6: the Video step opens with some pictures still open; the Final cut still needs every one.
+    const some = rc3StepOverview(allDone({ storyboard: storyboard({ approvedCurrent: false, someReady: true, framesApproved: 3 }) }));
+    expect(some.prerequisite.video).toEqual({ kind: "met" });
+    expect(some.status.storyboard?.state).not.toBe("complete");
+    expect(some.prerequisite.finalCut).toEqual({ kind: "missing", reason: "rc3_prereq_storyboard" });
     expect(of({ clipsDone: 1, clipsMade: 1 }).prerequisite.finalCut).toEqual({ kind: "met" });
   });
 });

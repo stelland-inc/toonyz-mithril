@@ -1009,6 +1009,45 @@ export function isRc3StoryboardApproved(
   });
 }
 
+const STAGING_VERSIONS = 'rc4.staging_versions.v1';
+
+/**
+ * Stage 2F: the picture was drawn from other positions than its shot has now. What is not known is not called so. Mirrors the
+ * backend `rc4_staging_versions.frame_stale`.
+ */
+export function rc3FramePositionsChanged(frame: Rc3Frame, record: Rc3Direction['stagingRecord']): boolean {
+  if (!record || record.schema !== STAGING_VERSIONS) return false;
+  const was = frame.stagingShot;
+  if (was?.schema === STAGING_VERSIONS && was.imageKey && was.imageKey === frame.imageKey) {
+    return was.digest !== (record.shots?.[frame.shotId] ?? 'not_staged');
+  }
+  const changed = record.changed?.[frame.shotId];
+  if (!changed) return false;
+  const [made, at] = [Date.parse(frame.drawnAt ?? ''), Date.parse(changed)];
+  return Number.isNaN(made) || Number.isNaN(at) || made < at;
+}
+
+/**
+ * Stage 6: the shots whose picture a clip may not open on yet. Not approved as it is now, drawn from other positions than
+ * are approved now, or the last try to draw it as approved in Step 4 was stopped. Mirrors the backend `rc4_approved_clip.ready`.
+ */
+export function rc3PicturesNotReady(
+  storyboard: Rc3Storyboard,
+  frames: Rc3Frame[],
+  stagingRecord: Rc3Direction['stagingRecord'],
+  assetSources?: Record<string, Rc3AssetSource>,
+  sceneTexts?: Record<string, Rc3SceneTexts>
+): Set<string> {
+  const ready = (frame: Rc3Frame | undefined): boolean => {
+    if (!frame || !isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts)) return false;
+    if (rc3FramePositionsChanged(frame, stagingRecord)) return false;
+    const mark = frame.approvedPicture;
+    return !mark || mark.status === 'not_used' || (mark.status === 'as_approved' && mark.imageKey === frame.imageKey);
+  };
+  const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
+  return new Set(shotIds.filter((id) => !ready(frames.find((f) => f.shotId === id))));
+}
+
 /**
  * Record the PD's approval of one shot's frame (#982 R10). `merge: true` and the one
  * `approval` key, like the script and direction approvals: it must never rewrite the frame

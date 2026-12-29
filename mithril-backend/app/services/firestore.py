@@ -3449,7 +3449,8 @@ class JobQueueService:
         Upserts the clip doc ``queued``; with ``chain`` the plan's other shots from this one
         on that have no clip yet, or a failed one, are queued too (D8).
         """
-        from app.core import rc3_video, rc4_staging_versions
+        from app.config import get_settings
+        from app.core import rc3_video, rc4_approved_clip, rc4_staging_versions
         from app.services import rc3_places
 
         runs = get_rc3_run_service()
@@ -3479,9 +3480,13 @@ class JobQueueService:
         sources = await live_asset_sources(runs, request.project_id, direction)
         doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
         staged = rc4_staging_versions.staged(direction)
-        if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
+        # Stage 6 (rc4_clip_from_approved_enabled): a clip waits for its own picture and that of the shot it goes straight on from,
+        # not for every picture; the final cut still does. None: the rule as before.
+        ready = rc4_approved_clip.ready(
+            storyboard, frames, sources, doubles_only=doubles_only, staged=staged) if rc4_approved_clip.enabled(get_settings()) else None
+        if not rc3_video.plan_is_current(plan_doc, storyboard) or (ready is None and not rc3_video.storyboard_approved(
             storyboard, frames, sources, doubles_only=doubles_only, staged=staged
-        ):
+        )):
             raise _storyboard_not_approved(
                 "Every frame must be approved, and the plan current", storyboard, frames, sources, doubles_only, staged
             )
@@ -3492,6 +3497,8 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "shot_not_found", f"Shot {request.shot_id} is not in this plan"
             )
+        if ready is not None and (waits := rc4_approved_clip.waits_for(plan_doc, request.shot_id, ready)):
+            raise Rc3StoryboardRefused(rc4_approved_clip.REFUSED, rc4_approved_clip.waits_message(waits))
         # #1026 S9 (block): a shot whose frame text moved since its prompt was written waits
         # for the PD to edit, reset or keep that prompt. Other shots render normally.
         # #1027 S7: the note names its cause. Frame text alone keeps #1026's code and message; a
@@ -3555,6 +3562,8 @@ class JobQueueService:
             for order in range(start + 1, len(shot_ids)):
                 if shot_ids[order] in noted:
                     continue
+                if ready is not None and rc4_approved_clip.waits_for(plan_doc, shot_ids[order], ready):
+                    continue  # its picture is not ready: the page says so, and the others are made
                 existing = clips.get(shot_ids[order])
                 if existing is None or existing.get("status") == "failed":
                     await queue(order, shot_ids[order], None)
@@ -3606,6 +3615,28 @@ class JobQueueService:
         logger.info(f"Created RC3 re-voice job {job.id} for shot {request.shot_id} of plan {request.plan_id}")
         return job
 
+    async def _refuse_cut_of_open_pictures(self, runs: Any, request: Rc3CutJobSubmitRequest) -> None:
+        """Stage 6 (rc4_clip_from_approved_enabled): clips are made while other pictures still wait, so the final video asks here
+        whether every picture is approved and drawn from the positions approved now. Off: nothing is read; the page alone saw to it."""
+        from app.config import get_settings
+        from app.core import rc3_video, rc4_approved_clip, rc4_staging_versions
+        from app.services import rc3_places
+
+        if not rc4_approved_clip.enabled(get_settings()):
+            return
+        args = (request.project_id, request.run_id, request.direction_id)
+        direction = await runs.get_direction(*args)
+        storyboard = await runs.get_storyboard(*args, request.storyboard_id)
+        if not direction or not storyboard:
+            raise Rc3StoryboardRefused("storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found")
+        frames = await runs.list_frames(*args, request.storyboard_id)
+        sources = await live_asset_sources(runs, request.project_id, direction)
+        doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
+        staged = rc4_staging_versions.staged(direction)
+        if not rc3_video.storyboard_approved(storyboard, frames, sources, doubles_only=doubles_only, staged=staged):
+            raise _storyboard_not_approved(
+                "Every picture must be approved before the final video", storyboard, frames, sources, doubles_only, staged)
+
     async def create_rc3_cut_job(
         self,
         request: Rc3CutJobSubmitRequest,
@@ -3639,6 +3670,7 @@ class JobQueueService:
                 direction = None
             if direction:
                 await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
+        await self._refuse_cut_of_open_pictures(runs, request)
         plan_shots = {j["shot_ids"][0] for j in plan_doc["plan"].get("jobs", [])}
         refusal = rc3_cut_clips_refusal(plan_shots, request.clips)
         if refusal:
@@ -7623,8 +7655,12 @@ class Rc3RunService:
         frame_prompts: dict[str, str] | None = None,
         shot_contexts: dict[str, str] | None = None,
         new_plan: dict | None = None,
+        prompt_warnings: dict[str, dict | None] | None = None,
     ) -> int:
         """Write one accepted PD video prompt edit atomically (#998 D1, D4, D5, D9).
+
+        ``prompt_warnings`` (stage 6, switch on only): what each touched shot's text says otherwise than its approved positions; None
+        clears it. Merged into the plan's ``promptWarnings``, told on the page, never a refusal.
 
         ``shot_contexts`` (#1027 S6) maps shot IDs to the 06 context they now read; they are
         merged into the plan's ``shotContexts`` in the same write, like ``frame_prompts``.
@@ -7689,6 +7725,9 @@ class Rc3RunService:
                 fields["shotContexts"] = {**doc["shotContexts"], **shot_contexts}
             if new_plan is not None:
                 fields["plan"] = new_plan
+            if prompt_warnings is not None:
+                kept = {k: v for k, v in (doc.get("promptWarnings") or {}).items() if k not in prompt_warnings}
+                fields["promptWarnings"] = {**kept, **{k: v for k, v in prompt_warnings.items() if v}}
             if source_ko_change is not None:
                 from app.core import rc3_language
 

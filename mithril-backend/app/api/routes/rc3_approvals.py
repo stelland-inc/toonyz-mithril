@@ -40,6 +40,7 @@ from app.core import (
     rc3_state_review,
     rc3_video,
     rc3_workflow,
+    rc4_approved_clip,
     rc4_position_review,
     rc4_staging_versions,
 )
@@ -905,6 +906,8 @@ async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> 
         **({"sceneRestage": True} if rc4_scene_restage_core.on(settings) else {}),
         **({"directionRewrite": True} if rc4_direction_rewrite_core.on(settings) else {}),
         **({"sceneSplit": True} if rc4_scene_split_core.on(settings) else {}),
+        # Stage 6: a clip waits for its own picture, not for every one, and is told by the approved positions; sent only while on.
+        **({"clipFromApproved": True} if rc4_approved_clip.enabled(settings) else {}),
         # #1059: the advisory meaning review beside the script approval.
         "semanticReview": True,
         # #1072: the script editor offers correction-category chips.
