@@ -13,6 +13,8 @@ import {
   type Rc3BackgroundView,
   type Rc3BackgroundViewList,
 } from "@/lib/rc3/rc3World";
+import { useImageModelSetting } from "../../MithrilContext";
+import { SwitchAfterFailedDraw } from "./ImageModelField";
 
 // Same rule as the backend (`rc3_zone_views.NAME_PATTERN`): it becomes part of an angle name and an S3 key.
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -28,9 +30,11 @@ type Busy = { name: string; what: "draw" | "describe" | "remove" } | null;
 export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: string; backgroundId: string }) {
   const { t } = useLanguage();
   const enabled = isRc3ZoneViewsEnabled();
+  const { imageModel } = useImageModelSetting();
   const [list, setList] = useState<Rc3BackgroundViewList | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
+  const [drawFailed, setDrawFailed] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -46,7 +50,8 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
 
   useEffect(() => {
     if (enabled) void load();
-  }, [enabled, load]);
+    // the price on the buttons is the picture model's, so a change reads it again
+  }, [enabled, load, imageModel]);
 
   if (!enabled) return null;
 
@@ -55,6 +60,7 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
   const act = async (name: string, what: "draw" | "describe" | "remove", description?: string) => {
     setBusy({ name, what });
     setError(null);
+    setDrawFailed(false);
     try {
       await callRc3World("backgroundViews", { projectId, backgroundId, decision: what, viewName: name, description });
       if (what === "draw" && name === newName) {
@@ -68,6 +74,7 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
       setConfirming(null);
       await load();
     } catch (err) {
+      setDrawFailed(what === "draw");
       const reason = err instanceof Rc3WorldError ? err.message : "";
       setError(reason ? `${t("rc3_bg_views_failed")}: ${reason}` : t("rc3_bg_views_failed"));
     } finally {
@@ -94,6 +101,7 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
             {error}
           </p>
         )}
+        {drawFailed && <SwitchAfterFailedDraw />}
         {list && list.views.length === 0 && (
           <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-subtle">{t("rc3_bg_views_empty")}</p>
         )}

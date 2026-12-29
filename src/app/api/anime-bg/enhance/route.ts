@@ -31,6 +31,7 @@ export async function POST(request: NextRequest) {
       provider: body.provider || "gemini",
       session_id: body.sessionId || "",
       image_id: body.imageId || "",
+      ...(body.adult === true ? { adult: true } : {}),
     };
 
     let response: Response;

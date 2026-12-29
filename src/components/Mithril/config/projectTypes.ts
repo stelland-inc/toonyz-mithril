@@ -441,6 +441,11 @@ export function getProjectTypeConfig(type: ProjectType): ProjectTypeConfig {
   return PROJECT_TYPE_CONFIGS[type] ?? PROJECT_TYPE_CONFIGS[getDefaultProjectType()];
 }
 
+/** Whether a project is adult (NSFW): its picture requests are marked so they stay on Gemini (`withAdultHeader`). */
+export function isAdultProject(project: { projectType: ProjectType } | null | undefined): boolean {
+  return project ? getProjectTypeConfig(project.projectType).isNsfw : false;
+}
+
 /**
  * Shared stage descriptions, keyed by `labelKey`.
  *

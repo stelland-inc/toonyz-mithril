@@ -4,6 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callImage, imageApiKey, imageRouteFor } from '@/lib/ai/imageRouter';
 import { resolveImageRoute, resolveTextRoute } from '@/lib/ai/routing';
 import { callSeedreamImage, seedreamSizeFor } from '@/lib/ai/seedreamImage';
+import { withAdultHeader } from '@/lib/ai/adultRequest';
+import { isAdultProject } from '@/components/Mithril/config/projectTypes';
+
+const incoming = vi.hoisted(() => ({ headers: new Headers() }));
+vi.mock('next/headers', () => ({ headers: () => incoming.headers }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -39,6 +44,15 @@ describe('Seedream routing', () => {
     expect(imageApiKey('prop_image', 'g', 'own')).toBe('own');
     await callImage('prop_image', { params, geminiApiKey: 'own' }).catch(() => {});
     expect(fetch.mock.calls.flat().join()).not.toContain('bytepluses');
+  });
+
+  it('a request an adult project marks stays on Gemini, in every picture route', () => {
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'seedream');
+    expect(imageRouteFor('prop_image', 'g').provider).toBe('seedream');
+    incoming.headers = new Headers(withAdultHeader({}, isAdultProject({ projectType: 'text-to-video-nsfw' })));
+    expect(imageRouteFor('prop_image', 'g').provider).toBe('gemini');
+    incoming.headers = new Headers(withAdultHeader({}, isAdultProject({ projectType: 'text-to-video' })));
+    expect(imageRouteFor('prop_image', 'g').provider).toBe('seedream');
   });
 
   it('is not turned on by the Ark key alone', () => {

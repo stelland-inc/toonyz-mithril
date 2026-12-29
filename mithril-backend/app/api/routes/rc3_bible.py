@@ -52,6 +52,7 @@ from app.config import get_settings
 from app.core import rc3_bible_read as bible_read
 from app.core import rc3_bible_review as review
 from app.core import rc3_bible_views as bible_views
+from app.core.model_routing import route_for
 from app.core.rc3_bible_bindings import BindingError, owner_actor
 from app.core.rc3_bible_settings import get_bible_settings
 from app.services import credits, picture_price
@@ -275,11 +276,21 @@ def _require_views() -> None:
         raise _error(status.HTTP_404_NOT_FOUND, "not_found", "Background Bible views are not enabled here")
 
 
+async def _use_scope_model(root: str) -> None:
+    """#1200: a project's room follows the project's picture model; a series has no choice of its own."""
+    kind, _, scope_id = root.partition("/")
+    await picture_price.use_project_model(scope_id if kind == "projects" else None)
+
+
 def _view_models() -> dict[str, Any]:
     """The Bible's models (V-1, V-2) and each paid action's estimate; ``None`` for a model that is empty or has no
-    price, which is then never called (an unpriced call would book the default)."""
+    price, which is then never called (an unpriced call would book the default). Where places are not drawn by Gemini
+    the image model is the one that draws them, so the page names and prices it and the drawing is kept."""
     s = get_bible_settings()
     image, vision = s.rc3_bible_image_model.strip(), s.rc3_bible_vision_model.strip()
+    route = route_for(picture_price.PLACE, settings=get_settings())
+    if image and route.provider != "gemini":
+        image = route.model
     draw = bible_views.draw_estimate(credits.IMAGE_MODEL_PRICING.get(image),
                                      credits.IMAGE_MODEL_THINKING_PRICE.get(image)) if image else None
     check = bible_views.check_estimate(credits.TOKEN_PRICING.get(vision)) if vision else None
@@ -341,6 +352,7 @@ async def get_views(user: AuthenticatedUser, root: str = Query(...), env_id: str
         if user.uid not in readers - {None}:
             raise _error(403, "not_owner", "Only the environment owner, or the owner of a bound project, may read this room")
     current = ctx["versions"].get(int(room.get("currentVersion") or 1))
+    await _use_scope_model(root)
     models = _view_models()
     master = bible_views.master_view(room, ctx["views"])
     return {
@@ -456,11 +468,11 @@ async def _paid(body: ViewDrawRequest | ViewCheckRequest, user: Any, action: str
 async def post_view_draw(body: ViewDrawRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """Draw one uncovered wall (paid; the owner confirms the estimate)."""
     _require_views()
-    models = _view_models()
     # Phase 0 P0-4f (SR-21): the scope's owner is checked before the spend limit (``_paid`` checks it again).
     _check_ids(body.root, body.env_id, body.room_id)
     await _require_scope_owner(_db(), body.root, user)
-    await picture_price.use_project_model(body.root)  # a series root has no choice of its own
+    await _use_scope_model(body.root)
+    models = _view_models()
     # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
     await enforce_spend(user.uid, "rc3_image_draw", {"provider": picture_price.drawn_by(picture_price.PLACE)})
     return await _paid(body, user, "draw_view", {"wall": body.wall, "note": body.note or "", "model": models["image"]},

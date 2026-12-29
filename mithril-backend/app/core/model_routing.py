@@ -86,6 +86,8 @@ ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
 # (``picture_price.use_project_model``); every draw, price and booking after that reads it through ``route_for``.
 IMAGE_CHOICES = {"seedream": ("seedream", SEEDREAM_IMAGE_MODEL), "nano_banana": ("gemini", GEMINI_IMAGE_PRO_MODEL)}
 IMAGE_CHOICE: ContextVar[str | None] = ContextVar("project_image_model", default=None)
+# #1200 D7: an adult project's pictures stay on Gemini, whatever any setting or choice says.
+IMAGE_ADULT: ContextVar[bool] = ContextVar("project_is_adult", default=False)
 
 PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
 IMAGE_PROVIDERS = frozenset({"openai", "gemini", "seedream"})  # "seedream" is never a default or auto
@@ -425,6 +427,8 @@ def route_for(task: str, *, settings: Any | None = None) -> Route:
     spec = _spec(task)
     legacy = (spec.legacy_provider, spec.legacy_model)
 
+    if spec.kind == "image" and IMAGE_ADULT.get():
+        return Route(task, "gemini", GEMINI_IMAGE_PRO_MODEL, None, None)
     provider = _explicit_provider(settings, task, spec)
     if not provider and spec.kind == "image" and (chosen := IMAGE_CHOICES.get(IMAGE_CHOICE.get())):
         return Route(task, *chosen, None, None)  # D5: the task's own settings > the project's choice > the server's

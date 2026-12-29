@@ -71,7 +71,8 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # runConfig; re-recorded on a git archive of 39ea450b4 with only app/config.py's new field, and the place-plan tree with
 # every change gives the same three storyboard 'writes' digests), and for the look at a place's pictures (2026-12-20:
 # rc3_room_check_enabled, off, in runConfig; re-recorded on a git archive of 484b124d9 with only app/config.py's new field,
-# and the tree with every change gives the same three storyboard 'writes' digests)
+# and the tree with every change gives the same three storyboard 'writes' digests), and for the picture model choice (2026-12-29,
+# #1200: the two page configs gain the 'imageModels' key, and without it equal the digests recorded before)
 
 
 def _sha(value: Any) -> str:

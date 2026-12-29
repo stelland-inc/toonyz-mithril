@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from '../../config/projectTypes';
+import { withAdultHeader } from '@/lib/ai/adultRequest';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMithril } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -128,6 +130,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
   } = useMithril();
   const { language } = useLanguage();
   const { currentProject, currentProjectId } = useProject();
+  const isAdult = isAdultProject(currentProject);
 
   // Style-aware negatives are stable per project run; recompute only on change.
   const bgNegativePrompt = useMemo(
@@ -293,7 +296,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
 
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({
             prompt: item.prompt,
             aspectRatio: "16:9",
@@ -320,7 +323,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
         });
       }
     },
-    [customApiKey, patchPropItem],
+    [isAdult, customApiKey, patchPropItem],
   );
 
   const generateBgItem = useCallback(

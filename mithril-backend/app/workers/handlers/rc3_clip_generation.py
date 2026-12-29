@@ -262,7 +262,6 @@ async def process_rc3_clip(job_id: str) -> dict:
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
     bind_job_context(job)
-    await picture_price.use_project_model(job.project_id)
     runs = get_rc3_run_service()
     ids = (
         job.project_id,
@@ -285,6 +284,7 @@ async def process_rc3_clip(job_id: str) -> dict:
         # Batch 9: fill the other lanes before this clip renders.
         await _start_next(job, ids, plan_id)
     try:
+        await picture_price.use_project_model(job.project_id)
         result = await _generate(job, ids, plan_id, shot_id, update_clip)
         if settings.rc4_auto_remake_enabled and isinstance(result, dict) and result.get("status") == "completed" \
                 and not result.get("reused"):

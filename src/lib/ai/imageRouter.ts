@@ -11,13 +11,14 @@
  *
  * One attempt either way, never a fallback to the other provider. The attempt is reported for booking (CONTRACTS §6).
  */
+import { headers } from 'next/headers';
 import { GenerateContentResponse, type GenerateContentParameters } from '@google/genai';
 
 import { callGeminiImage, normalizeGeminiError, type GeminiCallMeta } from '@/lib/ai/gemini';
 import { callOpenAIImage, type OpenAIImageUsage } from '@/lib/ai/openaiImage';
 import { generateCorrelationId, logAICall } from '@/lib/ai/logger';
 import { callSeedreamImage } from '@/lib/ai/seedreamImage';
-import { keyEnvName, providerApiKey, resolveImageRoute, type ImageRoute, type ImageTask } from '@/lib/ai/routing';
+import { isAdultRequest, keyEnvName, providerApiKey, resolveImageRoute, type ImageRoute, type ImageTask } from '@/lib/ai/routing';
 import { errorStatus, geminiUsage, type AiAttempt, type AiUsage } from '@/lib/ai/textRouter';
 
 export interface ImageRequest {
@@ -62,12 +63,21 @@ export function openaiImageUsage(usage: OpenAIImageUsage | undefined, model: str
   };
 }
 
+/** Whether the incoming request is marked adult (`withAdultHeader`); false outside a request. */
+function markedAdult(): boolean {
+  try {
+    return isAdultRequest(headers());
+  } catch {
+    return false;
+  }
+}
+
 /** The task's route for this request. A caller's own Gemini key keeps a Seedream picture on Gemini (#1200, D7). */
 export function imageRouteFor(
   task: ImageTask,
   geminiModel: string,
   customGeminiKey?: string | null,
-  adult = false,
+  adult = markedAdult(),
   choice?: string
 ): ImageRoute {
   const route = resolveImageRoute(task, geminiModel, adult, choice);
@@ -79,13 +89,13 @@ export function imageApiKey(
   task: ImageTask,
   geminiModel: string,
   customGeminiKey?: string | null,
-  adult = false
+  adult = markedAdult()
 ): string | undefined {
   return providerApiKey(imageRouteFor(task, geminiModel, customGeminiKey, adult).provider, customGeminiKey);
 }
 
 /** "<KEY> is not configured" for the provider the picture task runs on, for a route's missing-key answer. */
-export function imageKeyMissingMessage(task: ImageTask, geminiModel: string, adult = false): string {
+export function imageKeyMissingMessage(task: ImageTask, geminiModel: string, adult = markedAdult()): string {
   return `${keyEnvName(resolveImageRoute(task, geminiModel, adult).provider)} is not configured`;
 }
 

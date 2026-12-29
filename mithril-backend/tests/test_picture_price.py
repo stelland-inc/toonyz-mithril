@@ -63,5 +63,5 @@ async def test_the_balance_check_asks_for_the_same_price(price):
 async def test_a_keyframe_still_being_drawn_holds_the_same_price(price, monkeypatch):
     db, _ = _db([SimpleNamespace(id="a", to_dict=lambda: {"type": "rc3_frame", "created_at": datetime.now(UTC)})])
     monkeypatch.setattr(rc3_inflight, "get_db", lambda: db)
-    monkeypatch.setattr(rc3_inflight, "_chain_pictures", AsyncMock(return_value=2))
+    monkeypatch.setattr(rc3_inflight, "_chain_pictures", AsyncMock(return_value={None: 2}))
     assert await rc3_inflight.committed_usd("u") == pytest.approx(3 * price)

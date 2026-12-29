@@ -879,7 +879,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
-  // Starting the keyframes: read again when a shot's state, the text or the direction changed.
+  const { imageModel, saveImageModel } = useImageModelSetting();
+  // Starting the keyframes: read again when a shot's state, the text, the direction or the picture model (its price) changed.
   const keyframes = useRc3KeyframeStart({
     projectId,
     runId: run.id,
@@ -888,7 +889,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     enabled: showGrid && !stale,
     refresh: `${storyboard.storyboardDigest ?? ""}|${frames
       .map((f) => `${f.shotId}:${f.status}:${f.jobId ?? ""}:${f.imageKey ?? ""}`)
-      .join(",")}`,
+      .join(",")}|${imageModel ?? ""}`,
   });
   const lostJobOf = (shotId: string) => keyframes.readiness?.shots.find((shot) => shot.shotId === shotId)?.lostJobId;
   const onHold = (shotId: string): boolean =>
@@ -902,7 +903,6 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const allApproved =
     showGrid && !stale && lookFrames.length === 0 && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
   const settings = storyboard.imageSettings;
-  const { imageModel, saveImageModel } = useImageModelSetting();
   const drawnWith = imageModel ?? config?.imageModels?.default;
 
   // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart.

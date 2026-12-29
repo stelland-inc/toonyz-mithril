@@ -146,7 +146,6 @@ async def process_rc3_frame(job_id: str) -> dict:
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
     bind_job_context(job)
-    await picture_price.use_project_model(job.project_id)
     runs = get_rc3_run_service()
     project_id = job.project_id
     run_id = job.rc3_run_id or ""
@@ -1637,6 +1636,7 @@ async def process_rc3_frame(job_id: str) -> dict:
     outcome = {"auto_redrawn": False}
     state_unavailable = False
     try:
+        await picture_price.use_project_model(project_id)
         # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
         with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
                                              hands_off=rc3_door_hands_off.enabled(settings)):

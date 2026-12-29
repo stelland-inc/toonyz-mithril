@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from "../config/projectTypes";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMithril } from "../MithrilContext";
@@ -192,6 +194,7 @@ export default function CharacterSheetGenerator() {
   const { toast } = useToast();
   const { t } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
   const { isAnalyzing, error: analysisError, result: contextResult } = characterSheetGenerator;
 
   // State from Stage 1
@@ -791,7 +794,7 @@ export default function CharacterSheetGenerator() {
 
       const response = await fetch("/api/generate_character_sheet/generate-profile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           prompt,
           styleReferenceBase64: styleRefBase64,
@@ -1062,7 +1065,7 @@ export default function CharacterSheetGenerator() {
 
       const response = await fetch("/api/generate_character_sheet/generate-master-sheet", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           characterName: character.name,
           prompt,
@@ -1357,7 +1360,7 @@ export default function CharacterSheetGenerator() {
 
       const response = await fetch("/api/generate_character_sheet/generate-mode", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           prompt: mode.prompt,
           masterSheetImageBase64: masterSheetRefBase64,

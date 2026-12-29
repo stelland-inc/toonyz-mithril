@@ -2,7 +2,7 @@
 for $0.06 to $0.09). ``credit_limit`` is pure and holds the two prices; the route is read here."""
 
 from app.core import credit_limit
-from app.core.model_routing import IMAGE_CHOICE, IMAGE_CHOICES
+from app.core.model_routing import IMAGE_ADULT, IMAGE_CHOICE, IMAGE_CHOICES
 
 KEYFRAME = "keyframe_image"
 # The task a page's picture of a place is drawn as (``rc3_background_views``).
@@ -10,10 +10,18 @@ PLACE = "location_image"
 
 
 async def use_project_model(project_id: str | None) -> None:
-    """#1200: from here on in this job or request, pictures follow the project's choice. Call it after the access check."""
+    """#1200: from here on in this job or request, pictures follow the project's choice; an adult project's stay on
+    Gemini (D7). Call it after the access check."""
     from app.services.firestore import get_rc3_run_service
 
-    IMAGE_CHOICE.set(await get_rc3_run_service().get_image_model(project_id) if project_id else None)
+    choice, adult = None, False
+    if project_id:
+        runs = get_rc3_run_service()
+        choice = await runs.get_image_model(project_id)
+        # every adult ``ProjectType`` of the page (config/projectTypes.ts) has "nsfw" in its name
+        adult = "nsfw" in str((await runs.get_project(project_id) or {}).get("projectType") or "")
+    IMAGE_CHOICE.set(choice)
+    IMAGE_ADULT.set(adult)
 
 
 def page_models() -> dict:
@@ -43,6 +51,17 @@ def drawn_by(task: str, text_to_video: bool = True) -> str:
 def frame_usd() -> float:
     """One keyframe, as the page says it before the person starts it and as the balance check counts it."""
     return credit_limit.picture_usd(drawn_by(KEYFRAME))
+
+
+async def project_frame_usd(project_id: str | None) -> float:
+    """One keyframe of another project, by that project's choice; this job's or request's own choice stays."""
+    choice, adult = IMAGE_CHOICE.get(), IMAGE_ADULT.get()
+    try:
+        await use_project_model(project_id)
+        return frame_usd()
+    finally:
+        IMAGE_CHOICE.set(choice)
+        IMAGE_ADULT.set(adult)
 
 
 def place_picture_usd() -> float:

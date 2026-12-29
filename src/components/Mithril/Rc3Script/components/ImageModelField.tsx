@@ -3,8 +3,9 @@
 import { useState } from 'react';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import type { Rc3ServerConfig } from '@/lib/rc3/useRc3Config';
+import { useRc3Config, type Rc3ServerConfig } from '@/lib/rc3/useRc3Config';
 import { Button, Field, NativeSelect } from '@/ui';
+import { useImageModelSetting } from '../../MithrilContext';
 import type { ImageModelChoice } from '../../services/firestore/types';
 
 export const IMAGE_MODEL_NAMES: Record<string, string> = {
@@ -73,4 +74,11 @@ export function SwitchToNanoBanana({ current, onSave }: { current?: string; onSa
       {t('rc3_image_model_switch')}
     </Button>
   );
+}
+
+/** The same switch for a panel that shows a failed draw and does not hold the project's setting itself. */
+export function SwitchAfterFailedDraw() {
+  const { imageModel, saveImageModel } = useImageModelSetting();
+  const config = useRc3Config();
+  return <SwitchToNanoBanana current={imageModel ?? config?.imageModels?.default} onSave={saveImageModel} />;
 }

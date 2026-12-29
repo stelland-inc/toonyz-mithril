@@ -112,9 +112,11 @@ async function uploadToS3(
 interface AnimeBgStudioPageProps {
   embedded?: boolean;
   initialImages?: WorkspaceImage[];
+  /** An adult project's pictures stay on Gemini (#1200). */
+  adult?: boolean;
 }
 
-export default function AnimeBgStudioPage({ embedded = false, initialImages }: AnimeBgStudioPageProps) {
+export default function AnimeBgStudioPage({ embedded = false, initialImages, adult = false }: AnimeBgStudioPageProps) {
   const sessionId = useMemo(() => crypto.randomUUID(), []);
 
   const [state, setState] = useState<WorkspaceState>({
@@ -319,6 +321,7 @@ export default function AnimeBgStudioPage({ embedded = false, initialImages }: A
             provider: state.provider,
             sessionId,
             imageId: id,
+            ...(adult ? { adult: true } : {}),
           }),
         });
 
@@ -340,6 +343,7 @@ export default function AnimeBgStudioPage({ embedded = false, initialImages }: A
       state.aspectRatio,
       state.provider,
       apiKey,
+      adult,
       sessionId,
       updateImage,
       ensureSourceUploaded,

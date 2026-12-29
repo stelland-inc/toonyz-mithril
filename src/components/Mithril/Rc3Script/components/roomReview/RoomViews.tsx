@@ -25,6 +25,8 @@ import {
   type Rc3BibleViewRead,
   type Rc3BibleWall,
 } from '@/lib/rc3/rc3Bible';
+import { useImageModelSetting } from '../../../MithrilContext';
+import { SwitchAfterFailedDraw } from '../ImageModelField';
 import type { RoomTarget } from '../../hooks/useRoomReview';
 import { useRoomViews, type ViewSubmission } from '../../hooks/useRoomViews';
 import { errorKey } from '../../utils/roomReview';
@@ -92,7 +94,9 @@ export function RoomViews({
   refreshKey?: string | number | null;
 }) {
   const { t } = useLanguage();
-  const views = useRoomViews(target, onChanged, refreshKey);
+  // The model and the price shown are the project's, so a change of picture model reads the views again.
+  const { imageModel } = useImageModelSetting();
+  const views = useRoomViews(target, onChanged, `${refreshKey ?? ''}|${imageModel ?? ''}`);
   const [notes, setNotes] = useState<Partial<Record<Rc3BibleWall, string>>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -240,6 +244,10 @@ export function RoomViews({
       </div>
 
       <SubmissionLine submission={views.submission} retry={views.retry} dismiss={views.dismiss} />
+      {/* a series' room follows the server, not a project's choice */}
+      {target.root.startsWith('projects/') && views.submission.kind === 'draw' && views.submission.code === 'provider_error' && (
+        <SwitchAfterFailedDraw />
+      )}
 
       <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogContent>

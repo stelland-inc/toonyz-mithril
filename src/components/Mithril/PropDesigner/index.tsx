@@ -1,5 +1,6 @@
 "use client";
 
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -8,7 +9,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
-import { getStageIdByKey } from "../config/projectTypes";
+import { isAdultProject, getStageIdByKey } from "../config/projectTypes";
 import { StageSidebarPortal } from "../StageSidebarContext";
 import { Tag, ChevronDown, Settings2, LayoutGrid, Save as SaveIcon, FileDown, Trash2 } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
@@ -259,6 +260,7 @@ export default function PropDesigner() {
   const { t } = useLanguage();
   const { toast } = useToast();
   const { currentProjectId, currentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
   const {
     storyboardGenerator,
     getScenesForPart,
@@ -1865,7 +1867,7 @@ export default function PropDesigner() {
 
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({ prompt: sheetPrompt, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
         });
         const data = (await res.json()) as { error?: string; imageBase64?: string };
@@ -1899,7 +1901,7 @@ export default function PropDesigner() {
         setIsCreatingIpCharacter(false);
       }
     },
-    [currentProjectId, isCreatingIpCharacter, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
+    [isAdult, currentProjectId, isCreatingIpCharacter, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
   );
 
   // IP→영상 전용: handleCreateCharacterFromPrompt와 동일한 패턴으로 아이템(category:
@@ -1935,7 +1937,7 @@ export default function PropDesigner() {
 
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({ prompt: sheetPrompt, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
         });
         const data = (await res.json()) as { error?: string; imageBase64?: string };
@@ -1969,7 +1971,7 @@ export default function PropDesigner() {
         setIsCreatingIpItem(false);
       }
     },
-    [currentProjectId, isCreatingIpItem, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
+    [isAdult, currentProjectId, isCreatingIpItem, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
   );
 
   // IP→영상 전용: 시리즈 캐릭터 마스터를 새 로컬 prop으로 즉시 불러온다. identitySheetRef가
@@ -2376,7 +2378,7 @@ export default function PropDesigner() {
 
     const response = await fetch("/api/generate_prop_sheet/generate-image", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
       body: JSON.stringify({
         prompt,
         aspectRatio: "16:9",
@@ -2395,7 +2397,7 @@ export default function PropDesigner() {
       const key = `${sceneIndex}-${clipIndex}`;
       setGeneratedClipImages(prev => ({ ...prev, [key]: `data:image/png;base64,${data.imageBase64}` }));
     }
-  }, [activeScenes, customApiKey]);
+  }, [isAdult, activeScenes, customApiKey]);
 
   // JSON file input ref for session import
   const jsonInputRef = useRef<HTMLInputElement>(null);

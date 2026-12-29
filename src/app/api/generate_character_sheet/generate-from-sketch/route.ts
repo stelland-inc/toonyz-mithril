@@ -1,8 +1,7 @@
 import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
-import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
-import { resolveImageRoute } from '@/lib/ai/routing';
+import { callImage, imageApiKey, imageKeyMissingMessage, imageRouteFor } from '@/lib/ai/imageRouter';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
 import { characterFromSketchV1 } from "@/lib/ai/prompts/character-sheet";
@@ -82,7 +81,7 @@ export async function POST(request: NextRequest) {
       // Strict prompt engineering for style transfer
       finalPrompt = characterFromSketchV1.render({ prompt });
       promptVersion = characterFromSketchV1.version;
-      provenance = buildPromptProvenance(characterFromSketchV1, resolveImageRoute(TASK, MODEL).model, STAGE);
+      provenance = buildPromptProvenance(characterFromSketchV1, imageRouteFor(TASK, MODEL).model, STAGE);
     }
 
     parts.push({ text: finalPrompt });

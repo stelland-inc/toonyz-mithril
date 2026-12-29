@@ -81,6 +81,7 @@ class AnimeBgEnhanceRequest(BaseModel):
     provider: Literal["gemini", "grok"] = "gemini"
     session_id: str = ""  # For S3 key generation
     image_id: str = ""  # For S3 key generation
+    adult: bool = False  # #1200 D7: an adult project's picture stays on Gemini
 
 
 class AnimeBgEnhanceResponse(BaseModel):
@@ -109,7 +110,7 @@ async def _generate_gemini(
 ) -> bytes:
     """Generate anime image via the routed picture provider (12-17: task background_image, OpenAI under
     AI_DEFAULT_PROVIDER=auto with a key). A request that brings its own Gemini key (``own_key``) pays Gemini with it,
-    so it stays on Gemini."""
+    so it stays on Gemini, as an adult project's picture does."""
     reference_images: list[bytes] = [source_bytes]
     if ref_bytes:
         reference_images.append(ref_bytes)
@@ -249,7 +250,7 @@ async def enhance_image(
                 prompt=request.prompt,
                 aspect_ratio=request.aspect_ratio,
                 api_key=effective_key,
-                own_key=bool(request.api_key),
+                own_key=bool(request.api_key) or request.adult,
             )
     except Exception as e:
         logger.error(f"[ANIME-BG] {request.provider} generation failed: {e}")
