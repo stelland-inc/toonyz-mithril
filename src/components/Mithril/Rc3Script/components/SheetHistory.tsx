@@ -9,6 +9,7 @@ import type { TranslationKey } from '@/lib/i18n';
 import type { Rc3SheetDraw } from '../../services/firestore/types';
 import type { Rc3SheetRestoreErrorCode } from '../hooks/useRc3Sheets';
 import type { Rc3SheetRow } from '../utils/sheets';
+import { DrawnWith } from './DrawnWith';
 import { pageDateTime } from '../utils/pageDate';
 
 /** One message per code a restore can fail with (#1020 S7); anything else is generic. */
@@ -102,6 +103,7 @@ export function SheetHistory({ row, name, disabled, saving, errorCode, onRestore
                     {t('rc3_sheets_history_use')}
                   </Button>
                 </div>
+                <DrawnWith model={entry.imageModel} />
                 {drawnFromRecordVersion(entry) !== null && (
                   <p className="text-xs text-ink-muted" data-testid={`sheet-entry-record-${row.id}-${entry.imageRef}`}>
                     {interpolate(t('rc3_sheets_history_from_record'), { version: String(drawnFromRecordVersion(entry)) })}

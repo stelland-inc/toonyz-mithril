@@ -1,7 +1,10 @@
 "use client";
 
+import { isAdultProject } from "../config/projectTypes";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import { useState, useEffect, useCallback } from "react";
 import { ImageIcon, Sparkles, Download, Save, RefreshCw, CheckCircle2 } from "lucide-react";
+import { useProject } from "@/contexts/ProjectContext";
 import { useToast } from "@/hooks/use-toast";
 import { updateMetadata } from "../services/firestore/metadata";
 import { recordPromptProvenance } from "../services/firestore/promptProvenance";
@@ -34,6 +37,7 @@ export default function ThumbnailCreator({
   clips,
 }: ThumbnailCreatorProps) {
   const { toast } = useToast();
+  const isAdult = isAdultProject(useProject().currentProject);
   const [internalAspectRatio, setInternalAspectRatio] = useState<"16:9" | "9:16">("16:9");
   const aspectRatio = aspectRatioProp ?? internalAspectRatio;
 
@@ -63,7 +67,7 @@ export default function ThumbnailCreator({
     try {
       const res = await fetch("/api/thumbnail/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           sceneContext: clip.videoPrompt,
           sceneTitle: clip.sceneTitle,
@@ -86,7 +90,7 @@ export default function ThumbnailCreator({
       toast({ title: `Thumbnail ${index + 1} failed`, description: message, variant: "destructive" });
       return null;
     }
-  }, [aspectRatio, apiKey, projectId, toast]);
+  }, [isAdult, aspectRatio, apiKey, projectId, toast]);
 
   const handleGenerateAuto = useCallback(async () => {
     if (clips.length === 0) {
@@ -128,7 +132,7 @@ export default function ThumbnailCreator({
       const bestClip = scoreCandidates(clips, 1)[0] ?? null;
       const res = await fetch("/api/thumbnail/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           sceneContext: "",
           sceneTitle: "Custom",
@@ -152,7 +156,7 @@ export default function ThumbnailCreator({
     } finally {
       setIsGeneratingCustom(false);
     }
-  }, [customPrompt, aspectRatio, apiKey, projectId, toast]);
+  }, [isAdult, customPrompt, aspectRatio, apiKey, projectId, toast]);
 
   const handleSave = useCallback(async () => {
     if (!selectedBase64 || !projectId) return;

@@ -919,6 +919,7 @@ export interface Rc3FrameDraw {
   imageUrl: string;
   drawnAt: string | null;
   costUsd: number | null;
+  imageModel?: string | null;
   current: boolean;
   entry: Rc3FrameHistoryEntry | null;
 }
@@ -935,6 +936,7 @@ export function rc3FrameDraws(frame: Rc3Frame): Rc3FrameDraw[] {
       imageUrl: frame.imageUrl,
       drawnAt: frame.drawnAt,
       costUsd: frame.costUsd,
+      imageModel: frame.imageModel,
       current: true,
       entry: null,
     });
@@ -947,6 +949,7 @@ export function rc3FrameDraws(frame: Rc3Frame): Rc3FrameDraw[] {
         imageUrl: e.imageUrl as string,
         drawnAt: e.drawnAt,
         costUsd: e.costUsd ?? null,
+        imageModel: e.imageModel,
         current: false,
         entry: e,
       })

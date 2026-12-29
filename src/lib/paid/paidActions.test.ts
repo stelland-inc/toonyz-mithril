@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchPaidRequest, PAID_ESTIMATE_USD } from './paidActions';
+import { matchPaidRequest, PAID_ESTIMATE_USD, setPicturePrices } from './paidActions';
 
 const post = (path: string, body: Record<string, unknown> = { projectId: 'p1' }) =>
   matchPaidRequest(`http://localhost${path}`, 'POST', JSON.stringify(body))?.kind ?? null;
@@ -69,6 +69,30 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     const place = matchPaidRequest('/api/bg/orchestrator/submit', 'POST', JSON.stringify({ projectId: 'p', bgId: 'L1', source: 'rc3' }));
     expect(place).toMatchObject({ kind: 'sheet_draw', estimateUsd: PAID_ESTIMATE_USD.sheet });
     expect(matchPaidRequest('/api/bg/orchestrator/submit', 'POST', JSON.stringify({ projectId: 'p', bgId: 'L1' }))?.estimateUsd).toBeNull();
+  });
+
+  it('prices pictures by the model the project draws with (#1200)', () => {
+    const frames = () => matchPaidRequest('/api/rc3-frame/orchestrator/start', 'POST', JSON.stringify({ shotIds: ['a', 'b'] }));
+    const sheet = () => matchPaidRequest('/api/prop-design/orchestrator/submit', 'POST', JSON.stringify({ propId: 'A', category: 'character' }));
+    const config = { frameUsd: 0.07, imageModels: { default: 'seedream', seedream: true, frameUsd: { seedream: 0.07, openai: 0.1, nano_banana: 0.17 } } };
+    try {
+      setPicturePrices(config, 'openai');
+      expect(frames()?.estimateUsd).toBe(0.2);
+      expect(sheet()).toMatchObject({ estimateUsd: 0.08, estimateMaxUsd: 0.16 });
+      setPicturePrices(config, 'nano_banana');
+      expect(sheet()).toMatchObject({ estimateUsd: 0.34, estimateMaxUsd: 0.4 });
+      // No choice saved: the server's own model. Seedream has one fixed price, so no "at most".
+      setPicturePrices(config);
+      expect(frames()?.estimateUsd).toBe(0.14);
+      expect(sheet()?.estimateUsd).toBe(0.08);
+      expect(sheet()).not.toHaveProperty('estimateMaxUsd');
+      // The server cannot say, or another project type: the higher figures, whatever is saved.
+      setPicturePrices(null, 'seedream');
+      expect(frames()?.estimateUsd).toBe(0.34);
+      expect(sheet()).toMatchObject({ estimateUsd: 0.16, estimateMaxUsd: 0.4 });
+    } finally {
+      setPicturePrices(null);
+    }
   });
 
   it('gives each Step 3 sheet its own duplicate key', () => {

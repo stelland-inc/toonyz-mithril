@@ -83,23 +83,25 @@ function appendOutgoing(
  * leaves none of the replaced one's.
  */
 function sheetDrawForMerge(draw: Rc3SheetDraw): Rc3SheetDraw | Record<string, unknown> {
-  if (draw.fromRecord !== null && draw.descriptionEn !== null) return draw;
+  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null) return draw;
   return {
     ...draw,
     ...(draw.fromRecord === null && { fromRecord: deleteField() }),
     // #1097 D12: the same rule for the English copy (`replacingDraw`).
     ...(draw.descriptionEn === null && { descriptionEn: deleteField() }),
+    ...(draw.imageModel === null && { imageModel: deleteField() }),
   };
 }
 
-/** The record as the page holds it: no `fromRecord: null` or `descriptionEn: null` (only a write's instruction). */
+/** The record as the page holds it: no `fromRecord: null`, `descriptionEn: null` or `imageModel: null` (only a write's instruction). */
 function held(draw: Rc3SheetDraw): Rc3SheetDraw {
-  if (draw.fromRecord !== null && draw.descriptionEn !== null) return draw;
-  const { fromRecord, descriptionEn, ...rest } = draw;
+  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null) return draw;
+  const { fromRecord, descriptionEn, imageModel, ...rest } = draw;
   return {
     ...rest,
     ...(fromRecord !== null && fromRecord !== undefined && { fromRecord }),
     ...(descriptionEn !== null && descriptionEn !== undefined && { descriptionEn }),
+    ...(imageModel !== null && imageModel !== undefined && { imageModel }),
   };
 }
 
@@ -182,6 +184,7 @@ export async function applyPropSheetDraw(
       description: started.description,
       // #1097 D12: only when the prompt used an English copy, so a record without one is written as before.
       ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
+      ...(job.image_model && { imageModel: job.image_model }),
       // C-12 (S3-202): what the drawing was drawn from, kept from its pending record; absent for a draw with it off.
       ...(started.fromRecord && { fromRecord: started.fromRecord }),
     };
@@ -277,6 +280,7 @@ export async function applyBackgroundSheetDraw(
       references: [],
       description: started.description,
       ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
+      ...(job.image_model && { imageModel: job.image_model }),
     };
     const sheetHistory = appendOutgoing('background', data, imageRef);
     const edit = text(previous?.promptBasis) ? text(previous?.prompt) : '';

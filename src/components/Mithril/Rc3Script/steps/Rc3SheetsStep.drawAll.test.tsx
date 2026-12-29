@@ -14,6 +14,7 @@ import type { Rc3SheetRow } from '../utils/sheets';
  */
 
 const page = vi.hoisted(() => ({
+  config: { shotSpec: true } as Record<string, unknown>,
   rows: [] as unknown[],
   states: {} as Record<string, unknown>,
   offers: {} as Record<string, unknown>,
@@ -23,8 +24,8 @@ const page = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useRc3Config: () => ({ shotSpec: true }),
-  useRc3ProjectConfig: () => ({ shotSpec: true }),
+  useRc3Config: () => page.config,
+  useRc3ProjectConfig: () => page.config,
 }));
 vi.mock('../hooks/useRc3Identity', () => ({ useRc3Identity: () => ({ list: null, busy: [], error: null }) }));
 vi.mock('./useRc3Step', () => ({
@@ -134,6 +135,7 @@ const wrap = (lang: 'ko' | 'en') => {
 beforeEach(() => {
   installFakeIntersectionObserver();
   window.localStorage.clear();
+  page.config = { shotSpec: true };
   page.rows = [];
   page.states = {};
   page.offers = {};
@@ -284,4 +286,16 @@ describe.each(['ko', 'en'] as const)('the card failure message (#1182, %s)', (la
     expect(text).toContain(reason(lang));
     expect(text.endsWith(` ${translate('rc3_sheets_earlier_picture_kept', lang)}`)).toBe(true);
   });
+});
+
+it('keeps one drawing style box when something above it opens and closes (#1200)', async () => {
+  sandbox();
+  page.config = { shotSpec: true, imageModels: { default: 'seedream', seedream: true, frameUsd: {} } };
+  wrap('en');
+  for (let i = 0; i < 2; i += 1) {
+    fireEvent.click(screen.getByRole('button', { name: interpolate(translate('rc3_sheets_draw_all', 'en'), { count: 3 }) }));
+    fireEvent.click(await screen.findByRole('button', { name: translate('cancel', 'en') }));
+  }
+  expect(screen.getAllByLabelText(translate('rc3_sheets_art_style', 'en'))).toHaveLength(1);
+  expect(screen.getAllByLabelText(translate('rc3_image_model', 'en'))).toHaveLength(1);
 });

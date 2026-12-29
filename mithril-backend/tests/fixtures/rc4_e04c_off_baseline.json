@@ -2,7 +2,7 @@
  "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
-   "config": "a2798ff355ad2a887584b4c90ca6cb7b9677a2798d8adccf7b9a003ee0b5ceb1",
+   "config": "16cc2c4b1e1111634d65d13d45dcea354d200a1feeff0ad2bbda964949c280f4",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -13,6 +13,7 @@
     "fidelityContract",
     "frameUsd",
     "identityAssets",
+    "imageModels",
     "neighbourRedraw",
     "perShotCurrency",
     "placeSets",
@@ -40,7 +41,7 @@
    ]
   },
   "config:records": {
-   "config": "38d627dfff0ee42194dfe9dcef5f5c560b9ed510c866a4c877e60c53ed66598b",
+   "config": "f7a969fb7492b2c310c7de6a26530356eb73619345303dde170aab67f59e7d48",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -51,6 +52,7 @@
     "fidelityContract",
     "frameUsd",
     "identityAssets",
+    "imageModels",
     "neighbourRedraw",
     "perShotCurrency",
     "placeSets",

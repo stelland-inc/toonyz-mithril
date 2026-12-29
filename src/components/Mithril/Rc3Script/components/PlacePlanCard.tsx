@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, DoorOpen, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -291,7 +291,13 @@ export function plannedPlace(plan: UseRc3PlacePlan, place: string): PlaceSummary
  * working it out and drawing cost money, and both ask first (`lib/paid`). A space behind its door that the script never
  * names is shown folded under the place it belongs to. `place` is the place's script ID.
  */
-export function PlacePlanCard({ place, plan, before }: { place: string; plan: UseRc3PlacePlan; before?: string | null }) {
+export function PlacePlanCard({ place, plan, before, switchModel }: {
+  place: string;
+  plan: UseRc3PlacePlan;
+  before?: string | null;
+  /** #1200: offered when a drawing failed. */
+  switchModel?: ReactNode;
+}) {
   const { t } = useLanguage();
   const said = useSaid();
   const view = plan.view;
@@ -394,6 +400,7 @@ export function PlacePlanCard({ place, plan, before }: { place: string; plan: Us
           {t(failure ? FAILURE_KEYS[failure.why] : failed ? 'rc3_pplan_fail_plan' : 'rc3_pplan_fail_draw')}
         </p>
       )}
+      {drawFailed && switchModel}
     </section>
   );
 }

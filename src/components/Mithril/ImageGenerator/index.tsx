@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from "../config/projectTypes";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
@@ -133,6 +135,7 @@ export default function ImageGenerator() {
   } = useMithril();
 const { t } = useLanguage();
   const { currentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
   const { toast } = useToast();
   const { trackImageGeneration } = useCostTracker();
   // #804: one reading-layer instance for the whole frames grid, so the
@@ -1061,7 +1064,7 @@ const { t } = useLanguage();
         // Call API
         const response = await fetch("/api/nano_banana", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({
             prompt: fullPrompt,
             references: references.backgrounds.length > 0 || references.characters.length > 0 ? references : undefined,
@@ -1189,7 +1192,7 @@ const { t } = useLanguage();
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, t, setStageResult, trackImageGeneration, buildCharacterMergedPrompt, masterCharacters]
+    [isAdult, frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, t, setStageResult, trackImageGeneration, buildCharacterMergedPrompt, masterCharacters]
   );
 
   // Parse batch range string
@@ -1737,7 +1740,7 @@ const { t } = useLanguage();
 
         const response = await fetch("/api/nano_banana", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({
             prompt: frame.remixPrompt.trim(),
             references: { backgrounds: [], characters: [{ base64: sourceBase64, mimeType: sourceMimeType }] },
@@ -1790,7 +1793,7 @@ const { t } = useLanguage();
         });
       }
     },
-    [frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
+    [isAdult, frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
   );
 
   // Apply bulk background to all frames

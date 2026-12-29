@@ -232,25 +232,32 @@ DEFAULT_TASK = "final_asset_image"
 _PROVIDERS_BY_MODEL: dict[str, OpenAIImageProvider] = {}
 
 
-def draws_with_openai(text_to_video: bool = True, task: str = DEFAULT_TASK) -> bool:
-    """Whether OpenAI draws a picture of ``task`` (never one outside the text-to-video flow, ``text_to_video`` False):
-    ``<TASK>_PROVIDER``, then a non-"auto" ``image_draw_provider`` ("openai" always, "gemini" never), then
-    ``ai_default_provider`` ("auto": OpenAI when its key is set, so a server without the key keeps Gemini)."""
+def drawing_provider(text_to_video: bool = True, task: str = DEFAULT_TASK) -> str:
+    """Who draws a picture of ``task``: "openai", "seedream" or "gemini" (always Gemini outside the text-to-video flow,
+    ``text_to_video`` False): ``<TASK>_PROVIDER``, then a non-"auto" ``image_draw_provider``, then
+    ``ai_default_provider`` ("auto": OpenAI when its key is set, else Gemini; never Seedream)."""
     if not text_to_video:
-        return False
+        return "gemini"
     from app.core.model_routing import route_for
 
-    return route_for(task, settings=get_settings()).provider == "openai"
+    return route_for(task, settings=get_settings()).provider
 
 
 def draw_provider(default: ImageProvider, text_to_video: bool = True, task: str = DEFAULT_TASK) -> ImageProvider:
-    """The provider a picture of ``task`` is drawn with: OpenAI (with the task's model) when it draws
-    (``draws_with_openai``), else ``default`` (the caller's Gemini provider, so a test's stand-in stays in place)."""
-    if not draws_with_openai(text_to_video, task):
+    """The provider a picture of ``task`` is drawn with: OpenAI or Seedream (with the task's model) when the route says
+    so, else ``default`` (the caller's Gemini provider, so a test's stand-in stays in place)."""
+    if not text_to_video:
         return default
     from app.core.model_routing import route_for
 
-    model = route_for(task, settings=get_settings()).model
+    route = route_for(task, settings=get_settings())
+    model = route.model
+    if route.provider == "gemini":
+        return default
+    if route.provider == "seedream":
+        from app.providers.image.seedream import SeedreamImageProvider
+
+        return SeedreamImageProvider(model)
     if model == OPENAI_IMAGE_MODEL:
         return openai_image_provider
     if model not in _PROVIDERS_BY_MODEL:
@@ -259,8 +266,9 @@ def draw_provider(default: ImageProvider, text_to_video: bool = True, task: str 
 
 
 def draw_provider_id(default: str = "gemini", text_to_video: bool = True, task: str = DEFAULT_TASK) -> str:
-    """The ledger's provider id for a flat-priced picture: "openai" when OpenAI draws, else ``default``."""
-    return "openai" if draws_with_openai(text_to_video, task) else default
+    """The ledger's provider id for a flat-priced picture: "openai" or "seedream" when it draws, else ``default``."""
+    drawer = drawing_provider(text_to_video, task)
+    return default if drawer == "gemini" else drawer
 
 
 def drawn_cost() -> float:

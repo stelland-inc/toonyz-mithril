@@ -14,3 +14,6 @@ export const GEMINI_IMAGE_PRO_MODEL = 'gemini-3-pro-image';
 
 /** Flash class: the bg-generator tool's z-image branch. $0.067 per 1K image. */
 export const GEMINI_IMAGE_FLASH_MODEL = 'gemini-3.1-flash-image';
+
+/** #1200: BytePlus Seedream 4.5, drawn when a picture task routes to "seedream". $0.04 per output picture. */
+export const SEEDREAM_IMAGE_MODEL = 'seedream-4-5-251128';

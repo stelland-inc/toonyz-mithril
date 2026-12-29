@@ -5,12 +5,15 @@ import { Camera, Paintbrush, Globe } from "lucide-react";
 import AnimeBgStudioPage from "@/components/Tools/AnimeBgStudio/AnimeBgStudioPage";
 import ThreeDScreenshotPage from "@/components/Tools/3dScreenshot/3dScreenshotPage";
 import BgGeneratorPage from "@/components/Tools/BgGenerator/BgGeneratorPage";
+import { useProject } from "@/contexts/ProjectContext";
+import { isAdultProject } from "../config/projectTypes";
 import type { RenderResult } from "@/components/Tools/3dScreenshot/types";
 import type { WorkspaceImage } from "@/components/Tools/AnimeBgStudio/types";
 
 type Tab = "world-generator" | "screenshot" | "workspace";
 
 export default function AnimeBgStudioStage() {
+  const adult = isAdultProject(useProject().currentProject);
   const [activeTab, setActiveTab] = useState<Tab>("world-generator");
   const [workspaceImages, setWorkspaceImages] = useState<WorkspaceImage[]>([]);
 
@@ -68,7 +71,7 @@ export default function AnimeBgStudioStage() {
           <ThreeDScreenshotPage embedded onScreenshotsReady={handleScreenshotsReady} />
         </div>
         <div className={activeTab === "workspace" ? "h-full" : "hidden"}>
-          <AnimeBgStudioPage embedded initialImages={workspaceImages} />
+          <AnimeBgStudioPage embedded adult={adult} initialImages={workspaceImages} />
         </div>
       </div>
     </div>

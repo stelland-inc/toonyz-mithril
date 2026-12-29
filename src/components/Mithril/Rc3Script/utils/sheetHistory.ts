@@ -54,6 +54,7 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
     // C-12 review C12-R-M2: what a picture drawn with sheets from records on was drawn from stays with that picture, in
     // the current record and in its history entry, so a restore brings back its own. Absent for every other picture.
     ...(isFromRecord(entry.fromRecord) && { fromRecord: entry.fromRecord }),
+    ...(text(entry.imageModel) && { imageModel: text(entry.imageModel) }),
   };
 }
 
@@ -63,13 +64,20 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
  * it as `null` (the writer removes the key). A document that never had one gets the record unchanged.
  * #1097 D12: the same for `descriptionEn`, or a picture drawn from the description itself would keep the English of the
  * picture it replaced, and the next edit-redraw would compare with words that picture was never drawn from.
+ * #1200: and for `imageModel`, or a picture would be named after the model that drew the one it replaced.
  */
 export function replacingDraw(draw: Rc3SheetDraw, stored: unknown): Rc3SheetDraw {
   const had = (key: string) => typeof stored === 'object' && stored !== null && key in stored;
   const clearFrom = had('fromRecord') && !isFromRecord(draw.fromRecord);
   const clearEn = had('descriptionEn') && !text(draw.descriptionEn);
-  if (!clearFrom && !clearEn) return draw;
-  return { ...draw, ...(clearFrom && { fromRecord: null }), ...(clearEn && { descriptionEn: null }) };
+  const clearModel = had('imageModel') && !text(draw.imageModel);
+  if (!clearFrom && !clearEn && !clearModel) return draw;
+  return {
+    ...draw,
+    ...(clearFrom && { fromRecord: null }),
+    ...(clearEn && { descriptionEn: null }),
+    ...(clearModel && { imageModel: null }),
+  };
 }
 
 /** A stored `fromRecord` (C-12): a plain map; anything else is read as none. */

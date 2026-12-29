@@ -138,8 +138,10 @@ def _key(found: dict[str, Any]) -> tuple[str, str]:
     return facts.plain(found["subject"]), facts.plain(found["field"])
 
 
-async def for_script(project_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+async def for_script(project_id: str, text: str, part_index: int | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """P2-12: ``(facts for 01 and 02, the run doc record)`` of one script run; ``([], None)`` with the switch off.
+
+    ``text`` is the episode being written, part ``part_index`` of the project; no later part is read.
 
     Only facts whose quote code found (``source``) are sent, without owner approval (decided 2026-12-22). Facts
     that conflict are all held back (T09, decided 2026-12-23) and kept in the record as ``heldBack``. Paragraph IDs are
@@ -152,7 +154,7 @@ async def for_script(project_id: str) -> tuple[list[dict[str, Any]], dict[str, A
     try:
         from app.services import source_corpus, source_rag
 
-        corpus = await source_corpus.load_series(project_id)
+        corpus = await source_corpus.load_series(project_id, text, part_index)
         names = [e["episode"] for e in corpus["source"]]
         request = {"source": corpus["source"], "cutoff": {"episode": names[-1]},
                    "question": {"id": "SCRIPT", "text": SCRIPT_QUESTION.format(n=len(names))},

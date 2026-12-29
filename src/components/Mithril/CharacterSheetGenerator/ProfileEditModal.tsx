@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from "../config/projectTypes";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import React, { useState, useRef } from "react";
 import { X, Loader2, Sparkles } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -36,7 +38,8 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   customApiKey,
 }) => {
   const { t } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
   const [editPrompt, setEditPrompt] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +91,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
 
       const response = await fetch("/api/generate_character_sheet/edit-profile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           originalImageBase64: imageBase64,
           editPrompt: editPrompt.trim(),

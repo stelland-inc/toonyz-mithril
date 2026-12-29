@@ -30,6 +30,7 @@ from app.core import (
 )
 from app.core.series_link import match_checked_series
 from app.providers.image.openai import draw_provider_id
+from app.services import picture_price
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -498,6 +499,7 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
     approval. Only approved sheets drawn from the asset's current sheet reach frames and clips."""
     _require_state_refs()
     await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
+    await picture_price.use_project_model(request.project_id)
     if request.action not in _STATE_SHEET_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown state sheet action {request.action!r}")
     runs = get_rc3_run_service()
@@ -534,7 +536,7 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
             raise _error(status.HTTP_409_CONFLICT, "no_base_sheet", "The asset has no sheet to start from")
         sheet = rc3_state_refs.sheet_id(state["assetId"], state["stateKey"])
         # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
-        await enforce_spend(user.uid, "rc3_image_draw")
+        await enforce_spend(user.uid, "rc3_image_draw", {"provider": picture_price.drawn_by("character_sheet_image")})
         return await _draw_state_sheet(request, user, state, source, kinds.get(state["assetId"]) or "prop", sheet)
     from app.services.credits import get_credit_cost
 
@@ -641,6 +643,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
     (paid), or read the Character Bible's ability attributes as suggestions."""
     _require_abilities()
     await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-17), P0-4g (SR-26)
+    await picture_price.use_project_model(request.project_id)
     if request.action not in _ABILITY_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown ability action {request.action!r}")
     runs = get_rc3_run_service()
@@ -671,7 +674,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
         await runs.set_ability(request.project_id, profile["abilityId"], {"status": new_status, "decidedBy": by})
         return {"abilityId": profile["abilityId"], "status": new_status}
     # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
-    await enforce_spend(user.uid, "rc3_image_draw")
+    await enforce_spend(user.uid, "rc3_image_draw", {"provider": picture_price.drawn_by("prop_image")})
     return await _draw_effect(request, user, profile)
 
 
@@ -894,6 +897,7 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
 
     _require_zone_views()
     await require_project_access(request.project_id, user)  # Phase 0 P0-4f (SR-17)
+    await picture_price.use_project_model(request.project_id)
     if request.action not in _VIEW_ACTIONS:
         raise _error(422, "unknown_action", f"Unknown background view action {request.action!r}")
     if not request.background_id:
@@ -918,7 +922,7 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
     try:
         if request.action == "draw":
             # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
-            await enforce_spend(user.uid, "rc3_image_draw")
+            await enforce_spend(user.uid, "rc3_image_draw", {"provider": picture_price.drawn_by(picture_price.PLACE)})
             return await views.draw_view(runs, request.project_id, request.background_id, request.view_name,
                                          description, user.uid,
                                          pose=request.pose.model_dump() if request.pose else None, doors=request.doors)

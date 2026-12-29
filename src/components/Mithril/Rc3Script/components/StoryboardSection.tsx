@@ -87,6 +87,9 @@ import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from "../utils/direction";
 import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { useImageModelSetting } from "../../MithrilContext";
+import { DrawnWith, IMAGE_MODEL_NAMES } from "./DrawnWith";
+import ImageModelField, { SwitchToNanoBanana } from "./ImageModelField";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { PromptSources, type Rc3PromptSource } from "./PromptSources";
@@ -174,6 +177,8 @@ interface FrameCardProps {
   laterShots: string[];
   /** What one picture is estimated at; absent until the server says. */
   frameUsd?: number;
+  /** #1200: offered when this shot's drawing failed. */
+  switchModel?: React.ReactNode;
   /** R-1: "redraw from here, in order" only where the server draws frames in order. */
   showFollowing: boolean;
   /** Slice 4: the server compiles requests as a render contract, so a frame can be rewritten from the Direction. */
@@ -236,6 +241,7 @@ function FrameCard({
   onRedraw,
   laterShots,
   frameUsd,
+  switchModel,
   showFollowing,
   canRecompile = false,
   heldBy,
@@ -381,6 +387,9 @@ function FrameCard({
               )}
             </div>
           )}
+          {frame?.imageUrl && status !== "failed" && <DrawnWith model={frame.imageModel} />}
+          {/* Another model draws no picture that was stopped for its approved positions. */}
+          {status === "failed" && frame?.factGate?.status !== "hold" && !approvedError && switchModel}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
           {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
           {status === "failed" && edit && !editing && canRecompile && textHeldAtStep5(frame?.factGate) && (
@@ -886,7 +895,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
-  // Starting the keyframes: read again when a shot's state, the text or the direction changed.
+  const { imageModel, saveImageModel } = useImageModelSetting();
+  // Starting the keyframes: read again when a shot's state, the text, the direction or the picture model (its price) changed.
   const keyframes = useRc3KeyframeStart({
     projectId,
     runId: run.id,
@@ -895,7 +905,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     enabled: showGrid && !stale,
     refresh: `${storyboard.storyboardDigest ?? ""}|${frames
       .map((f) => `${f.shotId}:${f.status}:${f.jobId ?? ""}:${f.imageKey ?? ""}`)
-      .join(",")}`,
+      .join(",")}|${imageModel ?? ""}`,
   });
   const lostJobOf = (shotId: string) => keyframes.readiness?.shots.find((shot) => shot.shotId === shotId)?.lostJobId;
   const onHold = (shotId: string): boolean =>
@@ -909,6 +919,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const allApproved =
     showGrid && !stale && lookFrames.length === 0 && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
   const settings = storyboard.imageSettings;
+  const drawnWith = imageModel ?? config?.imageModels?.default;
 
   // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart.
   const entities = ((run.storyPack as { entities?: Array<{ entity_id: string; display_name?: string }> } | null)?.entities) ?? [];
@@ -1207,6 +1218,9 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       </ReviewPanel>
       )}
 
+      {showGrid && !stale && config?.imageModels && (
+        <ImageModelField saved={imageModel} models={config.imageModels} onSave={saveImageModel} />
+      )}
       {showGrid && !stale && <KeyframeStartPanel api={keyframes} onOpenShot={showFrame} />}
 
       {showGrid && storyboard.storyboard && (
@@ -1316,7 +1330,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   showOriginal={showOriginal}
                   onRedraw={handleRedraw}
                   laterShots={laterShotsInScene(direction, storyboardFrame.shot_id).filter((id) => isRedrawnInOrder(frameOf(id)))}
-                  frameUsd={config?.frameUsd}
+                  frameUsd={imageModel ? config?.imageModels?.frameUsd[imageModel] : config?.frameUsd}
+                  switchModel={<SwitchToNanoBanana current={drawnWith} onSave={saveImageModel} />}
                   showFollowing={Boolean(config?.sequentialKeyframes)}
                   canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
@@ -1407,6 +1422,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 {t("rc3_storyboard_aspect")}: <span className="font-mono">{settings.aspectRatio}</span>{" "}
                 <span className="text-ink-subtle">({t(ASPECT_SOURCE_KEYS[settings.aspectSource])})</span>
               </div>
+              {drawnWith && (
+                <div>
+                  {t("rc3_image_model")}: <span className="font-mono">{IMAGE_MODEL_NAMES[drawnWith]}</span>
+                </div>
+              )}
             </section>
           )}
           <ul className="divide-y divide-line text-sm text-ink-muted">

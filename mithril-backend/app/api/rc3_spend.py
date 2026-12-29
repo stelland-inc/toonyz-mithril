@@ -48,8 +48,8 @@ async def enforce_spend(
     resolved = await ctx() if callable(ctx) else (ctx or {})
     if job_type == "rc3_script" and "narrative_plan" not in resolved:
         resolved = {**resolved, "narrative_plan": bool(getattr(get_settings(), "rc4_narrative_plan_enabled", False))}
-    if job_type == "rc3_frame" and "openai" not in resolved:
-        resolved = {**resolved, "openai": picture_price.openai_draws(picture_price.KEYFRAME)}
+    if job_type == "rc3_frame" and "provider" not in resolved:
+        resolved = {**resolved, "provider": picture_price.drawn_by(picture_price.KEYFRAME)}
     estimate = credit_limit.estimate_usd(job_type, resolved)
     doc = await service.get_user_summary(user_id)
     committed = await committed_usd(user_id) if credit_limit.has_grant(doc) else 0.0

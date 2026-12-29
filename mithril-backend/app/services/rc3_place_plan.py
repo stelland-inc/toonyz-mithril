@@ -27,7 +27,7 @@ from typing import Any
 from app.core import rc3_place_names
 from app.core import rc3_place_plan as core
 from app.core.model_routing import FIXED_ROUTES, fixed_route
-from app.services import rc3_step3_fill
+from app.services import picture_price, rc3_step3_fill
 
 logger = logging.getLogger(__name__)
 
@@ -553,11 +553,14 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
     claimed = await take(client, project_id, PICTURES, run_id, uid)
     if claimed is None:
         return {"status": "skipped"}
+    from app.providers.image.gemini import IMAGE_MODEL_USED
+
     done = 0
     try:
         api_key = get_settings().gemini_api_key or ""
         if not api_key:
             raise PlanRefused(NO_KEY)
+        await picture_price.use_project_model(project_id)
         group = await _group(project_id, claimed["place"])
         wanted = {p["pictureId"] for p in pictures_open(group, claimed.get("only"))}
         todo = [p for p in core.picture_order(group) if p["pictureId"] in wanted][:claimed["count"]]
@@ -568,6 +571,7 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
         for entry in todo:
             picture = await draw_one(project_id, uid, group, entry, style=style, backgrounds=backgrounds, fresh=fresh,
                                      api_key=api_key)
+            model = IMAGE_MODEL_USED.get()
 
             last = entry is todo[-1]
             words = picture.pop("prompt")  # for the place's own picture below; the record stays small
@@ -585,7 +589,7 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
             if own and entry["view"] == "in":
                 # The place's main picture is this one from now on, for the card and for every later step.
                 await _runs().set_planned_picture(project_id, own["id"], picture["imageRef"], words,
-                                                  int(datetime.now(UTC).timestamp() * 1000))
+                                                  int(datetime.now(UTC).timestamp() * 1000), model)
             done += 1
             await note(client, project_id, PICTURES, run_id, {"done": done})
         ended = {"status": DONE, "error": None, "done": done}

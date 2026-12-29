@@ -27,6 +27,9 @@ x-sandbox-build: &sandbox-build
 services:
   redis:
     image: redis:7-alpine
+    # Loopback only: for a worker run on the VM itself (RLM PoC, source_analyzer=rlm).
+    ports:
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -69,6 +72,8 @@ services:
     volumes:
       - chroma_data:/app/chroma_data
       - ../../eval:/app/eval:ro
+      # RLM PoC: source_analyzer=rag reads its shared code here (app/core/source_analyzer.py, RLM_SCRIPT).
+      - ../../poc/rlm-analyzer:/poc/rlm-analyzer:ro
     depends_on:
       redis:
         condition: service_healthy

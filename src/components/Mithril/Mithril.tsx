@@ -64,6 +64,8 @@ import { BalanceChip } from "./shared/BalanceChip";
 import { PaidActionConfirmProvider } from "./shared/PaidActionConfirm";
 import { JobActivity } from "./shared/JobActivity";
 import { WhatsLeft } from "./shared/WhatsLeft";
+import { setPicturePrices } from "@/lib/paid/paidActions";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { onFixRequest, requestFix, revealWhenReady } from "@/lib/nav/fixTarget";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail, { type StageRailStatus } from "./StageRail";
@@ -797,7 +799,14 @@ function MithrilModeSwitch() {
 
 /** Every paid request on the page waits for the user's yes (handoff §4.1). */
 function PaidGate({ children }: { children: React.ReactNode }) {
-  const { currentProjectId, setCurrentStage } = useMithril();
+  const { currentProjectId, setCurrentStage, projectType, pipelineSettings, customApiKey } = useMithril();
+  const config = useRc3Config();
+  const imageModel = pipelineSettings?.imageModel;
+  // #1200: only the RC3 project types draw with the project's picture model; the others, and a person's own Gemini key, stay on Gemini.
+  useEffect(() => {
+    setPicturePrices(isRc3ProjectType(projectType) && !customApiKey ? config : null, imageModel);
+    return () => setPicturePrices(null);
+  }, [projectType, customApiKey, config, imageModel]);
   // "Fix this" (handoff §4.4): open the stage that owns the blocker, then show the item itself.
   useEffect(
     () =>

@@ -115,6 +115,7 @@ from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness, video_frames
+from app.services import picture_price
 from app.services import rc3_places as rc3_places_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -283,6 +284,7 @@ async def process_rc3_clip(job_id: str) -> dict:
         # Batch 9: fill the other lanes before this clip renders.
         await _start_next(job, ids, plan_id)
     try:
+        await picture_price.use_project_model(job.project_id)
         result = await _generate(job, ids, plan_id, shot_id, update_clip)
         if settings.rc4_auto_remake_enabled and isinstance(result, dict) and result.get("status") == "completed" \
                 and not result.get("reused"):

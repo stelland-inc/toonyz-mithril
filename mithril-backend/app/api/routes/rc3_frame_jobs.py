@@ -30,7 +30,7 @@ from app.models.job import (
     Rc3FramesReadinessRequest,
     Rc3FramesStartRequest,
 )
-from app.services import rc3_keyframe_start, rc4_cast_gate, rc4_step3_staleness
+from app.services import picture_price, rc3_keyframe_start, rc4_cast_gate, rc4_step3_staleness
 from app.services.firestore import (
     Rc3StoryboardRefused,
     get_job_queue_service,
@@ -105,6 +105,7 @@ async def submit_rc3_frame_job(
 
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
+    await picture_price.use_project_model(request.project_id)
 
     if get_settings().rc4_fact_gate_enabled or rc4_cast_gate.enabled():
         try:
@@ -147,6 +148,7 @@ async def rc3_frames_readiness(request: Rc3FramesReadinessRequest, user: Authent
     drawing the ready ones. Reads only: no job, no model call, no cost."""
     await require_project_access(request.project_id, user)
     await require_series_of_project_access(request.project_id, user)
+    await picture_price.use_project_model(request.project_id)
     try:
         return await rc3_keyframe_start.readiness(
             get_job_queue_service(), get_rc3_run_service(), request.project_id, request.run_id, request.direction_id,
@@ -163,6 +165,7 @@ async def start_rc3_frames(request: Rc3FramesStartRequest, user: AuthenticatedUs
     A shot that has its picture, or is being drawn, is skipped, so asking twice draws once."""
     await require_project_access(request.project_id, user)
     await require_series_of_project_access(request.project_id, user)
+    await picture_price.use_project_model(request.project_id)
 
     async def pay(count: int) -> None:
         await enforce_spend(user.uid, "rc3_frame", {"count": count})

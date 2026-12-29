@@ -63,6 +63,8 @@ const PROVIDER_META: Record<string, { label: string; abbr: string; color: string
   grok:              { label: "Grok",     abbr: "Gr", color: "#F59E0B" },
   grok_i2v:          { label: "Grok I2V", abbr: "Gk", color: "#F97316" },
   grok_imagine_i2v:  { label: "Grok Img", abbr: "Gi", color: "#EF4444" },
+  openai:            { label: "GPT Image", abbr: "GI", color: "#059669" },
+  seedream:          { label: "Seedream", abbr: "Sd", color: "#0EA5E9" },
   wavespeed_gpt_image_2: { label: "GPT Image 2",  abbr: "Gp", color: "#10B981" },
   wan22_i2v:         { label: "Wan 2.2",  abbr: "W2", color: "#14B8A6" },
   pixai:             { label: "PixAI",    abbr: "Px", color: "#EC4899" },
@@ -290,7 +292,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
     .filter((p) => ["veo3", "sora", "grok_i2v", "grok_imagine_i2v", "wan_i2v", "wan22_i2v"].includes(p.provider_id))
     .reduce((s, p) => s + p.total_usd, 0);
   const imageUsd = providers
-    .filter((p) => !SUBSCRIPTION_PROVIDERS[p.provider_id] && ["gemini", "gemini_flash", "grok", "pixai"].includes(p.provider_id))
+    .filter((p) => !SUBSCRIPTION_PROVIDERS[p.provider_id] && ["gemini", "gemini_flash", "grok", "pixai", "openai", "seedream", "wavespeed_gpt_image_2"].includes(p.provider_id))
     .reduce((s, p) => s + p.total_usd, 0);
   const totalUsd = summary?.total_used_usd ?? 0;
   const textUsd = Math.max(0, totalUsd - videoUsd - imageUsd);

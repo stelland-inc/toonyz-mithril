@@ -95,6 +95,7 @@ function VersionRow({
  */
 export function ScriptSettings({
   brief,
+  genre,
   fields,
   versions,
   runLabel,
@@ -106,6 +107,8 @@ export function ScriptSettings({
   error,
 }: {
   brief: Rc3SavedBrief;
+  /** Story setup's genre as shown in the fields; empty until the project's settings are read. */
+  genre: string;
   fields: ReactNode;
   versions: BriefVersion[];
   runLabel: (runId: string) => string;
@@ -141,7 +144,7 @@ export function ScriptSettings({
           </span>
           <span className={cn('hidden min-w-0 flex-1 items-center gap-1.5 transition-opacity duration-200 sm:flex', open && 'opacity-0')} aria-hidden={open}>
             <Fact className="shrink-0 tabular-nums">{interpolate(t('rc3_settings_seconds'), { n: brief.targetDurationSec })}</Fact>
-            <Fact title={brief.style} className="max-w-[14rem]">{brief.style || '–'}</Fact>
+            {genre && <Fact title={genre} className="max-w-[14rem]">{genre}</Fact>}
             {narration && brief.allowVoiceover && <Fact className="shrink-0">{t('rc3_script_allow_voiceover')}</Fact>}
             <Fact title={brief.productionConditions}>{notes.length > 0 ? notes.join(' / ') : t('rc3_settings_no_notes')}</Fact>
           </span>
