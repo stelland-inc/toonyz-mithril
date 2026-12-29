@@ -7,6 +7,7 @@ import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
 import ContinueAutomationBanner from "./Studio/ContinueAutomationBanner";
 import { STORY_SETUP_BLOCK_KEYS } from "./storySetup/gate";
+import ComicStep from "@/components/Mithril/Comic";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -107,6 +108,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'StoryAdaptation': StoryAdaptation,
   'VideoScript': VideoScript,
   'Rc3Script': Rc3Script,
+  'ComicStep': ComicStep,
   'Rc3ScriptStep': Rc3ScriptStep,
   'Rc3SheetsStep': Rc3SheetsStep,
   'Rc3DirectionStep': Rc3DirectionStep,

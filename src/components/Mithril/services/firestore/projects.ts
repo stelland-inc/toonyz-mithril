@@ -25,7 +25,7 @@ import {
   ProjectSeriesAssignment,
 } from './types';
 import { getSeries } from './characterMasters';
-import { fromRc3ProjectType, toRc3ProjectType } from '../../config/projectTypes';
+import { fromRc3ProjectType, getPipelineStages, toRc3ProjectType } from '../../config/projectTypes';
 import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 import { assertProjectDeletionAvailable } from '@/lib/projectDeletion';
 
@@ -158,7 +158,7 @@ export async function createProject(
     ...(input.ipPrompt !== undefined ? { ipPrompt: input.ipPrompt } : {}),
     createdAt: now,
     updatedAt: now,
-    currentStage: 1,
+    currentStage: getPipelineStages(projectType)[0].id, // a comic opens on Comic (46), everything else on 1
   };
 
   const docRef = await addDoc(collection(db, PROJECTS_COLLECTION), projectData);

@@ -1,5 +1,5 @@
 import { isPipelineAFrozen, PIPELINE_A_TYPES } from '@/lib/pipelineAFrozen';
-import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
+import { isRc3ComicEnabled, isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 // UI mode: both render the same pipeline stepper; 'simple' shows a reduced set of
 // numbered steps (see SIMPLE_MODE_TOOL_KEYS / SIMPLE_MODE_STEP_KEYS below).
 export type UiMode = 'simple' | 'expert';
@@ -18,6 +18,8 @@ export type ProjectType =
   | 'webnovel-trailer-nsfw'
   | 'text-to-video-rc3'            // RC3 stepper (#991) — created only when the RC3 kill-switch is ON
   | 'webnovel-trailer-rc3'         // RC3 stepper (#991)
+  | 'manga-to-video-rc3'           // RC3 comic (#1209) — created only when both RC3 switches are ON
+  | 'webtoon-to-video-rc3'         // RC3 comic (#1209)
   | 'manga-to-webtoon'
   | 'manga-to-webtoon-nsfw'
   | 'video-to-video'
@@ -240,6 +242,12 @@ const RC3_STAGES: StageDefinition[] = [
   { id: 45, key: 'rc3-final-cut', labelKey: 'mithril_stage_rc3_final_cut', component: 'Rc3FinalCutStep' },
 ];
 
+// RC3 comics (#1209): the Comic step makes the story text, then the same steps as a novel.
+const RC3_COMIC_STAGES: StageDefinition[] = [
+  { id: 46, key: 'rc3-comic', labelKey: 'mithril_stage_rc3_comic', component: 'ComicStep' },
+  ...RC3_STAGES,
+];
+
 // Stage configurations for Webnovel Trailer pipeline
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
@@ -373,6 +381,26 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     isNsfw: false,
     deprecated: true,
   },
+  'manga-to-video-rc3': {
+    type: 'manga-to-video-rc3',
+    labelKey: 'project_type_manga_to_video_rc3',
+    descriptionKey: 'project_type_manga_to_video_rc3_desc',
+    icon: 'BookOpen',
+    stages: RC3_COMIC_STAGES,
+    pipeline: 'image-to-video',
+    isNsfw: false,
+    deprecated: true,
+  },
+  'webtoon-to-video-rc3': {
+    type: 'webtoon-to-video-rc3',
+    labelKey: 'project_type_webtoon_to_video_rc3',
+    descriptionKey: 'project_type_webtoon_to_video_rc3_desc',
+    icon: 'Palette',
+    stages: RC3_COMIC_STAGES,
+    pipeline: 'image-to-video',
+    isNsfw: false,
+    deprecated: true,
+  },
   'manga-to-webtoon': {
     type: 'manga-to-webtoon',
     labelKey: 'project_type_manga_to_webtoon',
@@ -468,6 +496,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_stage_rc3_storyboard: 'mithril_stage_rc3_storyboard_desc',
   mithril_stage_rc3_video: 'mithril_stage_rc3_video_desc',
   mithril_stage_rc3_final_cut: 'mithril_stage_rc3_final_cut_desc',
+  mithril_stage_rc3_comic: 'mithril_stage_rc3_comic_desc',
   mithril_stage4: 'mithril_stage4_desc',
   mithril_stage_direction_analysis: 'mithril_stage_direction_analysis_desc',
   mithril_stage5_prop: 'mithril_stage5_prop_desc',
@@ -697,7 +726,12 @@ export function isTrailerProjectType(type: ProjectType | null | undefined): bool
 
 /** True for the two RC3 stepper types (#991). */
 export function isRc3ProjectType(type: ProjectType | null | undefined): boolean {
-  return type === 'text-to-video-rc3' || type === 'webnovel-trailer-rc3';
+  return type === 'text-to-video-rc3' || type === 'webnovel-trailer-rc3' || isRc3ComicProjectType(type);
+}
+
+/** An RC3 project that starts from comic pages (#1209). */
+export function isRc3ComicProjectType(type: ProjectType | null | undefined): boolean {
+  return type === 'manga-to-video-rc3' || type === 'webtoon-to-video-rc3';
 }
 
 /**
@@ -707,6 +741,10 @@ export function isRc3ProjectType(type: ProjectType | null | undefined): boolean 
 export function toRc3ProjectType(type: ProjectType): ProjectType {
   if (type === 'text-to-video') return 'text-to-video-rc3';
   if (type === 'webnovel-trailer') return 'webnovel-trailer-rc3';
+  if (isRc3ComicEnabled()) {
+    if (type === 'manga-to-video') return 'manga-to-video-rc3';
+    if (type === 'webtoon-to-video') return 'webtoon-to-video-rc3';
+  }
   return type;
 }
 
@@ -714,6 +752,8 @@ export function toRc3ProjectType(type: ProjectType): ProjectType {
 export function fromRc3ProjectType(type: ProjectType): ProjectType {
   if (type === 'text-to-video-rc3') return 'text-to-video';
   if (type === 'webnovel-trailer-rc3') return 'webnovel-trailer';
+  if (type === 'manga-to-video-rc3') return 'manga-to-video';
+  if (type === 'webtoon-to-video-rc3') return 'webtoon-to-video';
   return type;
 }
 

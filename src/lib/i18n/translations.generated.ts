@@ -7347,6 +7347,13 @@ export const TRANSLATIONS = {
   rc3_image_model_hint: { ko: "새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.", en: "Only new pictures change. Mixing models can change the style." },
   rc3_image_model_switch: { ko: "Nano Banana로 바꾸기", en: "Switch to Nano Banana" },
   rc3_drawn_with: { ko: "{model}(으)로 그린 그림", en: "Drawn with {model}" },
+  project_type_manga_to_video_rc3: { ko: "만화 → 비디오 (RC3)", en: "Manga to Video (RC3)" },
+  project_type_manga_to_video_rc3_desc: { ko: "RC3 대본·시트·연출로 만화를 영상으로 변환합니다.", en: "Turn manga pages into a video with the RC3 script, sheets and direction." },
+  project_type_webtoon_to_video_rc3: { ko: "웹툰 → 비디오 (RC3)", en: "Webtoon to Video (RC3)" },
+  project_type_webtoon_to_video_rc3_desc: { ko: "RC3 대본·시트·연출로 웹툰을 영상으로 변환합니다.", en: "Turn webtoon pages into a video with the RC3 script, sheets and direction." },
+  mithril_stage_rc3_comic: { ko: "만화", en: "Comic" },
+  mithril_stage_rc3_comic_desc: { ko: "페이지에서 컷을 나누고, 장면과 대사를 확인합니다.", en: "Split the pages into panels and check what happens and who says what." },
+  rc3_comic_coming: { ko: "이 단계는 아직 준비 중입니다.", en: "This step is not ready yet." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
