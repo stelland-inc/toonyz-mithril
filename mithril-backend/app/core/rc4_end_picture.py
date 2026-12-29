@@ -16,7 +16,7 @@ import json
 import re
 from typing import Any
 
-from app.core import rc3_frame_prompt, rc3_step4_words, rc4_clip_story, rc4_close_look, rc4_object_look
+from app.core import rc3_frame_prompt, rc3_step4_words, rc3_world_model, rc4_clip_story, rc4_close_look, rc4_object_look
 
 VERSION = "rc4.endpicture.v1"
 WRONG = "END_PICTURE_WRONG"
@@ -72,6 +72,90 @@ def closer(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
     return words if words and CLOSER.search(words) and not AWAY.search(words) else None
 
 
+# Paid clip test 6D (2026-12-29), for a clip made from approved positions (``rc4_clip_from_approved_enabled``): an edit of the first
+# picture keeps its framing, so a camera that slides, turns or pulls back never got a last picture the check could pass, and the clip was
+# held for good. Such a shot gets none for its length or for who comes into it: they keep their sheet. (One it gets for another reason, a
+# stopped door or who shows only in part, is drawn as before.) Read from the approved camera words alone.
+STAYS, NEARER, ELSEWHERE = "stays", "closer", "elsewhere"
+# What says nothing of a move of the camera: the focus, an angle ("looking down"), and somebody who comes toward it.
+_NO_MOVE = re.compile(
+    r"초점[^,.。]*|랙\s*포커스|(?:내려|올려)\s*다\s*보(?:는|이는)|(?:내려|올려)\s*본\s|다가\s*[온와오올]\w*"
+    r"|\brack(?:s|ing)?[- ]focus\b[^.;]*|\b(?:shift(?:s|ing)?|pull(?:s|ing)?|rack(?:s|ing)?)\s+(?:the\s+)?focus\b[^.;]*|\bfocus\s+(?:slips|shifts|moves|racks|pulls|goes)\b[^.;]*", re.I)
+# A move that is denied says nothing of another one ("no zoom, only a crab to the left"); only no move at all is a still camera.
+_DENIED = re.compile(
+    r"(?:팬|줌|틸트|패닝|이동|움직임|흔들림)(?:이나\s*\w+)?\s*(?:도\s*|이\s*|은\s*)?(?:없\w*)|(?:움직이|이동하|따라가|바꾸)지\s*(?:도\s*)?않\w*"
+    r"|\b(?:no|without(?:\s+any)?)\s+(?:camera\s+)?(?:movement|move|motion|pan|zoom|tilt|push(?:[- ]in)?)\b|\b(?:doesn['’]?t|does\s+not|never|not)\s+(?:move|follow)\w*", re.I)
+_UNMOVED = re.compile(r"(?:이동|움직임|미동)\s*(?:도\s*|이\s*|은\s*)?없|(?:움직이|이동하)지\s*(?:도\s*)?않|\b(?:no|without(?:\s+any)?)\s+(?:camera\s+)?(?:movement|move|motion)\b"
+                      r"|\b(?:doesn['’]?t|does\s+not|never|not)\s+move\b", re.I)
+_FIXED = re.compile(r"고정|정지|붙박|삼각대|\b(?:static|locked|fixed|anchored|stays?\s+put|stationary|motionless|unmoving)\b|\block(?:ed)?[- ]?off\b", re.I)
+# Said of a still camera, and of one that moves too ("holds her in frame"): enough where no move is said beside it.
+_STILL = re.compile(r"유지|버티|버틴|꼼짝|가만히|멈춘|멈춰|머문|머무|응시|지켜본|지켜보|그대로|미동|세워\s*[두둔]|정적"
+                    r"|\b(?:still|steady|holds?|holding|remains?|stays?|rests?|resting)\b", re.I)
+# "holds, then ...": a camera that is still and moves after that.
+_AND_THEN = re.compile(r"다가(?=[\s,.]|$)|[하보]다,|시작|[한은]\s*뒤|\s후(?=[\s,])|던(?=\s)|이어|이윽고|마지막|나중|[으리하되나가오지히기]면\s"
+                       r"|\b(?:then|until|starts?|starting|begins?|before|after|later|finally|eventually|at\s+first|becomes?|end(?:s|ing)|finish(?:es|ing))\b", re.I)
+# Held on somebody who moves meanwhile: a camera that goes along with them, unless its words say no more than that.
+_ALONG = re.compile(r"\b(?:stays?|holds?|holding|remains?|rests?|static|locked|fixed|anchored)\b(?:\s+[\w'’]+){0,5}?\s+(?:with|on|at|to|behind|beside|in\s+frame)\b.*"
+                    r"\b(?:as|while|when|keeping|(?:the\s+whole|all\s+the)\s+way)\b", re.I)
+# How a Korean sentence ends that says how a still camera looks or stands. One that ends on another verb may be a move.
+_LOOKS = re.compile(r"고정|정지|정적|담|잡|본|봅|보인|보는|응시|주시|지켜|유지|버티|버틴|두|둔|있|없|않|멈|머문|머무|기다|포착|바라|받아|낸|냅|기록|비춘|집중|촬영|강조|보여|극대|지킨|지키|배치|관조|처리|표현|전달|찍|남|살린|그대로|미동|샷|컷|앵글|구도|숏|쇼트|화면|프레임|클로즈업|카메라|높이|상태")
+_PAST = re.compile(r"지나|통과|스쳐|스치|주위|주변을|맴돌|옆으로|[갔했]다가|솟|\b(?:past|through|around|over\s+to|up\s+and\s+over|out|rises?|rising)\b", re.I)
+_MOVE = re.compile(  # what only a camera does
+    r"패닝|팬(?:[하한할합으을]|(?![가-힣]))|틸트|트래킹|트랙|달리\s*(?:인|아웃|샷|백)|돌리\s*(?:인|아웃|샷|백)|줌|푸시|크레인|아크|풀\s*(?:아웃|백)|드론|궤도"
+    r"|\b(?:pan|tilt|track|doll(?:y|ie)|crane|zoom|arc|orbit|whip|boom|jib|pedestal|truck)(?:s|ed|ing|ning)?\b|\bpush(?:es|ing)?[- ]in\b"
+    r"|\bpull(?:s|ing)?[- ]?(?:back|out|away)\b", re.I)
+_GOES = re.compile(  # what a camera does, and a person may too
+    r"따라|뒤따|이동|다가|밀[고어려며]|나아[가간갑]|접근|낮[추춘]|전진|후진|물러|멀어|선회|회전|올[라려린리립]|내[려리린립]|오[르른]|훑|미끄러|좁[혀히]|넓[혀히어]|빠[져지진]|옮|움직(?!임)|흐르"
+    r"|기울|숙[여이]|쫓|좇|상승|하강|돈다|도는|돌[아며고]|돌[리린려]|호를\s*그|진입|파고[드든들듭]|조여\s*[드든들]|들어\s*[가간갑]|확대|교차|번갈|솟[구아]|달린|날아|낙하|뒷걸음"
+    r"|\b(?:follow|drift|creep|glid|circl|sweep|jolt|jerk|travel|descend|ascend|sprint|slid|rotat|spin|widen|swing|swoop|soar|climb|retreat|advanc)(?:e|es|s|ed|ing|ning)?\b"
+    r"|\b(?:push(?:es|ing)?|pull(?:s|ing)?|mov(?:e|es|ing)|ris(?:e|es|ing)|lower(?:s|ing)?|walk(?:s|ing)?|turn(?:s|ing)?|roll(?:s|ing)?|step(?:s|ping)?|goes|backs?|dip(?:s|ping)?)\b", re.I)
+# Beside "static" or "locked", only what the camera itself is said to do: at the head of a clause, or after its name.
+_CAMERA_DOES = re.compile(
+    r"(?:^|[.,;:]\s*|\bcamera\s+|\band\s+)(?:\w+ly\s+)?(?:follow|drift|creep|glide|circle|sweep|jolt|jerk|travel|descend|ascend|slide|rotate|spin|widen|swing|swoop|climb"
+    r"|push|pull|move|rise|lower|walk|turn|roll|step|back|dip|look|close|goe)(?:s|es)\b", re.I)
+_SIDEWAYS = re.compile(r"따라|이동|옆으로|훑|돌[아며고리린려]|기울|\b(?:follow|drift|sweep|circl|glid|slid|swing)(?:e|es|s|ed|ing)?\b", re.I)
+# The other words for a camera that moves closer (``CLOSER`` is what the older way was approved with, and stays as it is).
+_INTO = re.compile(r"밀고\s*들어\s*(?:가|간|갑)|파고[드든들듭]|조여\s*[드든들]|다가\s*[서선섭]|푸시\s*-?\s*인|돌리\s*인|달리\s*인|확대해\s*들어"
+                   r"|\b(?:push|dolly|creep|zoom)(?:es|ing|s)?[- ]in\b|\bcreeps?\s+(?:forward|in)\b|\b(?:slow(?:est)?|gentle)\s+(?:\w+\s+)?push\b(?!\s+past)", re.I)
+
+
+def camera_ends(words: str | None) -> str:
+    """Where a camera of these approved words has got to when the shot ends: ``STAYS`` (it is said to be still, or nothing is said),
+    ``NEARER`` (it moves closer and nothing else: the drawn picture can be cut closer) or ``ELSEWHERE`` (what it then sees is no part of
+    the first picture's framing). A still camera stays, whoever walks up to it in the same words. Words that are not known say
+    ``ELSEWHERE``: that costs a last picture, where a move that is missed has the clip held for a picture that can never be right."""
+    said = rc4_clip_story._clean(words)
+    if not re.search(r"\w", said):
+        return STAYS
+    told = _NO_MOVE.sub(" ", _DENIED.sub(" ", said))
+    last = (told.split() or [""])[-1]  # a Korean sentence ends on its own verb: what the camera itself does
+    then = _AND_THEN.search(told)
+    may_go = bool(then or _ALONG.search(told) or re.search(r"[가-힣]", last) and not _LOOKS.search(last))
+    if _FIXED.search(said) or _UNMOVED.search(said):
+        if not (may_go or _MOVE.search(told) or CLOSER.search(last) or _INTO.search(last) or _GOES.search(last) or _CAMERA_DOES.search(told)):
+            return STAYS
+    elif _STILL.search(told) and not (may_go or _MOVE.search(told) or _GOES.search(told) or CLOSER.search(told) or _INTO.search(told)):
+        return STAYS
+    rest = _INTO.sub(" ", CLOSER.sub(" ", told))
+    if rest != told and not AWAY.search(told) and not _MOVE.search(rest) and not _SIDEWAYS.search(rest) and not _PAST.search(rest):
+        return NEARER
+    return ELSEWHERE
+
+
+def camera_leaves(direction_doc: dict[str, Any] | None, shot_id: str, cuts_closer: bool) -> bool:
+    """Whether this shot's camera ends where an edit of the first picture cannot: its length and who comes into it are then no reason for a
+    last picture. ``cuts_closer``: whether a
+    picture is cut for a camera that moves closer (``rc4_end_picture_closer_enabled``)."""
+    ends = camera_ends(rc3_step4_words.shot_of(direction_doc, shot_id).get("camera_movement"))
+    return ends == ELSEWHERE or ends == NEARER and not cuts_closer
+
+
+def moves_nearer(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
+    """As ``closer``, by ``camera_ends``: not for a fixed camera somebody walks up to, and in more words for the same move."""
+    words = rc4_clip_story._clean(rc3_step4_words.shot_of(direction_doc, shot_id).get("camera_movement"))
+    return words if camera_ends(words) == NEARER else None
+
+
 def zoom(words: str) -> float:
     """How much closer the camera ends: a little where the words say it moves only a little or very slowly."""
     return GENTLE_ZOOM if GENTLE.search(words or "") else ZOOM
@@ -95,6 +179,110 @@ def cut(box: list[int] | None, width: int, height: int, by: float) -> tuple[int,
     left = min(max(cx - w / 2, 0.0), width - w)
     top = min(max(cy - h * (HEADROOM if aimed else 0.5), 0.0), height - h)
     return round(left), round(top), round(left + w), round(top + h)
+
+
+# Paid clip test 6D (2026-12-29): a door that opened during the shot was drawn turning on a line in the middle of its doorway, with
+# its handle beside that line, and the one question about place, camera and every door together was answered "the same, hinged on the
+# left". The request had never said how the open leaf stands. So it is said, and each fact of a door is asked on its own.
+DOOR_SEEN = 0.01  # of the picture: a doorway smaller than this shows no hinge and no handle
+LEAF_TURNED = 0.25  # of the leaf's length: how much nearer or farther its free edge is before a picture shows it taller or shorter
+# What a doorway can hold that is not one leaf on one upright post: nothing is said or asked of its hinges.
+_NOT_ONE_LEAF = re.compile(r"쌍여닫이|양여닫이|양문|양쪽\s*문|두\s*짝|접이|차고|커튼|장막|휘장|발\s*문|해치|뚜껑|주렴"
+                           r"|\b(?:double|twin|paired|french|saloon|folding|accordion|garage|overhead|two\s+leaves|gates|half[- ]door|dutch|stable|curtains?|drapes?|flaps?|trapdoor|hatch|bead(?:ed)?|portcullis|drawbridge)\b", re.I)
+
+
+def doors_at_end(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None = None,
+                 camera: dict[str, Any] | None = None, aspect: float = 16 / 9) -> list[dict[str, Any]]:
+    """The doors of the approved place that the last picture shows, as the camera of the first picture sees them:
+    ``[{name, where, moved, wasShut, held, state, edge, other, into, depth, way, edgeOn}]``. ``edge``: the post of its doorway a door hangs on,
+    None for one that slides, has two leaves or whose hinges the place does not say; ``into``: the side of the wall its leaf opens to, "here"
+    or "beyond", None where the place does not say or the camera is in neither room; ``depth``: whether its free edge is "nearer" or "farther"
+    than its hinges, None where hardly; ``way``: where its open leaf stretches from there. A door of the camera's own room that
+    moves in the shot is one of them also where the planned camera looks past it: the approved words had it in the middle of the picture, and
+    so it was drawn (test 6D). Which post it hangs on is then still sure, how its leaf stretches is not. [] without the place or its camera."""
+    if not record or not camera:
+        return []
+    pose, out = rc3_world_model.pose_of(camera), []
+    facts = [d for d in rc4_clip_story.door_facts(direction_doc, shot_id, record, camera) if d["id"]]
+    states = {d["id"]: rc3_world_model.door_state(d["end"]) for d in facts}
+    seen = {i["id"]: i["box"] for i in rc3_world_model.view(record, pose, {}, states, aspect, DOOR_SEEN)["items"] if i["kind"] == "opening"}
+    here = camera.get("room")
+    for d in facts:
+        box, state = seen.get(d["id"]), states[d["id"]]
+        if not box and not (d["way"] and d["edge"] and here in d["rooms"]):  # (no edge: it is behind the camera)
+            continue
+        o = rc3_world_model._opening_for(record, d["id"])
+        edge = None if _NOT_ONE_LEAF.search(f"{d['name']} {d['look']} {o.get('label') or ''} {o.get('labelKo') or ''}") else d["edge"]
+        leaf = rc3_world_model.leaf_seen(record, o, pose, state, aspect) if box and edge else None
+        into = None if here not in d["rooms"] or not o.get("swingInto") else "here" if o["swingInto"] == here else "beyond"
+        out.append({"name": d["name"], "where": rc3_world_model._screen_word(box["uc"]) if box else None, "moved": bool(d["way"]),
+                    "wasShut": rc3_world_model.door_state(d["state"]) == "closed", "held": d["held"], "state": state, "edge": edge,
+                    "other": {"left": "right", "right": "left"}.get(edge), "into": into, "depth": _leaf_depth(record, o, pose, state) if leaf and into else None,
+                    "way": (leaf or {}).get("way"), "edgeOn": bool((leaf or {}).get("edgeOn"))})
+    return out
+
+
+def _leaf_depth(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], state: str) -> str | None:
+    """Whether the free edge of an open leaf is "nearer" to the camera than its hinges, or "farther": seen from the side, a door that opens
+    into the camera's room may turn its free edge away from it."""
+    leaf = rc3_world_model.door_leaf(o, record, state)
+    if not leaf:
+        return None
+    hinge, free = (rc3_world_model.project(pose, (p[0], p[1], pose["z"]), 16 / 9) for p in leaf)
+    long = ((leaf[1][0] - leaf[0][0]) ** 2 + (leaf[1][1] - leaf[0][1]) ** 2) ** 0.5
+    if not hinge or not free or abs(free[2] - hinge[2]) < LEAF_TURNED * long:
+        return None
+    return "nearer" if free[2] < hinge[2] else "farther"
+
+
+def _this_door(door: dict[str, Any], doors: list[dict[str, Any]]) -> str:
+    """The door's name, and where it is where the picture shows more than one."""
+    return rc4_clip_story._the(door["name"]) + (f" ({door['where']} in the picture)" if len(doors) > 1 and door["where"] else "")
+
+
+def stands(door: dict[str, Any], doors: list[dict[str, Any]]) -> str | None:
+    """How a hinged door that opened or closed during the shot, and is not shut when it ends, stands in the last picture."""
+    if not door["moved"] or not door["wasShut"] or door["held"] or door["state"] == "closed" or not door["edge"]:
+        return None  # (how a stopped door stands is said by ``must_be``; one that stood open shows its hinges in the first picture)
+    name, edge, other = _this_door(door, doors), door["edge"], door["other"]
+    comes = {"here": " From that post it comes out into this room, on the camera's side of the wall",
+             "beyond": " From that post it goes back into the space beyond the doorway, on the far side of the wall"}.get(door["into"]) or ""
+    turned = {"nearer": ", its free edge nearer to the camera and drawn taller than the edge it hangs on",
+              "farther": ", its free edge farther off and drawn shorter than the edge it hangs on"}.get(door["depth"] or "", "")
+    looks = ("; seen from here it is almost edge-on, a narrow upright shape at that post" if door["edgeOn"] else
+             f"; seen from here it stretches to the {door['way']} of that post, clear of the opening" if door["way"] == edge else
+             f"; seen from here it stretches to the {door['way']} of that post, across part of the opening" if door["way"] else "")
+    comes = f"{comes}{turned}{looks}." if comes else ""
+    shown = "" if door["where"] else " (All this only if the first picture shows this doorway: where it does not, no door is added.)"
+    return (f"{name[:1].upper()}{name[1:]} stands {'open' if door['state'] == 'open' else 'partly open'} by now. Its leaf hangs on the {edge} post of its doorway "
+            f"over its whole height, and on nothing else: never on a line inside the opening.{comes} Its handle is at the free edge, "
+            f"never beside the {edge} post. The doorway is as wide as in the first picture and in the same place: its {edge} post and its {other} post "
+            f"stand where they stood, and no wall, post or panel has come between them.{shown}")
+
+
+def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any) -> list[dict[str, Any]]:
+    """One fact of one door at a time, each asked for the fault, so that agreeing with the question never passes it."""
+    out, first = [], rc4_clip_story.FIRST_PICTURE
+    for door in doors:
+        name, edge, other = _this_door(door, doors), door["edge"], door["other"]
+        if not closer:  # (a picture cut closer shows everything larger)
+            out.append(ask("end_doorway", f"Look only at the doorway of {name}: the opening in the wall between its two upright posts, whether a leaf stands in "
+                           f"it or not. Against the image “{first}”, is that opening clearly narrower or wider, or has one of its posts moved to another "
+                           "place on the wall? (unsure if people hide it or it is out of the picture)", "no",
+                           f"the doorway of {name} is exactly as wide as in the first picture, with both its posts where they stood"))
+        if door["state"] == "closed" or not edge:
+            continue
+        if not door["moved"] or not door["wasShut"]:  # it stood open in the first picture, which shows where it hangs
+            out.append(ask("end_leaf", f"Does the open leaf of {name} hang on another edge of its doorway than in the image “{first}”, or stand on another side of the "
+                           "wall? (unsure if it is hidden)", "no", f"the leaf of {name} hangs and stands as in the first picture"))
+            continue
+        out.append(ask("end_hinge", f"Find the upright edge on which the open leaf of {name} turns, where the leaf meets the doorway. Is that edge anywhere else than "
+                       f"at the {edge} post of the doorway: part of the way across the opening, or at the {other} post? (unsure if it is hidden or out of the picture)", "no",
+                       f"the leaf of {name} hangs on the {edge} post of its doorway, never on a line inside the opening"))
+        out.append(ask("end_handle", f"Find the handle, ring or knob on the open leaf of {name}. Is it beside the edge on which the leaf turns, rather than near the "
+                       "free edge that swings? (unsure if no handle shows)", "no",
+                       f"the handle of {name} is at the free edge of its leaf, away from the {edge} post"))
+    return out
 
 
 def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
@@ -128,9 +316,9 @@ def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = Fals
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
            found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]], doors: list[str],
            look: str | None, wrong: list[str] | None = None, objects: list[str] | None = None,
-           hands: list[dict[str, Any]] | None = None) -> str:
+           hands: list[dict[str, Any]] | None = None, places: list[dict[str, Any]] | None = None) -> str:
     """The request that changes the clip's first picture into its last one. ``wrong``: what the draw before got wrong.
-    ``objects``: what is taken out during the shot and has a picture of its own here."""
+    ``objects``: what is taken out during the shot and has a picture of its own here. ``places``: ``doors_at_end``."""
     shot, clean = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_clip_story._clean
     out = ["The attached picture to edit is the FIRST picture of one film shot. Draw the LAST picture of the same shot, a few "
            "seconds later.",
@@ -147,6 +335,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
         out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
     out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
     out += [line for line in doors if rc4_clip_story.ONE_WAY not in line and rc4_clip_story.LAST_MOMENT not in line]  # how it moves is nothing a picture shows
+    out += [line for d in places or [] if (line := stands(d, places or []))]
     out += [REACHING.format(name=h["name"], wears=h["wears"]) for h in hands or []]
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
@@ -167,10 +356,12 @@ def must_be(direction_doc: dict[str, Any] | None, shot_id: str, doors: list[str]
 
 def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
               beyond: dict[str, dict[str, str]], doors: list[str], objects: list[str] | None = None,
-              hands: list[dict[str, Any]] | None = None, close: bool = False) -> list[dict[str, Any]]:
+              hands: list[dict[str, Any]] | None = None, close: bool = False, places: list[dict[str, Any]] | None = None,
+              closer: bool = False) -> list[dict[str, Any]]:
     """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back.
     ``close``: the picture is looked at from close by next, which puts right how a door and what stops it touch. A picture
-    that was right but for a covered corner was drawn anew from nothing, and worse (shot 3-5, 2026-12-20)."""
+    that was right but for a covered corner was drawn anew from nothing, and worse (shot 3-5, 2026-12-20). ``places``: ``doors_at_end``,
+    asked one fact at a time; ``closer``: the picture is cut closer before it is asked about."""
     def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
         return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
 
@@ -209,6 +400,7 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
         if rc4_clip_story.NEVER_SHUT in line:
             door = the(line.split(":")[0])
             out.append(ask("end_shut", f"Is {door} fully shut in its frame, with no gap?", "no", f"{door} is not shut: what stops it keeps a gap open"))
+    out += _door_questions(places or [], closer, ask)
     return [{"id": f"q{i + 1}", **q} for i, q in enumerate(out)]
 
 

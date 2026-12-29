@@ -1328,6 +1328,6 @@ def door_facts(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[
             "state": was, "way": way, "held": key in held,
             "gap": (was != "closed" or shutting) and now != "closed" and bool(way or key in held),
             "movedBy": _closed_by(o, record, acting, closes=True).removeprefix("; it is closed by ").strip() if way else "",
-            "only": len(doors_seen) == 1, "rooms": list(o.get("rooms") or []),
+            "only": len(doors_seen) == 1, "rooms": list(o.get("rooms") or []), "id": o.get("openingId"), "end": now,
         })
     return out

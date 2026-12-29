@@ -118,6 +118,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_door_in_picture.py::keep_in_view": (V2, "calls", "what taking_part gives"),
     C + "rc4_door_in_picture.py::door_hand": (V2, "calls", "what door_facts gives"),
     C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
+    C + "rc4_end_picture.py::doors_at_end": (V2, "calls", "what door_facts gives (test 6D, 2026-12-29)"),
     C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
     C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
     C + "rc4_approved_acting.py::_names": (V2, "sg", "names_for_shot, dispatched (2026-12-19)"),
@@ -958,6 +959,8 @@ EXERCISERS = {
     C + "rc4_end_picture.py::needed":
         lambda e: [rc4_end_picture.needed({**_told(e), "direction": {**e.direction, "shots": [
             {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
+    C + "rc4_end_picture.py::doors_at_end":
+        lambda e: [rc4_end_picture.doors_at_end(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R", "x": 0.0, "y": 0.0}) for sid in e.shots],
     C + "rc4_clip_story.py::taken_out_in": lambda e: [rc4_clip_story.taken_out_in(_told(e), sid, "x") for sid in e.shots],
     C + "rc3_frame_prompt.py::now_is": lambda e: [rc3_frame_prompt.now_is(e.doc, sid) for sid in e.shots],
     C + "rc4_approved_acting.py::_names": lambda e: [rc4_approved_acting._names(_told(e), sid) for sid in e.shots],
@@ -1048,6 +1051,7 @@ EXPECTED = {
     C + "rc4_door_in_picture.py::keep_in_view": {"walk"},
     C + "rc4_door_in_picture.py::door_hand": {"walk"},
     C + "rc4_end_picture.py::needed": {"walk"},
+    C + "rc4_end_picture.py::doors_at_end": {"walk"},
     C + "rc4_clip_story.py::taken_out_in": {"walk"},
     C + "rc3_frame_prompt.py::now_is": {"walk"},
     C + "rc4_approved_acting.py::_names": {"names_for_shot"},
