@@ -720,9 +720,9 @@ export default function Rc3SheetsStep() {
           )}
           <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
           {step.projectId && (
-            // Keyed: typed, unsaved text never carries over to another project.
+            // Keyed: typed, unsaved text never carries over to another project. Siblings need different keys, or React leaves copies.
             <ArtStyleField
-              key={step.projectId}
+              key={`style:${step.projectId}`}
               saved={step.artStyle ?? ''}
               effective={sheets.styleText ?? ''}
               onSave={step.saveArtStyle}
@@ -730,7 +730,7 @@ export default function Rc3SheetsStep() {
           )}
           {step.projectId && config?.imageModels && (
             <ImageModelField
-              key={step.projectId}
+              key={`model:${step.projectId}`}
               saved={step.imageModel}
               models={config.imageModels}
               onSave={step.saveImageModel}
