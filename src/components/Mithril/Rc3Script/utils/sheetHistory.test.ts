@@ -488,3 +488,13 @@ describe('#1097 D12: descriptionEn stays with its own picture', () => {
     expect(replacingDraw(plain, draw())).toBe(plain);
   });
 });
+
+describe('#1200: imageModel stays with its own picture', () => {
+  it('is read back, and a picture with none replacing one that had it names it as null', () => {
+    expect(normalizeDraw({ ...draw(), imageModel: 'seedream-4-5-251128' })?.imageModel).toBe('seedream-4-5-251128');
+    const plain = draw();
+    expect(replacingDraw(plain, { ...draw(), imageModel: 'seedream-4-5-251128' })).toEqual({ ...plain, imageModel: null });
+    const own = { ...plain, imageModel: 'gemini-3-pro-image' };
+    expect(replacingDraw(own, { ...draw(), imageModel: 'seedream-4-5-251128' })).toBe(own);
+  });
+});

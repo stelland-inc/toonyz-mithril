@@ -58,7 +58,9 @@ def test_history_carries_a_draws_evidence_and_a_restore_brings_back_its_own():
     fields = core.restore_frame(frame, "old", "T", evidence=True)
     assert (fields["imageModel"], fields["sentPrompt"], fields["visualQa"]) == (None, None, None)  # old had none
     assert fields["history"][-1]["visualQa"] == {"level": "soft"}
-    assert "visualQa" not in core.restore_frame(frame, "old", "T")  # gate off: unchanged
+    off = core.restore_frame(frame, "old", "T")
+    assert "visualQa" not in off  # gate off: unchanged
+    assert off["imageModel"] is None  # #1200: shown on the page, so never the outgoing picture's
 
 
 # --- clips (G-VID-1) -----------------------------------------------------------------------------------

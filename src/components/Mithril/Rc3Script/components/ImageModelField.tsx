@@ -6,13 +6,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useRc3Config, type Rc3ServerConfig } from '@/lib/rc3/useRc3Config';
 import { Button, Field, NativeSelect } from '@/ui';
 import { useImageModelSetting } from '../../MithrilContext';
+import { IMAGE_MODEL_NAMES } from './DrawnWith';
 import type { ImageModelChoice } from '../../services/firestore/types';
-
-export const IMAGE_MODEL_NAMES: Record<string, string> = {
-  seedream: 'Seedream 4.5',
-  nano_banana: 'Nano Banana Pro',
-  openai: 'GPT Image 2.6',
-};
 
 interface Props {
   /** The project's saved choice; missing until the person picks. */

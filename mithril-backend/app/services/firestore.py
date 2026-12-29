@@ -9918,7 +9918,8 @@ class Rc3RunService:
 
         return await _txn(self.db.transaction())
 
-    async def set_planned_picture(self, project_id: str, background_id: str, image: str, words: str, drawn_at: int) -> bool:
+    async def set_planned_picture(self, project_id: str, background_id: str, image: str, words: str, drawn_at: int,
+                                  model: str | None = None) -> bool:
         """The place plan: its picture becomes the place's own main picture, the one it replaces goes to the history
         (``rc3_place_plan.as_sheet``). Returns whether it was written."""
         ref = self._background(project_id, background_id)
@@ -9928,7 +9929,7 @@ class Rc3RunService:
             snapshot = await ref.get(transaction=transaction)
             if not snapshot.exists:
                 return False
-            transaction.update(ref, rc3_place_plan.as_sheet(snapshot.to_dict() or {}, image, words, drawn_at))
+            transaction.update(ref, rc3_place_plan.as_sheet(snapshot.to_dict() or {}, image, words, drawn_at, model))
             return True
 
         return await _txn(self.db.transaction())

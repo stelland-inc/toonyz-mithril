@@ -57,6 +57,7 @@ import { ConnectedPlaces } from '../components/ConnectedPlaces';
 import { PlacePlanCard, plannedPlace } from '../components/PlacePlanCard';
 import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
 import { personName, personViews, textIn } from '../utils/step3Records';
+import { DrawnWith } from '../components/DrawnWith';
 import ArtStyleField from '../components/ArtStyleField';
 import ImageModelField, { SwitchToNanoBanana } from '../components/ImageModelField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
@@ -1115,6 +1116,7 @@ export default function Rc3SheetsStep() {
                               <ImageIcon className="h-10 w-10 text-ink-subtle" strokeWidth={1} />
                             )}
                           </div>
+                          {!generating && <div className="mt-2"><DrawnWith model={row.currentDraw?.imageModel} /></div>}
                           {!generating && drawnFromRecordVersion(row.currentDraw) !== null && (
                             // C-12 review C12-R-M4: drawn from the approved record, so no card line to compare with.
                             <p className="mt-2 text-xs text-ink-muted" data-testid={`sheet-current-record-${row.id}`}>

@@ -512,6 +512,8 @@ def restore_frame(
         **({field: entry.get(field) for field in DRAW_EVIDENCE} if evidence else {}),
         **({field: entry.get(field) for field in CAST_EVIDENCE} if cast else {}),
         **({CAST_IMAGE_KEY: entry["imageKey"]} if cast else {}),
+        # #1200: the page names the model, so it is the restored picture's own whatever the switches.
+        **({"imageModel": entry.get("imageModel")} if "imageModel" in entry or frame.get("imageModel") else {}),
         **({LEFT_FOR_LATER: entry.get(LEFT_FOR_LATER)} if LEFT_FOR_LATER in entry or frame.get(LEFT_FOR_LATER) else {}),
         **({STAGING_SHOT: entry.get(STAGING_SHOT)} if STAGING_SHOT in entry or frame.get(STAGING_SHOT) else {}),
     }

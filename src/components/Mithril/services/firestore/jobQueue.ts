@@ -87,6 +87,8 @@ export interface JobQueueDocument {
   reference_roles?: string[];
   /** #967: written by the worker after the fetch stage; false where a download failed. */
   reference_loaded?: boolean[];
+  /** #1200: written by the sheet and place workers: the model id that drew the picture. */
+  image_model?: string;
   // Background-specific fields
   bg_id?: string;
   bg_angle?: string;

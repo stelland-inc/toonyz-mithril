@@ -7,6 +7,7 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { isRc3FrameEntryRestorable, rc3FrameDraws } from "../../services/firestore/rc3Runs";
 import type { Rc3Frame, Rc3Storyboard } from "../../services/firestore/types";
+import { DrawnWith } from "./DrawnWith";
 import { drawOfKey, frameImages } from "../utils/revision";
 import { pageDateTime } from "../utils/pageDate";
 import type { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
@@ -114,6 +115,7 @@ export function StoryboardFrameHistory({ frame, storyboard, stale, restore, appr
                     </span>
                   ))}
               </div>
+              <DrawnWith model={draw.imageModel} />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={draw.imageUrl} alt={shotId} loading="lazy" className="max-h-48 w-full rounded object-contain" />
             </li>

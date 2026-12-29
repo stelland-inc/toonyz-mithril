@@ -26,6 +26,7 @@ from app.workers.completion_guard import (
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
+from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.core.person_exclusion import find_person_assoc, person_assoc_message
 from app.services import picture_price
 from app.services.firestore import get_job_queue_service, get_bg_angle_service
@@ -360,8 +361,10 @@ async def _stage_upload(
     logger.info(f"[BG-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
+    # #1200: the page keeps the model with the picture ("Drawn with").
+    model = {"image_model": used} if (used := IMAGE_MODEL_USED.get()) else {}
     await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
-        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
+        job.id, JobStatus.UPLOADING, progress=0.8, **model), job_id=job.id, what="the uploading status")
     logger.debug(f"[BG-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename for background

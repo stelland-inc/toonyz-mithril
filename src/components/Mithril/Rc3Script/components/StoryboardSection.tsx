@@ -87,7 +87,8 @@ import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from 
 import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { useImageModelSetting } from "../../MithrilContext";
-import ImageModelField, { IMAGE_MODEL_NAMES, SwitchToNanoBanana } from "./ImageModelField";
+import { DrawnWith, IMAGE_MODEL_NAMES } from "./DrawnWith";
+import ImageModelField, { SwitchToNanoBanana } from "./ImageModelField";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { PromptSources, type Rc3PromptSource } from "./PromptSources";
@@ -380,6 +381,7 @@ function FrameCard({
               )}
             </div>
           )}
+          {frame?.imageUrl && status !== "failed" && <DrawnWith model={frame.imageModel} />}
           {status === "failed" && frame?.factGate?.status !== "hold" && switchModel}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
           {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}

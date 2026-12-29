@@ -29,6 +29,7 @@ from app.workers.completion_guard import (
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
+from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.providers.image.openai import TEXT_TO_VIDEO, draw_provider, draw_provider_id
 from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
@@ -415,7 +416,9 @@ async def _stage_generate(
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+    # #1200: the page keeps the model with the picture ("Drawn with").
+    model = {"image_model": used} if (used := IMAGE_MODEL_USED.get()) else {}
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7, **model), job_id=job.id,
                           what="the progress")
     return image_bytes
 

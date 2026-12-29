@@ -1270,6 +1270,8 @@ export interface Rc3SheetDraw {
    * removes the stored key then; a document never holds `null`.
    */
   fromRecord?: Rc3SheetFromRecord | null;
+  /** #1200: the model id that drew it; absent on pictures drawn before it was kept. `null` only in a patch, as `fromRecord`. */
+  imageModel?: string | null;
 }
 
 /**
@@ -4178,6 +4180,7 @@ export interface Rc3FrameHistoryEntry {
   drawnAt: string | null;
   prompt?: string | null;
   costUsd?: number | null;
+  imageModel?: string | null;
 }
 
 /** R0.3: one shot whose frame or shot background is not its scene's own. */
@@ -4283,6 +4286,8 @@ export interface Rc3Frame {
    * drawn before it shipped.
    */
   imagePrompt?: string | null;
+  /** The model id that drew the current image. */
+  imageModel?: string | null;
   history: Rc3FrameHistoryEntry[];
   costUsd: number | null;
   latencyMs: number | null;

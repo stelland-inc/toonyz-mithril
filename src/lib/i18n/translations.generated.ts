@@ -7346,6 +7346,7 @@ export const TRANSLATIONS = {
   rc3_image_model: { ko: "이미지 모델", en: "Image model" },
   rc3_image_model_hint: { ko: "새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.", en: "Only new pictures change. Mixing models can change the style." },
   rc3_image_model_switch: { ko: "Nano Banana로 바꾸기", en: "Switch to Nano Banana" },
+  rc3_drawn_with: { ko: "{model}(으)로 그린 그림", en: "Drawn with {model}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
