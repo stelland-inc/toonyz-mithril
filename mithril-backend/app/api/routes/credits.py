@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import AdminUser, AuthenticatedUser
 from app.api.video_key_access import has_project_access
-from app.services import cost_ledger
+from app.services import cost_ledger, picture_price
 from app.services.credits import get_credit_cost, get_credits_service
 
 logger = logging.getLogger(__name__)
@@ -51,7 +51,7 @@ DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
         "prop_generate_name",
         "rc3_background_set",  # 12-18: the place-set text of Step 3 (b96107a98)
     }),
-    "provider_id": frozenset({"gemini", "z_image_turbo", "openai"}),  # openai: 12-17, image_draw_provider
+    "provider_id": frozenset({"gemini", "z_image_turbo", "openai", "seedream"}),  # image_draw_provider
 })
 OTHER_LABEL = "other"
 # The largest grant or correction one admin action may make, in USD.
@@ -602,5 +602,6 @@ async def check_spend(body: SpendCheckRequest, user: AuthenticatedUser) -> dict:
     ``balance_too_low`` with a sentence), so the page shows one refusal for both."""
     from app.api.rc3_spend import enforce_spend
 
-    await enforce_spend(user.uid, body.job_type, {"count": body.count})
+    # the page's server draws only place sheets
+    await enforce_spend(user.uid, body.job_type, {"count": body.count, "provider": picture_price.drawn_by(picture_price.PLACE)})
     return {"allowed": True}

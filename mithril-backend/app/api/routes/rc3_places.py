@@ -260,6 +260,7 @@ async def _plan_view(project_id: str, run_id: str | None) -> dict[str, Any]:
     from app.core import credit_limit
     from app.services.firestore import get_db
 
+    await picture_price.use_project_model(project_id)
     known = await place_plan.records(project_id)
     read = await place_plan.sources(project_id, run_id)
     return {
@@ -367,6 +368,7 @@ async def post_place_pictures(request: PlacePicturesRequest, user: Authenticated
     the person said yes to how many and what they cost; a list that grew meanwhile is asked about again."""
     _plan_enabled()
     await require_project_decider(request.project_id, user)
+    await picture_price.use_project_model(request.project_id)
     group = next((r for r in await place_plan.records(request.project_id)
                   if core_plan.room_by(r["plan"], request.place)), None)
     if group is None:
@@ -377,7 +379,7 @@ async def post_place_pictures(request: PlacePicturesRequest, user: Authenticated
     if len(todo) > request.count:
         raise _refused("count_changed", "There are more pictures to draw than you said yes to", status.HTTP_409_CONFLICT)
     await enforce_spend(user.uid, place_plan.PICTURE_STAGE,
-                        {"count": len(todo), "openai": picture_price.openai_draws(picture_price.PLACE),
+                        {"count": len(todo), "provider": picture_price.drawn_by(picture_price.PLACE),
                          **({"room_check": True} if rc3_room_check.enabled() else {})})
     run = await _start(request.project_id, place_plan.PICTURES, user.uid, place=request.place, only=request.rooms,
                        style=(request.project_style or "").strip() or None, count=len(todo), places=sorted({p["room"] for p in todo}))

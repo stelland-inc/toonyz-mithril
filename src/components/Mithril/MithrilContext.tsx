@@ -90,7 +90,7 @@ import {
   pushBgsToAssets as pushBgsToAssetsFirestore,
   type BackgroundDocument,
 } from "./services/firestore";
-import type { UploadType, StoryAdaptationDocument, PipelineSettings } from "./services/firestore/types";
+import type { UploadType, StoryAdaptationDocument, PipelineSettings, ImageModelChoice } from "./services/firestore/types";
 import { planGenreMigration } from "./config/workGenres";
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
 import type { PendingDataset } from "./services/datasets/types";
@@ -3202,6 +3202,15 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       {children}
     </MithrilContext.Provider>
   );
+};
+
+/** #1200: the project's picture model and its save, for a section that also renders outside the provider (its tests). */
+export const useImageModelSetting = () => {
+  const context = useContext(MithrilContext);
+  return {
+    imageModel: context?.pipelineSettings?.imageModel,
+    saveImageModel: async (imageModel: ImageModelChoice) => context?.setPipelineSettings({ imageModel }),
+  };
 };
 
 export const useMithril = () => {

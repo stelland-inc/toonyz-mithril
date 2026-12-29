@@ -20,7 +20,7 @@ Default table (OpenAI column = the owner's models; Gemini column = today's model
 | visual_qa_location    | vision | gpt-6.1-terra          | low    | rc3_visual_qa_model                         | -                                                                     |
 | visual_qa_critical  ! | vision | -                      | -      | gemini-4-neon (fixed)                       | -                                                                     |
 | visual_qa_secondary   | vision | gpt-6.2-sol            | low    | rc3_visual_qa_model                         | -                                                                     |
-| keyframe_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider ("openai"/"gemini")                               |
+| keyframe_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider ("openai"/"gemini"/"seedream")                    |
 | character_sheet_image | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
 | location_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
 | prop_image            | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
@@ -45,7 +45,8 @@ for vision), pending the owner's confirmation. No task ever defaults to a model 
 How a task resolves (``route_for``):
 
 - provider: ``<TASK>_PROVIDER`` (not "auto") > the family of ``<TASK>_MODEL`` > the task's legacy pin when set
-  explicitly or to a non-default value (for pictures: ``IMAGE_DRAW_PROVIDER`` unless "auto") > ``AI_DEFAULT_PROVIDER``
+  explicitly or to a non-default value (for pictures: the project's choice, ``IMAGE_CHOICE``, then
+  ``IMAGE_DRAW_PROVIDER`` unless "auto") > ``AI_DEFAULT_PROVIDER``
   when the task accepts it > auto (OpenAI when ``OPENAI_API_KEY`` is set, else Gemini). So
   ``AI_DEFAULT_PROVIDER=anthropic`` moves text tasks only; pictures and vision follow the key. Pictures resolve in
   the same order on the frontend (``src/lib/ai/routing.ts``): ``<TASK>_PROVIDER`` > ``IMAGE_DRAW_PROVIDER`` >
@@ -67,10 +68,11 @@ today's model, so with ``AI_DEFAULT_PROVIDER=gemini`` every call is exactly what
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.image_models import GEMINI_IMAGE_PRO_MODEL, OPENAI_IMAGE_MODEL
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL, OPENAI_IMAGE_MODEL, SEEDREAM_IMAGE_MODEL
 
 SOL = "gpt-6.2-sol"
 ASTRA = "gpt-6.3-astra"  # retired from routing 12-18 (kept for prices and the effort probe of old records)
@@ -80,8 +82,16 @@ SUNBURST = OPENAI_IMAGE_MODEL
 OWNER_MODELS = frozenset({SOL, TERRA, NEON, SUNBURST})
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
 
+# #1200 D5: the project's picture model (``settings/pipeline.imageModel``). A job or route sets it once
+# (``picture_price.use_project_model``); every draw, price and booking after that reads it through ``route_for``.
+IMAGE_CHOICES = {"seedream": ("seedream", SEEDREAM_IMAGE_MODEL), "nano_banana": ("gemini", GEMINI_IMAGE_PRO_MODEL),
+                 "openai": ("openai", OPENAI_IMAGE_MODEL)}
+IMAGE_CHOICE: ContextVar[str | None] = ContextVar("project_image_model", default=None)
+# #1200 D7: an adult project's pictures stay on Gemini, whatever any setting or choice says.
+IMAGE_ADULT: ContextVar[bool] = ContextVar("project_is_adult", default=False)
+
 PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
-IMAGE_PROVIDERS = frozenset({"openai", "gemini"})
+IMAGE_PROVIDERS = frozenset({"openai", "gemini", "seedream"})  # "seedream" is never a default or auto
 
 # API_PROBE.md (12-17): what each model's Chat Completions endpoint accepts. "max" is in the docs but refused by the
 # endpoint, so xhigh is the top; Sol and Astra refuse "none".
@@ -320,6 +330,8 @@ def _effort(settings: Any, task: str, spec: _Spec, provider: str, model: str) ->
 def _provider_default_model(settings: Any, spec: _Spec, provider: str) -> str:
     if provider == "openai":
         return spec.openai_model
+    if provider == "seedream":
+        return SEEDREAM_IMAGE_MODEL
     if provider == "gemini":
         return spec.gemini_model if spec.gemini_literal else _value(settings, spec.gemini_model)
     return ANTHROPIC_DEFAULT_MODEL
@@ -343,6 +355,8 @@ def _family(model: str) -> str | None:
         return "gemini"
     if name.startswith("claude"):
         return "anthropic"
+    if name.startswith(("seedream", "dola-seedream")):
+        return "seedream"
     return None
 
 
@@ -414,7 +428,11 @@ def route_for(task: str, *, settings: Any | None = None) -> Route:
     spec = _spec(task)
     legacy = (spec.legacy_provider, spec.legacy_model)
 
+    if spec.kind == "image" and IMAGE_ADULT.get():
+        return Route(task, "gemini", GEMINI_IMAGE_PRO_MODEL, None, None)
     provider = _explicit_provider(settings, task, spec)
+    if not provider and spec.kind == "image" and (chosen := IMAGE_CHOICES.get(IMAGE_CHOICE.get())):
+        return Route(task, *chosen, None, None)  # D5: the task's own settings > the project's choice > the server's
     if not provider and spec.legacy_provider and _pinned(settings, legacy):
         provider = (_value(settings, spec.legacy_provider) or str(_field_default(spec.legacy_provider) or "gemini")).lower()
     if not provider:

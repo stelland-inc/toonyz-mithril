@@ -11,6 +11,9 @@
  * up front and never shows $0.
  */
 
+import type { ImageModelChoice } from '@/components/Mithril/services/firestore/types';
+import type { Rc3ServerConfig } from '@/lib/rc3/useRc3Config';
+
 export type PaidKind =
   | 'story_prepare'
   | 'story_split'
@@ -64,6 +67,37 @@ export const PAID_ESTIMATE_USD = {
   /** One keyframe (FRAME_USD). */
   frame: 0.17,
 } as const;
+
+/** #1200: one sheet picture by who draws it, and the most (credit records of 12-10 to 12-29; GPT Image's most is its flat price). */
+const SHEET_USD: Record<ImageModelChoice, { sheet: number; sheetMax: number }> = {
+  seedream: { sheet: 0.04, sheetMax: 0.04 },
+  openai: { sheet: 0.04, sheetMax: 0.08 },
+  nano_banana: { sheet: 0.17, sheetMax: 0.2 },
+};
+
+interface PicturePrices {
+  frame: number;
+  sheet: number;
+  sheetMax: number;
+}
+/** When the model is not known: the higher figures. */
+const UNKNOWN_MODEL: PicturePrices = {
+  frame: PAID_ESTIMATE_USD.frame,
+  sheet: PAID_ESTIMATE_USD.sheet,
+  sheetMax: PAID_ESTIMATE_USD.sheet_max,
+};
+let prices = UNKNOWN_MODEL;
+
+/** #1200: price pictures by the open project's model: its choice, else the server's own. A null config goes back to the higher figures. */
+export function setPicturePrices(config: Pick<Rc3ServerConfig, 'frameUsd' | 'imageModels'> | null, choice?: ImageModelChoice): void {
+  const drawnWith = choice ?? config?.imageModels?.default;
+  prices = {
+    ...UNKNOWN_MODEL,
+    ...(config?.imageModels ? SHEET_USD[drawnWith as ImageModelChoice] : undefined),
+    // The same figure as the Redraw button's.
+    frame: (choice ? config?.imageModels?.frameUsd[choice] : config?.frameUsd) ?? UNKNOWN_MODEL.frame,
+  };
+}
 
 export interface PaidActionInfo {
   kind: PaidKind;
@@ -127,7 +161,7 @@ const RULES: Rule[] = [
     quantity: shotCount,
     estimate: (b) => {
       const n = shotCount(b);
-      return n === null ? null : round2(n * PAID_ESTIMATE_USD.frame);
+      return n === null ? null : round2(n * prices.frame);
     },
   },
   {
@@ -175,23 +209,23 @@ const RULES: Rule[] = [
   {
     kind: 'sheet_draw',
     path: /^\/api\/prop-design\/orchestrator\/submit$/,
-    estimate: (b) => round2(sheetPictures(b) * PAID_ESTIMATE_USD.sheet),
-    estimateMax: (b) => round2(sheetPictures(b) * PAID_ESTIMATE_USD.sheet_max),
+    estimate: (b) => round2(sheetPictures(b) * prices.sheet),
+    estimateMax: (b) => round2(sheetPictures(b) * prices.sheetMax),
   },
   { kind: 'sheet_draw', path: /^\/api\/prop-design\/orchestrator\/batch$/ },
   {
     kind: 'sheet_draw',
     path: /^\/api\/generate_bg_sheet\/generate-image$/,
-    estimate: () => PAID_ESTIMATE_USD.sheet,
-    estimateMax: () => PAID_ESTIMATE_USD.sheet_max,
+    estimate: () => prices.sheet,
+    estimateMax: () => prices.sheetMax,
   },
   // #1161: Step 3 draws a place as a job marked `source: "rc3"`: one picture, priced like the sheet. The other callers
   // (Stage 6, the bg tool) send no `source` and keep no estimate (a batch makes many).
   {
     kind: 'sheet_draw',
     path: /^\/api\/bg\/orchestrator\/submit$/,
-    estimate: (b) => (b.source === 'rc3' ? PAID_ESTIMATE_USD.sheet : null),
-    estimateMax: (b) => (b.source === 'rc3' ? PAID_ESTIMATE_USD.sheet_max : null),
+    estimate: (b) => (b.source === 'rc3' ? prices.sheet : null),
+    estimateMax: (b) => (b.source === 'rc3' ? prices.sheetMax : null),
   },
   {
     kind: 'image_draw',

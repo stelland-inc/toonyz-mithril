@@ -63,6 +63,11 @@ PROVIDER_RATE_CONFIGS: dict[str, dict] = {
         "max_concurrent": 4,
         "cooldown_seconds": 0,
     },
+    # #1200: Seedream drawing (the account allows 500 images a minute), every worker together.
+    "seedream_image": {
+        "max_concurrent": 4,
+        "cooldown_seconds": 0,
+    },
     # Global cap across all workers/projects. Replaces the per-worker
     # asyncio.Semaphore(5) that multiplied by process count (uvicorn --workers 4
     # + taskiq worker). Covers image generation AND style scoring, which share

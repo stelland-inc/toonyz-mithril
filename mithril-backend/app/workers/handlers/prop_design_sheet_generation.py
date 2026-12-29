@@ -14,6 +14,7 @@ from app.core.errors import (
 )
 from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
+from app.core.model_routing import IMAGE_PROVIDERS
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.workers.completion_guard import (
@@ -28,10 +29,12 @@ from app.workers.completion_guard import (
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
+from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.providers.image.openai import TEXT_TO_VIDEO, draw_provider, draw_provider_id
 from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
+from app.services import picture_price
 from app.services.firestore import get_job_queue_service, get_prop_design_sheet_service
 from app.services.image_processor import make_blank_page
 from app.services.s3 import download_image, generate_prop_design_sheet_filename, upload_image
@@ -122,10 +125,13 @@ async def process_prop_design_sheet_generation(
 
     try:
         # === CHECKPOINT 1: Before preparing ===
+        await picture_price.use_project_model(job.project_id)
         await check_cancellation(job_id)
 
         # Get API key
         api_key = _get_api_key(job, custom_api_key)
+        if api_key != (settings.gemini_api_key or ""):
+            job.draw_flow = None  # the user's own Gemini key pays Gemini with it: the sheet stays on Gemini
 
         # === Stage 1: Prepare - fetch reference images ===
         anchor_images, identity_anchor_images, reference_images, negative_reference_images, edit_base = (
@@ -390,7 +396,7 @@ async def _stage_generate(
 
         # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
-        _drawn = provider_id in ("gemini", "openai")
+        _drawn = provider_id in IMAGE_PROVIDERS
         _call = image_call() if _drawn else None
         _cost = _call["costUsd"] if _call is not None else get_credit_cost(job.type.value, provider_id)
         # 12-17 (cost ledger): the model and usage of the drawn sheet; a vendor sheet at its flat price.
@@ -410,7 +416,9 @@ async def _stage_generate(
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+    # #1200: the page keeps the model with the picture ("Drawn with").
+    model = {"image_model": used} if (used := IMAGE_MODEL_USED.get()) else {}
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7, **model), job_id=job.id,
                           what="the progress")
     return image_bytes
 
@@ -465,7 +473,7 @@ def _text_to_video(job: JobDocument) -> bool:
 
 
 def object_only(prompt: str) -> str:
-    """``prompt`` for an object sheet drawn by OpenAI: "character design sheet style" becomes "object design sheet
+    """``prompt`` for an object sheet drawn by OpenAI or Seedream: "character design sheet style" becomes "object design sheet
     layout", and the object-only line is added."""
     return f"{prompt.replace('character design sheet style', 'object design sheet layout')} {OBJECT_ONLY}"
 
@@ -504,7 +512,7 @@ async def _generate_with_gemini(
             correction=job.edit_correction or "",
         )
         prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
-    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) == "openai":
+    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) != "gemini":
         prompt = object_only(prompt)
 
     request = ImageGenerateRequest(

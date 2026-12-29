@@ -6,6 +6,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { useToast } from '@/hooks/use-toast';
 import { useMithril } from '../../MithrilContext';
 import { imageSplitterReducer, initialState } from './reducer';
+import { nextPageIndex } from './pageNumbers';
 import { analyzeBatchQuality } from './triage';
 import type { ImageSplitterState, MangaPage, MangaPanel, ReadingDirection, ProcessingStatus } from './types';
 import {
@@ -815,8 +816,29 @@ export function useImageSplitter() {
       }
 
       if (newPages.length > 0) {
-        // Calculate starting index BEFORE dispatch so indices are stable
-        const startingIndex = stateRef.current.pages.length;
+        // The saved pages count too: they may not have loaded into state yet. Without them a number could be taken
+        // twice, so a failed read stops the upload.
+        let savedPages: Array<{ pageIndex?: number }> = [];
+        if (currentProjectId) {
+          try {
+            savedPages = await getMangaPages(currentProjectId);
+          } catch (error) {
+            console.error('[ImageSplitter:upload] Failed to read the saved pages:', error);
+            newPages.forEach((page) => URL.revokeObjectURL(page.previewUrl));
+            toast({
+              variant: 'destructive',
+              title: 'Upload failed',
+              description: 'The saved pages could not be read. Please try again.',
+            });
+            return;
+          }
+        }
+        // Numbered BEFORE dispatch, so an upload started meanwhile sees these numbers as taken
+        const startingIndex = nextPageIndex([...stateRef.current.pages, ...savedPages]);
+        const pageCount = stateRef.current.pages.length + newPages.length;
+        newPages.forEach((page, i) => {
+          page.pageIndex = startingIndex + i;
+        });
         console.log('[ImageSplitter:upload] Starting persist. newPages:', newPages.length, 'startingIndex:', startingIndex, 'isClearingRef:', isClearingRef.current);
 
         dispatch({ type: 'ADD_PAGES', pages: newPages });
@@ -825,7 +847,7 @@ export function useImageSplitter() {
         if (currentProjectId) {
           try {
             // Save/create meta so pages survive a page refresh before Auto-Detect
-            const totalPages = startingIndex + newPages.length;
+            const totalPages = pageCount;
             console.log('[ImageSplitter:upload] Saving meta. totalPages:', totalPages);
             await saveImageSplitterMeta(
               currentProjectId,
@@ -867,9 +889,6 @@ export function useImageSplitter() {
                 height: page.height,
               });
               console.log(`[ImageSplitter:upload] Firestore saved for pageIndex ${pageIndex}`);
-
-              // Store pageIndex in local state for later reference
-              dispatch({ type: 'SET_PAGE_INDEX', id: page.id, pageIndex });
             } catch (error) {
               console.error(`[ImageSplitter:upload] Failed to persist page at index ${pageIndex}:`, error);
             } finally {
@@ -887,7 +906,7 @@ export function useImageSplitter() {
         setAutoDetectArmed(true);
       }
     },
-    [state.readingDirection, extractImagesFromZip, currentProjectId]
+    [state.readingDirection, extractImagesFromZip, currentProjectId, toast]
   );
 
   // Start processing all pending/error pages via orchestrator

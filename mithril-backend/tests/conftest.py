@@ -56,6 +56,20 @@ class MemoryStartClaims:
 
 
 @pytest.fixture(autouse=True)
+def no_project_image_model(monkeypatch):
+    """#1200: jobs and routes read the project's picture model before drawing. Test stand-ins hold no such setting, so
+    the read is off here; ``test_project_image_model.py`` tests it.
+
+    CI's prompt-guard job has no Google packages, so the module cannot be imported there; nothing that job runs draws."""
+    try:
+        from app.services import picture_price
+    except ModuleNotFoundError:
+        return
+
+    monkeypatch.setattr(picture_price, "use_project_model", AsyncMock())
+
+
+@pytest.fixture(autouse=True)
 def rc3_start_guard_in_memory(monkeypatch):
     """Handoff P0-2: submit routes look for a running job and take a start claim. Here that never reaches a Firestore
     client: no job is running and claims live in memory. A test that needs running jobs passes its own finder.

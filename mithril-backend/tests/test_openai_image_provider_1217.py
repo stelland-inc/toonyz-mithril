@@ -99,12 +99,12 @@ def test_default_is_openai_when_its_key_is_set(openai_on):
 
     assert Settings.model_fields["image_draw_provider"].default == "auto"
     openai_on.image_draw_provider = "auto"
-    assert openai_mod.draws_with_openai() and openai_mod.draw_provider_id() == "openai"
+    assert openai_mod.drawing_provider() == "openai" and openai_mod.draw_provider_id() == "openai"
     openai_on.openai_api_key = ""  # a server without the key keeps drawing with Gemini
-    assert not openai_mod.draws_with_openai()
+    assert openai_mod.drawing_provider() != "openai"
     assert openai_mod.draw_provider(gemini_image_provider) is gemini_image_provider
     openai_on.image_draw_provider = "OpenAI"  # the explicit choice wins, key or not
-    assert openai_mod.draws_with_openai()
+    assert openai_mod.drawing_provider() == "openai"
 
 
 def test_tests_draw_with_gemini_whatever_the_env_file_says():
@@ -271,7 +271,7 @@ def test_other_tools_keep_gemini(module):
 
 
 def test_the_switch_is_off_outside_the_flow(openai_on):
-    assert openai_mod.draws_with_openai() and not openai_mod.draws_with_openai(text_to_video=False)
+    assert openai_mod.drawing_provider() == "openai" and openai_mod.drawing_provider(text_to_video=False) == "gemini"
     assert openai_mod.draw_provider(gemini_image_provider, text_to_video=False) is gemini_image_provider
     assert openai_mod.draw_provider_id(text_to_video=False) == "gemini"
 

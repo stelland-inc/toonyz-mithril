@@ -187,6 +187,8 @@ def classify_exception(exc: Exception) -> VideoJobError:
     Returns:
         Appropriate VideoJobError
     """
+    if isinstance(exc, VideoJobError):
+        return exc  # already classified where it was raised
     if isinstance(exc, ContentPolicyBlockedError):
         return VideoJobError.content_policy(str(exc))
 

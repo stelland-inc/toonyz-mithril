@@ -1179,7 +1179,8 @@ def carry_pictures(old: dict[str, Any] | None, record: dict[str, Any]) -> list[d
 # --- for the page and for the calls --------------------------------------------------------------------------------
 
 
-def as_sheet(background: dict[str, Any], image: str, words: str, drawn_at: int) -> dict[str, Any]:
+def as_sheet(background: dict[str, Any], image: str, words: str, drawn_at: int,
+             model: str | None = None) -> dict[str, Any]:
     """What makes a planned picture the place's own main picture, so a place has one look and no second drawing: the
     fields the page writes when it draws a place (``applyBackgroundSheetDraw`` in rc3Sheets.ts). The picture it replaces
     goes to the history, once."""
@@ -1197,7 +1198,8 @@ def as_sheet(background: dict[str, Any], image: str, words: str, drawn_at: int) 
             "drawnAt": None, "references": [], "description": text(background.get("description"))})
     medium = {"angle": "medium", "imageRef": image, "prompt": words, "sheetDrawnAt": drawn_at}
     draw = {"imageRef": image, "prompt": words, "promptSourceKo": None, "promptBasis": None, "drawnAt": drawn_at,
-            "references": [], "description": text(background.get("description"))}
+            "references": [], "description": text(background.get("description")),
+            **({"imageModel": model} if model else {})}
     return {"angles": [medium if a is old else a for a in angles] if old else [medium, *angles],
             "referenceImageRef": image, "sheetDraw": draw, "sheetHistory": history}
 

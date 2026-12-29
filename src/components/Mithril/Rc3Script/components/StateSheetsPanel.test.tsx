@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
+import { resetRc3ConfigForTests } from '@/lib/rc3/useRc3Config';
 import type { Rc3StateSheetList } from '@/lib/rc3/rc3World';
 import type { Rc3Direction } from '../../services/firestore/types';
 
@@ -61,6 +62,19 @@ afterEach(() => {
 });
 
 describe('StateSheetsPanel (W4)', () => {
+  it('offers the model switch after a failed draw only (#1200)', async () => {
+    resetRc3ConfigForTests();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ imageModels: { default: 'seedream', seedream: true, frameUsd: {} } })));
+    show();
+    const draw = await screen.findByTestId('state-sheet-draw-s1');
+    expect(screen.queryByTestId('rc3-switch-image-model')).toBeNull();
+    callRc3World.mockRejectedValueOnce(new Error('refused'));
+    fireEvent.click(draw);
+    expect(await screen.findByTestId('rc3-switch-image-model')).toBeTruthy();
+    vi.unstubAllGlobals();
+    resetRc3ConfigForTests();
+  });
+
   it('lists each needed state with its shots, sheet and the cost of a draw', async () => {
     show();
     const first = await screen.findByTestId('state-sheet-s1');

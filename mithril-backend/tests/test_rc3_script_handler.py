@@ -153,6 +153,7 @@ def env(monkeypatch):
         user_id="user-1",
         type=JobType.RC3_SCRIPT,
         status=JobStatus.PENDING,
+        part_index=2,
         rc3_text_s3_key="rc3/proj-1/job-1/source.txt",
         rc3_brief=BRIEF,
         llm_provider=None,
@@ -713,8 +714,10 @@ async def test_scene_text_gate_on_without_lines_writes_empty_list(env, monkeypat
 async def test_analyzer_facts_reach_01_and_02(env, monkeypatch, chosen):
     """RLM PoC P2-12: only quote-checked facts are sent, to both calls, with their rule block."""
     paragraphs = [{"id": "P0001", "text": "나린은 섬주인의 딸이다."}]
+    seen = []
 
-    async def corpus(project_id):
+    async def corpus(project_id, text, part_index):
+        seen.append((text, part_index))
         return {"source": [{"episode": "proj-0", "paragraphs": paragraphs},
                            {"episode": project_id, "paragraphs": paragraphs}], "textDigests": {}}
 
@@ -733,6 +736,7 @@ async def test_analyzer_facts_reach_01_and_02(env, monkeypatch, chosen):
     result = await _run(env, [story_reply(), script_reply()])
 
     assert result["run_status"] == "ready"
+    assert seen == [(SOURCE, 2)]
     sent = [{"episode": 1, "subject": "나린", "field": "identity", "text": {"ko": "섬주인의 딸"}}]
     for call in env.provider.calls:
         assert json.loads(call["prompt"])["source_facts"] == sent
@@ -744,7 +748,7 @@ async def test_analyzer_facts_reach_01_and_02(env, monkeypatch, chosen):
 
 @pytest.mark.asyncio
 async def test_a_failed_analyzer_leaves_the_script_requests_unchanged(env, monkeypatch):
-    async def broken(project_id):
+    async def broken(*_):
         raise ValueError("no text")
 
     monkeypatch.setattr(handler.settings, "source_analyzer", "rag")

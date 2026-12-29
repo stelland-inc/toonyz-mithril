@@ -26,6 +26,7 @@ from app.models.job import (
     JobSubmitResponse,
     JobType,
 )
+from app.services import picture_price
 from app.services.firestore import get_bg_angle_service, get_job_queue_service
 from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_bg_job
@@ -54,7 +55,9 @@ async def _create_rc3_place_job(request: BgJobSubmitRequest, user: Authenticated
     target = {"bg_id": request.bg_id, "bg_angle": request.bg_angle}
     await refuse_if_running(request.project_id, "background", target)
     if not request.api_key:  # a draw on the user's own key bills nothing to the app
-        await enforce_spend(user.uid, "rc3_image_draw", {"count": 1})
+        await picture_price.use_project_model(request.project_id)
+        await enforce_spend(user.uid, "rc3_image_draw",
+                            {"count": 1, "provider": picture_price.drawn_by(request.task or "background_image")})
     return await create_once(
         request.project_id,
         "background",

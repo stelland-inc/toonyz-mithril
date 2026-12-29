@@ -87,7 +87,7 @@ async def test_the_rules_come_with_the_plan_and_the_facts_in_an_english_project(
     async def english_project(_recorder):
         return "en"
 
-    async def facts(_project_id):
+    async def facts(*_):
         return [{"episode": 1, "subject": "A", "field": "identity", "text": {"en": "a"}}], None
 
     monkeypatch.setattr(script_handler.settings, SWITCH, True)

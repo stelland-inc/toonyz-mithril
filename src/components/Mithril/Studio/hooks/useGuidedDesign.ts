@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from '../../config/projectTypes';
+import { withAdultHeader } from '@/lib/ai/adultRequest';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMithril } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -139,6 +141,7 @@ Style: ${stylePrompt}`;
 export function useGuidedDesign(): UseGuidedDesign {
   const { storyAdaptation, customApiKey, isLoading: projectLoading } = useMithril();
   const { currentProject, currentProjectId, setCurrentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
 
   const [phase, setPhase] = useState<GuidedDesignPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -307,7 +310,7 @@ export function useGuidedDesign(): UseGuidedDesign {
           "/api/generate_character_sheet/generate-profile",
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
             body: JSON.stringify({
               prompt: `Character portrait headshot, front-facing, neutral expression.\n\n${characterDetails}`,
               customApiKey: customApiKey || undefined,
@@ -327,7 +330,7 @@ export function useGuidedDesign(): UseGuidedDesign {
           "/api/generate_character_sheet/generate-master-sheet",
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
             body: JSON.stringify({
               characterName: name,
               prompt: characterDetails,
@@ -368,7 +371,7 @@ export function useGuidedDesign(): UseGuidedDesign {
         });
       }
     },
-    [customApiKey, patchItem, currentProject],
+    [isAdult, customApiKey, patchItem, currentProject],
   );
 
   // ── Entry point ───────────────────────────────────────────────────────────

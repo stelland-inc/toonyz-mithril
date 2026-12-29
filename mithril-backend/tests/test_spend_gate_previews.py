@@ -425,6 +425,10 @@ def _router_providers(source: str, where: str) -> set[str]:
     assert len(declared) == 1, f"{ROUTER}: no single 'AiProvider' type to read the router's providers from"
     providers = set(re.findall(r"""['"]([^'"]+)['"]""", declared[0]))
     assert providers, f"{ROUTER}: the 'AiProvider' type names no provider"
+    # a picture call's route may also name what only DrawProvider adds (#1200)
+    drawers = re.findall(r"export type DrawProvider\s*=\s*([^;]+);", ROUTER.read_text(encoding="utf-8"))
+    assert len(drawers) == 1, f"{ROUTER}: no single 'DrawProvider' type"
+    providers |= set(re.findall(r"""['"]([^'"]+)['"]""", drawers[0]))
     return providers
 
 

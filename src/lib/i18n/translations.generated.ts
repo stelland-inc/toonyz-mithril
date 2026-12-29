@@ -2846,6 +2846,7 @@ export const TRANSLATIONS = {
   rc3_script_provider_default_model: { ko: "기본값 ({model})", en: "Default ({model})" },
   rc3_script_run: { ko: "대본 쓰기", en: "Write script" },
   rc3_script_running: { ko: "쓰는 중…", en: "Writing…" },
+  rc3_script_view_progress: { ko: "진행 상황 보기", en: "View progress" },
   rc3_script_apply: { ko: "적용", en: "Apply" },
   rc3_script_apply_failed: { ko: "설정을 저장하지 못했습니다.", en: "Could not save the settings." },
   rc3_script_cancel: { ko: "중지", en: "Stop" },
@@ -5014,6 +5015,8 @@ export const TRANSLATIONS = {
   rc3_script_outdated_title: { ko: "이전 원작으로 만든 대본", en: "Written from an earlier story" },
   rc3_script_outdated_body: { ko: "이 대본을 만든 뒤 원작 준비 단계에서 원작이나 회차 나누기가 바뀌었습니다. 다음 단계에서는 쓰이지 않으니, 현재 원작으로 대본을 다시 만드세요.", en: "The story or its episode split changed in Story setup after this script was written. Later steps won't use it; write the script again from the current story." },
   rc3_script_outdated_badge: { ko: "이전 원작", en: "Earlier story" },
+  rc3_script_analyzer_facts: { ko: "{name} · 사실 {n}개", en: "{name} · {n} facts" },
+  rc3_script_analyzer_failed: { ko: "{name} 실패", en: "{name} failed" },
   rc3_script_outdated_no_approve: { ko: "이전 원작으로 만든 대본은 승인할 수 없습니다. 현재 원작으로 대본을 다시 만드세요.", en: "A script written from an earlier story can't be approved. Write the script again from the current story." },
   rc3_script_source_preparing: { ko: "새 원작을 준비하고 있습니다. 준비가 끝나면 이 화면이 저절로 바뀝니다.", en: "A new story is being prepared in Story setup. This page updates by itself when it's ready." },
   rc3_script_refused_preparing: { ko: "새 원작을 아직 준비하고 있습니다. 준비가 끝나면 대본을 다시 써 주세요.", en: "The new story is still being prepared. Write the script again when it's ready." },
@@ -7378,6 +7381,10 @@ export const TRANSLATIONS = {
   rc4_edit_moves_no: { ko: "아니요, 저장", en: "No, save it" },
   rc4_edit_moves_yes: { ko: "네, 연출 단계에서 고치기", en: "Yes, change it in Direction" },
   rc4_edit_moves_yes_note: { ko: "여기에 쓴 글은 저장되지 않습니다.", en: "What you wrote here is not saved then." },
+  rc3_image_model: { ko: "이미지 모델", en: "Image model" },
+  rc3_image_model_hint: { ko: "새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.", en: "Only new pictures change. Mixing models can change the style." },
+  rc3_image_model_switch: { ko: "Nano Banana로 바꾸기", en: "Switch to Nano Banana" },
+  rc3_drawn_with: { ko: "{model}(으)로 그린 그림", en: "Drawn with {model}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

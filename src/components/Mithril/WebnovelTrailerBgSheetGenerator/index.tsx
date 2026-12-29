@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from "../config/projectTypes";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import { PageLoading } from "../shared/PageLoading";
 import { focusCard } from "../shared/SheetViews";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -443,6 +445,7 @@ export default function BgSheetGenerator() {
   const { toast } = useToast();
   const { t } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
   const { resolveMatchedLocationId } = useLocationRegistry();
   const { getGlossaryVersion } = useGlossaryStaleness(currentProjectId);
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
@@ -1375,7 +1378,7 @@ export default function BgSheetGenerator() {
         "/api/generate_bg_sheet/generate-from-sketch",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({
             sketchBase64,
             prompt: finalPrompt,
@@ -1718,7 +1721,7 @@ export default function BgSheetGenerator() {
 
       const response = await fetch("/api/generate_bg_sheet/generate-from-reference", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({ referenceImageBase64: refBase64, prompt, customApiKey: customApiKey || undefined }),
       });
 
@@ -2255,7 +2258,7 @@ export default function BgSheetGenerator() {
         : prompt;
       response = await fetch("/api/generate_bg_sheet/generate-from-reference", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
         body: JSON.stringify({
           referenceImageBase64: refImage || undefined,
           prompt: refPrompt,

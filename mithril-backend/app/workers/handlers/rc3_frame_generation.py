@@ -75,7 +75,7 @@ from app.models.reference_roles import MAX_COMPOSED_LABEL_CHARS
 from app.observability import bind_job_context
 from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
-from app.providers.image.openai import draw_provider, draw_provider_id, draws_with_openai
+from app.providers.image.openai import draw_provider, draw_provider_id, drawing_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.providers.image.gemini import sent_text as gemini_sent_text
@@ -95,6 +95,7 @@ from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness
+from app.services import picture_price
 from app.services import rc3_place_plan as rc3_place_plan_service
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
@@ -1363,7 +1364,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                         # the numbers the Images API's text gives the pictures (``openai.layout``: the style picture comes first)
                         "pictures": rc3_input_images.numbers(references, world["planRecord"], rc3_handoff_carry.item_links(
                             shot_spec, direction_doc.get("assetSources") or {}), 2 if style_image else 1)
-                        if draws_with_openai(task="keyframe_image") else None,
+                        if drawing_provider(task="keyframe_image") == "openai" else None,
                         "contacts": rc4_approved_picture.contacts(picture, {
                             str(c.get("entityId")): str(c["name"]) for c in shot_spec.get("visibleCast") or []})}
                        if picture is not None else {}),
@@ -1721,6 +1722,7 @@ async def process_rc3_frame(job_id: str) -> dict:
     outcome = {"auto_redrawn": False}
     state_unavailable = False
     try:
+        await picture_price.use_project_model(project_id)
         # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
         with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
                                              hands_off=rc3_door_hands_off.enabled(settings)):

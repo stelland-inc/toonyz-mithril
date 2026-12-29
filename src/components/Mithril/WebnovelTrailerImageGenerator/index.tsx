@@ -1,5 +1,7 @@
 "use client";
 
+import { isAdultProject } from "../config/projectTypes";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -110,6 +112,7 @@ export default function ImageGenerator() {
     storyAdaptation,
   } = useMithril();
   const { currentProject } = useProject();
+  const isAdult = isAdultProject(currentProject);
   const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
   // Scene one-liners come from the (often English) script; show a Korean reading on a Korean UI.
   const synopsisReading = usePromptReadingTranslation(currentProjectId);
@@ -1022,7 +1025,7 @@ export default function ImageGenerator() {
         // Call API
         const response = await fetch("/api/nano_banana", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({
             prompt: fullPrompt,
             references: references.backgrounds.length > 0 || references.characters.length > 0 ? references : undefined,
@@ -1133,7 +1136,7 @@ export default function ImageGenerator() {
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, t]
+    [isAdult, frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, t]
   );
 
   // Upload a user-supplied image as a frame's image, skipping generation.
@@ -1539,7 +1542,7 @@ export default function ImageGenerator() {
 
         const response = await fetch("/api/nano_banana", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, isAdult),
           body: JSON.stringify({
             prompt: frame.remixPrompt.trim(),
             references: { backgrounds: [], characters: [{ base64: sourceBase64, mimeType: sourceMimeType }] },
@@ -1591,7 +1594,7 @@ export default function ImageGenerator() {
         });
       }
     },
-    [frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
+    [isAdult, frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
   );
 
   // Apply bulk background to all frames

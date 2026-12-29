@@ -71,8 +71,19 @@ async def _clip_duration(job: dict[str, Any], plans: dict[str, Any]) -> float:
     return MAX_CLIP_SEC
 
 
-async def _chain_pictures(jobs: list[dict[str, Any]]) -> int:
-    """The pictures the live keyframe chains among ``jobs`` will still draw after the ones their own jobs are at. Each
+async def _frame_price(project_id: str | None, prices: dict[str | None, float]) -> float:
+    """One keyframe of ``project_id`` by who draws it there (#1200), reading each project once."""
+    if project_id not in prices:
+        try:
+            prices[project_id] = await picture_price.project_frame_usd(project_id)
+        except Exception:
+            logger.warning(f"[RC3-SPEND] the picture model of {project_id} is unreadable", exc_info=True)
+            prices[project_id] = credit_limit.FRAME_USD  # the dearest
+    return prices[project_id]
+
+
+async def _chain_pictures(jobs: list[dict[str, Any]]) -> dict[str, int]:
+    """Per project, the pictures the live keyframe chains among ``jobs`` will still draw after the ones their own jobs are at. Each
     shot of a storyboard counts once, however many chains reach it. Unreadable: none, as everything here."""
     from app.services import rc3_keyframe_start as keyframes
 
@@ -82,13 +93,13 @@ async def _chain_pictures(jobs: list[dict[str, Any]]) -> int:
             ids = tuple(str(job.get(k) or "") for k in ("project_id", "rc3_run_id", "rc3_direction_id", "rc3_storyboard_id"))
             boards.setdefault(ids, []).append(job)
     if not boards:
-        return 0  # no chain: nothing to read (and no store opened)
-    total = 0
+        return {}  # no chain: nothing to read (and no store opened)
+    waiting: dict[str, int] = {}
     try:
         runs = get_rc3_run_service()
     except Exception:
         logger.warning("[RC3-SPEND] the keyframe store is unavailable; counting no waiting keyframes", exc_info=True)
-        return 0
+        return {}
     for ids, chained in boards.items():
         try:
             direction = (await runs.get_direction(*ids[:3]) or {}).get("direction")
@@ -98,8 +109,8 @@ async def _chain_pictures(jobs: list[dict[str, Any]]) -> int:
             continue
         ahead = {s for j in chained for s in keyframes.pictures_ahead(
             direction, frames, str(j.get("rc3_shot_id") or ""), bool(j.get("rc3_chain_redraw")))}
-        total += len(ahead - {j.get("rc3_shot_id") for j in chained})
-    return total
+        waiting[ids[0]] = waiting.get(ids[0], 0) + len(ahead - {j.get("rc3_shot_id") for j in chained})
+    return waiting
 
 
 async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> float:
@@ -123,6 +134,7 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
 
     total = 0.0
     plans: dict[str, Any] = {}
+    prices: dict[str | None, float] = {}
     counted: list[dict[str, Any]] = []
     cutoff = datetime.now(UTC) - STUCK_AFTER
     for job_id, job in jobs:
@@ -135,6 +147,7 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
             continue
         if job_type in credit_limit.UNCHECKED_JOB_TYPES:
             continue
+        counted.append(job)
         if is_test:
             total += credit_limit.estimate_usd("direction_test", {"duration_sec": float(job.get("duration") or 0.0)})
         elif job_type == "rc3_clip":
@@ -142,8 +155,10 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
         elif job_type == "rc3_script":
             total += credit_limit.estimate_usd(job_type, {"narrative_plan": _narrative_plan_on()})
         elif job_type == "rc3_frame":
-            total += picture_price.frame_usd()
+            total += await _frame_price(job.get("project_id"), prices)
         else:
             total += credit_limit.estimate_usd(job_type)
-    total += picture_price.frame_usd() * await _chain_pictures(counted)
+    for project_id, pictures in (await _chain_pictures(counted)).items():
+        if pictures:
+            total += await _frame_price(project_id, prices) * pictures
     return round(total, 6)

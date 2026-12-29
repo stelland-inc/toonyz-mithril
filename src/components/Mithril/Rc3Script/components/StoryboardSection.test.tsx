@@ -417,6 +417,28 @@ describe('StoryboardSection', () => {
     expect(mockKeyframes.options).toMatchObject({ enabled: false });
   });
 
+  it('has the image model picker where keyframes can be drawn, and not on an out-of-date storyboard (#1200)', () => {
+    mockConfig.value = { imageModels: { default: 'openai', seedream: true, openai: true, frameUsd: {} } };
+    show([storyboard()]);
+    renderSection();
+    expect((screen.getByLabelText(t('rc3_image_model')) as HTMLSelectElement).value).toBe('openai');
+    cleanup();
+    show([storyboard({ directionDigest: 'older' })]);
+    renderSection();
+    expect(screen.queryByLabelText(t('rc3_image_model'))).toBeNull();
+  });
+
+  it.each([
+    ['APPROVED_POSITIONS', 0],
+    ['APPROVED_POSITIONS_FAULT', 0],
+    [undefined, 1],
+  ])('offers another model only where one can help: %s', (errorCode, offered) => {
+    mockConfig.value = { imageModels: { default: 'openai', seedream: true, openai: true, frameUsd: {} } };
+    show([storyboard()], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'x', errorCode } as never)]);
+    renderSection();
+    expect(screen.queryAllByTestId('rc3-switch-image-model')).toHaveLength(offered);
+  });
+
   it('a held frame says so from its own record while the readiness is not known', () => {
     show([storyboard()], [frame('SH2', 1, { status: 'queued', waitingFor: 'facts', imageKey: null, imageUrl: null })]);
     renderSection();

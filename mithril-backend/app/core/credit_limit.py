@@ -24,9 +24,13 @@ FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
 OPENAI_FRAME_USD = 0.10
 
 
-def picture_usd(openai: bool = False) -> float:
+# #1200: $0.04 a drawing, its check included on the high side.
+SEEDREAM_FRAME_USD = 0.07
+
+
+def picture_usd(provider: str = "gemini") -> float:
     """The estimate of one picture, by who draws it (the caller reads the route: ``picture_price``)."""
-    return OPENAI_FRAME_USD if openai else FRAME_USD
+    return {"openai": OPENAI_FRAME_USD, "seedream": SEEDREAM_FRAME_USD}.get(provider, FRAME_USD)
 
 
 # p90 actual USD per job from scripts/audit_rc3_job_cost.py on sandbox, 2026-11-23
@@ -124,14 +128,14 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     """Pre-flight estimate for one submit.
 
     ``ctx`` carries ``count`` (frames, default 1), or ``duration_sec`` and ``dialogue_chars`` (clip), or
-    ``openai`` (a picture OpenAI draws), or ``narrative_plan`` (Step 2 with ``rc4_narrative_plan_enabled``: one more call). A storyboard is
+    ``provider`` (who draws a picture), or ``narrative_plan`` (Step 2 with ``rc4_narrative_plan_enabled``: one more call). A storyboard is
     its text alone: it never draws a keyframe; they are started, and estimated, on their own.
     """
     ctx = ctx or {}
     # #1057 stage 7 follow-up: rc4's paid calls made inside a request (no job doc). An image draw
     # (Bible view, state sheet, ability effect, background view) is one Pro image, a frame's price.
     if job_type == "rc3_image_draw":
-        each = picture_usd(bool(ctx.get("openai"))) + (ROOM_CHECK_USD if ctx.get("room_check") else 0.0)
+        each = picture_usd(ctx.get("provider", "gemini")) + (ROOM_CHECK_USD if ctx.get("room_check") else 0.0)
         return each * max(int(ctx.get("count", 1)), 1)
     # Voice Design is booked at a flat per-call setting; the route passes it in. So is a scene staged again (stage 4B): the
     # maximum the person was shown.
@@ -142,7 +146,7 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         chars = int(ctx.get("dialogue_chars", 0))
         return get_tts_cost(chars) if chars > 0 else 0.0
     if job_type == "rc3_frame":
-        return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+        return picture_usd(ctx.get("provider", "gemini")) * max(int(ctx.get("count", 1)), 1)
     # #1165: a direction test is one Seedance clip with sound, priced like a clip without dialogue.
     if job_type == "direction_test":
         return clip_estimate_usd(float(ctx.get("duration_sec", 0.0)))

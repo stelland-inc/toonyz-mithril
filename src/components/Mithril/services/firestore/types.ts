@@ -145,6 +145,9 @@ export interface Rc3BriefLogEntry {
   by: string;
 }
 
+/** #1200: who draws the project's pictures. Missing: the server's default. */
+export type ImageModelChoice = 'seedream' | 'nano_banana' | 'openai';
+
 export interface PipelineSettings {
   targetDuration?: string;
   genreHint?: string;
@@ -176,6 +179,8 @@ export interface PipelineSettings {
    * means not set, and the older sources apply.
    */
   rc3ArtStyle?: string;
+
+  imageModel?: ImageModelChoice;
 
   /**
    * #861 — per-project LLM provider override for the Story Adaptation and
@@ -1265,6 +1270,8 @@ export interface Rc3SheetDraw {
    * removes the stored key then; a document never holds `null`.
    */
   fromRecord?: Rc3SheetFromRecord | null;
+  /** #1200: the model id that drew it; absent on pictures drawn before it was kept. `null` only in a patch, as `fromRecord`. */
+  imageModel?: string | null;
 }
 
 /**
@@ -4173,6 +4180,7 @@ export interface Rc3FrameHistoryEntry {
   drawnAt: string | null;
   prompt?: string | null;
   costUsd?: number | null;
+  imageModel?: string | null;
 }
 
 /** R0.3: one shot whose frame or shot background is not its scene's own. */
@@ -4301,6 +4309,8 @@ export interface Rc3Frame {
    * drawn before it shipped.
    */
   imagePrompt?: string | null;
+  /** The model id that drew the current image. */
+  imageModel?: string | null;
   history: Rc3FrameHistoryEntry[];
   costUsd: number | null;
   latencyMs: number | null;
@@ -5158,6 +5168,8 @@ export interface Rc3Run {
   sceneTimelineAnchors?: Record<string, { start?: boolean; projectId?: string; sceneId?: string | null }>;
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  /** RLM PoC: the analyzer that read the episodes so far for this script (backend `source_analyzer`). Absent when off. */
+  sourceAnalyzer?: { analyzer: 'rag' | 'rlm'; status: 'OK' | 'STOPPED' | 'FAILED'; facts: unknown[] };
   storyPack: Record<string, unknown> | null;
   storyIssues: Rc3Issue[];
   script: Record<string, unknown> | null;

@@ -66,7 +66,7 @@ from app.services.credits import (
     IMAGE_MODEL_PRICING,
     IMAGE_MODEL_THINKING_PRICE,
     LONG_CONTEXT_PRICING,
-    OPENAI_IMAGE_FLAT_USD,
+    IMAGE_PROVIDER_FLAT_USD,
     OPENAI_IMAGE_TOKEN_PRICING,
     PRICING_VERSIONS,
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -300,6 +300,8 @@ def provider_of_model(model: str | None) -> str | None:
         return "gemini"
     if name.startswith("claude"):
         return "anthropic"
+    if name.startswith(("seedream", "dola-seedream")):
+        return "seedream"
     return None
 
 
@@ -536,8 +538,8 @@ def image_call_from_usage(usage: Any, model: str | None = None) -> dict[str, Any
 
 def flat_image_quote(job_type: str, provider_id: str) -> Quote:
     """The flat per-image price a job type books (``get_credit_cost``'s table), as a quote."""
-    if provider_id == "openai":
-        return Quote(OPENAI_IMAGE_FLAT_USD, FLAT_ESTIMATE, PRICING_VERSIONS["image_flat"], False)
+    if provider_id in IMAGE_PROVIDER_FLAT_USD:
+        return Quote(IMAGE_PROVIDER_FLAT_USD[provider_id], FLAT_ESTIMATE, PRICING_VERSIONS["image_flat"], False)
     cost = IMAGE_COST_TABLE.get((job_type, provider_id))
     if cost is None:
         return Quote(DEFAULT_COST_USD, UNKNOWN, PRICING_VERSIONS["image_flat"], False,

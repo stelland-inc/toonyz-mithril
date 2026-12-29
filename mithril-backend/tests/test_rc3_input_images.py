@@ -150,7 +150,7 @@ async def test_the_numbers_are_those_the_pictures_are_sent_with(monkeypatch, sty
         monkeypatch.setattr(handler.rc3_identity_assets, "style_anchor", anchor)
         monkeypatch.setattr(handler.rc3_identity_assets, "identity_references", as_they_are)
         monkeypatch.setattr(handler.settings, "rc3_identity_assets_enabled", True)
-    monkeypatch.setattr(handler, "draws_with_openai", lambda **_k: True)
+    monkeypatch.setattr(handler, "drawing_provider", lambda **_k: "openai")
     request = handler.ImageGenerateRequest
     monkeypatch.setattr(handler, "ImageGenerateRequest", lambda **k: sent.append(request(**k)) or sent[-1])
     record = copy.deepcopy(PLANNED)  # with a picture of each room as Step 3 draws them
@@ -169,6 +169,6 @@ async def test_the_numbers_are_those_the_pictures_are_sent_with(monkeypatch, sty
 
 @pytest.mark.asyncio
 async def test_gemini_is_sent_the_request_as_before(monkeypatch):
-    monkeypatch.setattr(handler, "draws_with_openai", lambda **_k: False)
+    monkeypatch.setattr(handler, "drawing_provider", lambda **_k: "gemini")
     state, asked = await draw(monkeypatch, approved_doc())
     assert asked is not None and "input image" not in state.runs.frame["sentPrompt"]

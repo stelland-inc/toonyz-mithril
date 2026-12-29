@@ -7,6 +7,7 @@ import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 import { useMithrilAuth } from '../../auth/MithrilAuthContext';
 import { getStageIdByKey } from '../../config/projectTypes';
 import { useMithril } from '../../MithrilContext';
+import type { ImageModelChoice } from '../../services/firestore/types';
 
 /** What every RC3 stepper step needs from the app (#991 D4–D6). */
 export function useRc3Step() {
@@ -25,7 +26,15 @@ export function useRc3Step() {
     [setPipelineSettings]
   );
 
+  const saveImageModel = useCallback(
+    (imageModel: ImageModelChoice) => setPipelineSettings({ imageModel }),
+    [setPipelineSettings]
+  );
+
   return {
+    /** #1200: the saved picture model, undefined until the person picks. */
+    imageModel: pipelineSettings?.imageModel,
+    saveImageModel,
     /** #1156: the saved drawing style, "" when not set. */
     artStyle: pipelineSettings?.rc3ArtStyle ?? '',
     saveArtStyle,

@@ -111,12 +111,12 @@ def test_t09_conflicting_facts_are_held_back_from_the_script(monkeypatch):
     clash = {**_candidate(second, "추석 다음 날 밤"), "subject": " 청람호 "}
     out = {"status": "OK", "run_log": {}, "candidates": [_candidate(first, "동짓날 밤"), other, clash, again]}
 
-    async def corpus(project_id):
+    async def corpus(*_):
         return {"source": _request()["source"], "textDigests": {}}
 
     monkeypatch.setattr(source_analyzer, "mode", lambda: "rag")
     monkeypatch.setattr(source_corpus, "load_series", corpus)
     monkeypatch.setattr(source_analyzer, "run", lambda request, *, chosen: out)
-    sent, record = asyncio.run(source_analyzer.for_script("ep08"))
+    sent, record = asyncio.run(source_analyzer.for_script("ep08", "", None))
     assert [f["field"] for f in sent] == ["years_ago", "years_ago"] and record["facts"] == sent
     assert [f["text"]["ko"] for f in record["heldBack"]] == ["동짓날 밤", "추석 다음 날 밤"]

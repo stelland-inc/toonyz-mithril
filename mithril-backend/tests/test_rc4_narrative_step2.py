@@ -243,6 +243,7 @@ def env(monkeypatch):
         doc = load(name)
         job = SimpleNamespace(
             id="job-1", project_id="proj-1", user_id="user-1", type=JobType.RC3_SCRIPT, status=JobStatus.PENDING,
+            part_index=None,
             rc3_text_s3_key="rc3/proj-1/job-1/source.txt", rc3_brief=doc["brief"], llm_provider=None,
             cancellation_requested=False,
         )
