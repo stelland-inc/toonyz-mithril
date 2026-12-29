@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
+from app.core import credit_limit
 from app.models.job import (
     JobDocument,
     JobError,
@@ -20,6 +21,8 @@ from app.models.job import (
     PropDesignSheetJobStatusResponse,
     PropDesignSheetJobSubmitRequest,
 )
+from app.providers.image.openai import TEXT_TO_VIDEO
+from app.services import picture_price
 from app.services.firestore import get_job_queue_service
 from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_prop_design_sheet_job
@@ -27,6 +30,12 @@ from app.workers.tasks import process_prop_design_sheet_job
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/prop-design-jobs", tags=["prop-design-jobs"])
+
+
+def _drawn_by(request: PropDesignSheetJobSubmitRequest) -> str:
+    """Who will draw this sheet, as its worker picks it (``prop_design_sheet_generation``)."""
+    task = "character_sheet_image" if request.category == "character" else "prop_image"
+    return picture_price.drawn_by(task, text_to_video=request.draw_flow == TEXT_TO_VIDEO)
 
 
 @router.post("/submit", response_model=JobSubmitResponse)
@@ -55,7 +64,7 @@ async def submit_prop_design_sheet_job(
     # A sheet still being drawn is refused before the balance is read, as on the RC3 routes.
     await refuse_if_running(request.project_id, "prop_design_sheet", {"prop_id": request.prop_id})
     if not request.api_key:
-        await enforce_spend(user.uid, "rc3_image_draw", {"count": 1})
+        await enforce_spend(user.uid, "rc3_image_draw", {"count": 1, "provider": _drawn_by(request)})
     job_queue_service = get_job_queue_service()
 
     # Create job in Firestore
@@ -94,9 +103,10 @@ async def submit_prop_design_sheet_batch(
     """
     # Handoff open item: the same project and balance checks as one sheet, for the whole batch before any is made.
     await require_project_access(request.project_id, user)
-    billed = sum(1 for job_request in request.jobs if not (job_request.api_key or request.api_key))
+    billed = [job_request for job_request in request.jobs if not (job_request.api_key or request.api_key)]
     if billed:
-        await enforce_spend(user.uid, "rc3_image_draw", {"count": billed})
+        await enforce_spend(user.uid, "rc3_image_draw", {
+            "count": len(billed), "provider": max(map(_drawn_by, billed), key=credit_limit.picture_usd)})  # the dearest one
     job_queue_service = get_job_queue_service()
 
     batch_id = str(uuid.uuid4())

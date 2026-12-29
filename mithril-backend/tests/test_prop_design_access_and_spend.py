@@ -118,6 +118,7 @@ async def test_a_batch_on_another_users_project_is_refused(world):
 async def test_spend_check_answers_allowed_or_the_same_402(monkeypatch):
     from app.api import rc3_spend
     from app.api.routes import credits
+    from app.services import picture_price
 
     seen = []
 
@@ -127,7 +128,7 @@ async def test_spend_check_answers_allowed_or_the_same_402(monkeypatch):
     monkeypatch.setattr(rc3_spend, "enforce_spend", enforce_spend)
     body = credits.SpendCheckRequest(job_type="rc3_image_draw", count=2)
     assert await credits.check_spend(body, USER) == {"allowed": True}
-    assert seen == [("u1", "rc3_image_draw", {"count": 2})]
+    assert seen == [("u1", "rc3_image_draw", {"count": 2, "provider": picture_price.drawn_by(picture_price.PLACE)})]
 
     async def refused(uid, job_type, ctx=None):
         raise HTTPException(status_code=402, detail={"code": "no_credits", "message": "none"})
@@ -147,3 +148,23 @@ def test_spend_check_takes_only_the_page_servers_draws():
                 {"job_type": "rc3_image_draw", "count": 21}, {"job_type": "rc3_image_draw", "extra": 1}):
         with pytest.raises(ValidationError):
             credits.SpendCheckRequest(**bad)
+
+
+@pytest.mark.asyncio
+async def test_the_balance_check_uses_who_draws_the_sheet(world, monkeypatch):
+    """#1200: Seedream draws the flow's sheets; a sheet outside the flow stays on Gemini, the dearer one."""
+    from app.providers.image import openai
+
+    monkeypatch.setattr(openai, "drawing_provider",
+                        lambda text_to_video=True, task="": "seedream" if text_to_video else "gemini")
+    asked = []
+
+    async def enforce_spend(uid, job_type, ctx=None):
+        asked.append((ctx["count"], ctx["provider"]))
+
+    monkeypatch.setattr(prop_design_jobs, "enforce_spend", enforce_spend)
+    flow = one(prop_id="a", draw_flow="text_to_video")
+    await prop_design_jobs.submit_prop_design_sheet_job(flow, USER)
+    await prop_design_jobs.submit_prop_design_sheet_batch(
+        PropDesignSheetBatchSubmitRequest(project_id="proj", jobs=[flow, one(prop_id="b")]), USER)
+    assert asked == [(1, "seedream"), (2, "gemini")]

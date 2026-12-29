@@ -11,7 +11,7 @@ from PIL import Image
 
 from app.config import Settings
 from app.core import model_routing
-from app.core.errors import ContentPolicyBlockedError, classify_exception
+from app.core.errors import ContentPolicyBlockedError, VideoJobError, classify_exception
 from app.providers.image import seedream
 from app.providers.image.base import ImageGenerateRequest
 from app.services import cost_ledger, credits
@@ -72,21 +72,21 @@ async def test_it_asks_large_and_keeps_our_size_as_png(monkeypatch, ratio, asked
     assert seedream.IMAGE_USAGE.get()["model"] == "seedream-4-5-251128"
 
 
-@pytest.mark.parametrize("status, code, error, text", [
-    (400, "OutputImageSensitiveContentDetected", ContentPolicyBlockedError, "Content policy"),
-    (429, "QuotaExceeded", RuntimeError, "Quota exceeded"),
-    (404, "ModelNotOpen", ValueError, "not activated"),
-    (429, "RateLimitExceeded.EndpointRPMExceeded", RuntimeError, "Rate limit"),
-    (400, "InvalidParameter", ValueError, "rejected"),
-    (500, "InternalServiceError", RuntimeError, "service error"),
+@pytest.mark.parametrize("status, code, error, text, retried", [
+    (400, "OutputImageSensitiveContentDetected", ContentPolicyBlockedError, "Content policy", False),
+    (429, "QuotaExceeded", RuntimeError, "Quota exceeded", False),
+    (404, "ModelNotOpen", VideoJobError, "not activated", False),
+    (429, "RateLimitExceeded.EndpointRPMExceeded", RuntimeError, "Rate limit", True),
+    (400, "InvalidParameter", VideoJobError, "rejected", False),
+    (500, "InternalServiceError", RuntimeError, "service error", True),
 ])
 @pytest.mark.asyncio
-async def test_each_refusal(monkeypatch, status, code, error, text):
+async def test_each_refusal(monkeypatch, status, code, error, text, retried):
     _answer(monkeypatch, status, {"error": {"code": code, "message": "no"}})
     with pytest.raises(error, match=text) as caught:
         await seedream.seedream_image_provider.generate_image(ImageGenerateRequest(prompt="x"), "")
     assert seedream.IMAGE_USAGE.get()["failed"]
-    classify_exception(caught.value)
+    assert classify_exception(caught.value).retryable is retried
 
 
 def test_a_picture_is_four_cents_as_seedream():

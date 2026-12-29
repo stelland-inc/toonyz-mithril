@@ -126,6 +126,8 @@ async def process_prop_design_sheet_generation(
 
         # Get API key
         api_key = _get_api_key(job, custom_api_key)
+        if api_key != (settings.gemini_api_key or ""):
+            job.draw_flow = None  # the user's own Gemini key pays Gemini with it: the sheet stays on Gemini
 
         # === Stage 1: Prepare - fetch reference images ===
         anchor_images, identity_anchor_images, reference_images, negative_reference_images, edit_base = (

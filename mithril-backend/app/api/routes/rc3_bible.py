@@ -54,7 +54,7 @@ from app.core import rc3_bible_review as review
 from app.core import rc3_bible_views as bible_views
 from app.core.rc3_bible_bindings import BindingError, owner_actor
 from app.core.rc3_bible_settings import get_bible_settings
-from app.services import credits
+from app.services import credits, picture_price
 from app.services import rc3_bible_placement as placement
 from app.services import rc3_bible_transactions as tx
 from app.services import rc3_bible_views as view_service
@@ -461,7 +461,7 @@ async def post_view_draw(body: ViewDrawRequest, user: AuthenticatedUser) -> dict
     _check_ids(body.root, body.env_id, body.room_id)
     await _require_scope_owner(_db(), body.root, user)
     # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
-    await enforce_spend(user.uid, "rc3_image_draw")
+    await enforce_spend(user.uid, "rc3_image_draw", {"provider": picture_price.drawn_by(picture_price.PLACE)})
     return await _paid(body, user, "draw_view", {"wall": body.wall, "note": body.note or "", "model": models["image"]},
                        models["drawUsd"])
 

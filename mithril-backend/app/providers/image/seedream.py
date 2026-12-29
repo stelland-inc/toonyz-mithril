@@ -20,7 +20,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from app.config import get_settings
-from app.core.errors import ContentPolicyBlockedError
+from app.core.errors import ContentPolicyBlockedError, VideoJobError
 from app.core.image_models import SEEDREAM_IMAGE_MODEL
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT
@@ -48,18 +48,19 @@ def _shrink(data: bytes, size: tuple[int, int]) -> bytes:
 
 
 def _failure(status: int, code: str, message: str) -> Exception:
-    """The exception for a refusal. The wording decides retries (``classify_exception``)."""
+    """The exception for a refusal. A ``VideoJobError`` is never retried; else the wording decides (``classify_exception``)."""
     if "SensitiveContentDetected" in code or "RiskDetection" in code:
         return ContentPolicyBlockedError(f"Content policy blocked the image ({code}). Try rewording the prompt.")
     if code.startswith("QuotaExceeded") or code in ("AccountOverdueError", "SetLimitExceeded"):
         return RuntimeError(f"Quota exceeded ({code}). Please check your API usage.")  # never retried as a rate limit
     if code == "ModelNotOpen":
-        return ValueError("Seedream is not activated on the BytePlus account (ModelNotOpen).")
+        return VideoJobError.invalid_request("Seedream is not activated on the BytePlus account (ModelNotOpen).")
     if status == 429:
         return RuntimeError("Rate limit exceeded. Please try again later.")
     if status >= 500:
         return RuntimeError("Seedream image service error. Please try again later.")
-    return ValueError(f"The API rejected the request ({code}): {message[:200]}")
+    rejected = f"The API rejected the request ({code}): {message[:200]}"
+    return VideoJobError.invalid_request(rejected) if 400 <= status < 500 else ValueError(rejected)
 
 
 class SeedreamImageProvider(ImageProvider):

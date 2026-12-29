@@ -46,3 +46,15 @@ async def test_a_completed_sheet_ends_completed_whatever_its_style_score(monkeyp
 def test_the_score_text_says_not_measured_for_none_and_two_decimals_otherwise():
     assert handler._score_text(not_measured("no style profile", honest=True)) == "not measured"
     assert handler._score_text(StyleScore(0.866, True, "ok", "")) == "0.87"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("server_key, flow", [("key", "text_to_video"), ("servers", None)])
+async def test_a_sheet_on_the_users_own_key_leaves_the_flow_and_stays_on_gemini(monkeypatch, pipeline, server_key, flow):
+    """#1200 D7: the pipeline fixture's key is "key"; it is the user's own when the server has another."""
+    monkeypatch.setattr(handler.settings, "gemini_api_key", server_key)
+    monkeypatch.setattr(handler, "_stage_score", AsyncMock(return_value=StyleScore(0.87, True, "ok", "")))
+    job = await handler.get_job_queue_service().get_job("job-1")
+    job.draw_flow = "text_to_video"
+    await handler.process_prop_design_sheet_generation("job-1", "worker-1")
+    assert handler._stage_generate.await_args.args[0].draw_flow == flow

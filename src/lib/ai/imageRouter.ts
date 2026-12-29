@@ -60,6 +60,17 @@ export function openaiImageUsage(usage: OpenAIImageUsage | undefined, model: str
   };
 }
 
+/** The task's route for this request. A caller's own Gemini key keeps a Seedream picture on Gemini (#1200, D7). */
+export function imageRouteFor(
+  task: ImageTask,
+  geminiModel: string,
+  customGeminiKey?: string | null,
+  adult = false
+): ImageRoute {
+  const route = resolveImageRoute(task, geminiModel, adult);
+  return route.provider === 'seedream' && customGeminiKey ? { task, provider: 'gemini', model: geminiModel } : route;
+}
+
 /** The key the picture task's provider would use, or undefined (the routes check this before calling). */
 export function imageApiKey(
   task: ImageTask,
@@ -67,7 +78,7 @@ export function imageApiKey(
   customGeminiKey?: string | null,
   adult = false
 ): string | undefined {
-  return providerApiKey(resolveImageRoute(task, geminiModel, adult).provider, customGeminiKey);
+  return providerApiKey(imageRouteFor(task, geminiModel, customGeminiKey, adult).provider, customGeminiKey);
 }
 
 /** "<KEY> is not configured" for the provider the picture task runs on, for a route's missing-key answer. */
@@ -77,7 +88,7 @@ export function imageKeyMissingMessage(task: ImageTask, geminiModel: string, adu
 
 /** Draw one picture with the provider the task's switch names. Throws the provider's error, as before. */
 export async function callImage(task: ImageTask, request: ImageRequest): Promise<ImageResult> {
-  const route = resolveImageRoute(task, request.params.model, request.adult);
+  const route = imageRouteFor(task, request.params.model, request.geminiApiKey, request.adult);
   const attempts: AiAttempt[] = [];
   const started = new Date();
   const record = (attempt: AiAttempt) => {

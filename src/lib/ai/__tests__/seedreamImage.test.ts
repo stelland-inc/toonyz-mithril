@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { callImage } from '@/lib/ai/imageRouter';
+import { callImage, imageApiKey, imageRouteFor } from '@/lib/ai/imageRouter';
 import { resolveImageRoute, resolveTextRoute } from '@/lib/ai/routing';
 import { callSeedreamImage, seedreamSizeFor } from '@/lib/ai/seedreamImage';
 
@@ -29,6 +29,16 @@ describe('Seedream routing', () => {
     expect(resolveImageRoute('keyframe_image', 'g')).toMatchObject({ provider: 'seedream', model: 'seedream-4-5-251128' });
     expect(resolveTextRoute('storyboard_writing', 'g').provider).toBe('gemini');
     expect(resolveImageRoute('keyframe_image', 'g', true).provider).toBe('gemini');
+  });
+
+  it("a caller's own Gemini key keeps the picture on Gemini", async () => {
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'seedream');
+    const fetch = await answer(200);
+    expect(imageRouteFor('prop_image', 'g', 'own')).toEqual({ task: 'prop_image', provider: 'gemini', model: 'g' });
+    expect(imageRouteFor('prop_image', 'g').provider).toBe('seedream');
+    expect(imageApiKey('prop_image', 'g', 'own')).toBe('own');
+    await callImage('prop_image', { params, geminiApiKey: 'own' }).catch(() => {});
+    expect(fetch.mock.calls.flat().join()).not.toContain('bytepluses');
   });
 
   it('is not turned on by the Ark key alone', () => {

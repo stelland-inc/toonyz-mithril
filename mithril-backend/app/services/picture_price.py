@@ -8,10 +8,10 @@ KEYFRAME = "keyframe_image"
 PLACE = "location_image"
 
 
-def drawn_by(task: str) -> str:
+def drawn_by(task: str, text_to_video: bool = True) -> str:
     from app.providers.image.openai import drawing_provider
 
-    return drawing_provider(task=task)
+    return drawing_provider(text_to_video, task)
 
 
 def frame_usd() -> float:
