@@ -223,6 +223,7 @@ async def test_who_comes_in_later_is_sent_with_their_sheet_though_the_shot_does_
     # where not everybody fits, it is somebody the picture shows who goes without
     monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", True)
     monkeypatch.setattr(handler.rc3_video, "REFERENCE_LIMIT", 2)
+    env.runs.storyboard = copy.deepcopy(env.runs.storyboard)  # shared by the test files
     env.runs.storyboard["storyboard"]["frames"][0]["asset_ids"] = ["A1", "CHAR:LISTENER"]
     env.runs.doc["status"], env.queue.job.status = "running", JobStatus.PENDING
     await _process(env, [generation_reply()])
