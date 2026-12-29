@@ -1,0 +1,127 @@
+/** Pure rules of the Comic step (#1209): what needs checking, matching by box, the roster, and the story text. */
+
+export type LineKind = 'speech' | 'thought' | 'narration' | 'sfx';
+
+export interface ComicLine {
+  kind: LineKind;
+  speakerId?: string;
+  speakerName?: string; // typed by a person, for someone not in the roster
+  text: string;
+  check: boolean;
+}
+
+export interface ComicPanel {
+  box: number[]; // [ymin, xmin, ymax, xmax] 0-1000; a checked text belongs to a panel by this, not by position
+  characterIds: string[];
+  action: string;
+  lines: ComicLine[];
+  edited: boolean;
+  leftOut: boolean;
+  missedWords?: boolean; // the reading has words no line contains (D7)
+}
+
+export interface RosterEntry {
+  id: string;
+  name: string;
+  description: string;
+  referencePageId: string;
+  referenceBox: number[];
+}
+
+const spoken = (kind: LineKind) => kind === 'speech' || kind === 'thought';
+const squash = (text: string) => text.replace(/\s+/g, '');
+
+/** A line a person has to look at, whoever wrote it. */
+export function lineNeedsSpeakerOrText(line: ComicLine): boolean {
+  return (spoken(line.kind) && !line.speakerId && !line.speakerName?.trim()) || line.text.includes('[UNREADABLE]');
+}
+
+/** The dialogue and narration of a reading (`DIALOGUE: who: words`), without headers and speaker descriptions. */
+function readWords(reading: string): string[] {
+  const words: string[] = [];
+  let section = '';
+  for (const raw of reading.split('\n')) {
+    const header = raw.match(/^\s*\*{0,2}(VISUAL|DIALOGUE|NARRATION|SFX|NSFW|Video Prompt|Video Model)\b\*{0,2}:?/i);
+    let text = raw;
+    if (header) {
+      section = header[1].toUpperCase();
+      text = raw.slice(header[0].length);
+      if (section === 'DIALOGUE') text = text.replace(/^[^:"“]*:/, '');
+    }
+    if ((section === 'DIALOGUE' || section === 'NARRATION') && text.trim()) words.push(text);
+  }
+  return words;
+}
+
+/** D7: marks what the model got wrong against the literal reading of the same panel. */
+export function checkAgainstReading(
+  lines: Omit<ComicLine, 'check'>[],
+  reading: string,
+): { lines: ComicLine[]; missedWords: boolean } {
+  const source = squash(reading);
+  const checked = lines.map((line) => {
+    const changed = !source.includes(squash(line.text));
+    return { ...line, check: changed || lineNeedsSpeakerOrText({ ...line, check: false }) };
+  });
+  // Joined first: a sentence can wrap over two lines of the reading.
+  let left = squash(readWords(reading).join(''));
+  for (const line of lines) if (squash(line.text)) left = left.split(squash(line.text)).join('');
+  return { lines: checked, missedWords: /[\p{L}\p{N}]/u.test(left) };
+}
+
+const overlap = (a: number[], b: number[]) => {
+  const h = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+  const w = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const area = (x: number[]) => (x[2] - x[0]) * (x[3] - x[1]);
+  return (h * w) / (area(a) + area(b) - h * w || 1);
+};
+
+/**
+ * The saved panel for each of the page's current boxes; undefined means it has to be read. A panel whose box changed
+ * is read again, except that a person's text moves to the box that overlaps it most and is marked to check.
+ */
+export function matchPanels(saved: ComicPanel[], boxes: number[][]): (ComicPanel | undefined)[] {
+  const key = (box: number[]) => box.join(',');
+  const matched = boxes.map((box) => saved.find((panel) => key(panel.box) === key(box)));
+  for (const panel of saved) {
+    if (!panel.edited || matched.includes(panel)) continue;
+    let best = -1;
+    boxes.forEach((box, i) => {
+      if (!matched[i] && overlap(panel.box, box) > (best < 0 ? 0.5 : overlap(panel.box, boxes[best]))) best = i;
+    });
+    if (best >= 0) matched[best] = { ...panel, box: boxes[best], lines: panel.lines.map((l) => ({ ...l, check: true })) };
+  }
+  return matched;
+}
+
+/** D19: adds people who are new; never changes anyone already there. */
+export function mergeRoster(existing: RosterEntry[], returned: RosterEntry[]): RosterEntry[] {
+  const known = new Set(existing.map((r) => r.id));
+  return [...existing, ...returned.filter((r) => !known.has(r.id) && !!known.add(r.id))];
+}
+
+/** One line, double quotes turned single, so a panel stays one paragraph and its quotes stay paired. */
+const flat = (text: string) => text.replace(/["“”]/g, "'").replace(/\s+/g, ' ').trim();
+
+function panelText(panel: ComicPanel, roster: RosterEntry[], language: string): string {
+  const korean = language === 'ko';
+  const lines = panel.lines
+    .filter((line) => line.kind !== 'sfx' && flat(line.text))
+    .map((line) => {
+      const words = `"${flat(line.text)}"`;
+      if (line.kind === 'narration') return `${korean ? '내레이션' : 'Narration'}: ${words}`;
+      const name = flat(line.speakerName || roster.find((r) => r.id === line.speakerId)?.name || '');
+      const thought = line.kind === 'thought' ? (korean ? '(생각)' : ' (thinking)') : '';
+      return name ? `${name}${thought}: ${words}` : words;
+    });
+  return [flat(panel.action), ...lines].filter(Boolean).join(' ');
+}
+
+/** D10: one paragraph per panel used, in order. `used[n]` is the panel of paragraph n. */
+export function episodeText(panels: ComicPanel[], roster: RosterEntry[], language: string) {
+  const entries = panels
+    .filter((panel) => !panel.leftOut)
+    .map((panel) => ({ panel, text: panelText(panel, roster, language) }))
+    .filter((entry) => entry.text);
+  return { text: entries.map((e) => e.text).join('\n\n'), used: entries.map((e) => e.panel) };
+}

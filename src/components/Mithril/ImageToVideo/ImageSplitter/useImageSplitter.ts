@@ -1823,14 +1823,18 @@ export function useImageSplitter() {
   // still have at least one un-transcribed panel, so re-uploading a batch never
   // re-pays Gemini for pages already scripted. The manual button passes no opts
   // and re-transcribes every completed page (explicit redo).
-  const analyzeScriptAll = useCallback(async (opts?: { skipTranscribed?: boolean }) => {
-    if (isAnalyzingScript || stateRef.current.pages.length === 0) return;
+  // `pageIds` limits the pass to one comic episode's pages (#1209). Returns the panels it read, by page ID, since the
+  // state update is not visible to the caller yet.
+  const analyzeScriptAll = useCallback(async (opts?: { skipTranscribed?: boolean; pageIds?: string[] }) => {
+    const read: Record<string, MangaPanel[]> = {};
+    if (isAnalyzingScript || stateRef.current.pages.length === 0) return read;
 
     // Only analyze completed pages with panels (optionally skipping fully-transcribed ones)
     const pagesWithPanels = stateRef.current.pages.filter(
       (p) =>
         p.status === 'completed' &&
         p.panels.length > 0 &&
+        (!opts?.pageIds || opts.pageIds.includes(p.id)) &&
         (!opts?.skipTranscribed || p.panels.some((panel) => !panel.storyboard?.text))
     );
 
@@ -1843,7 +1847,7 @@ export function useImageSplitter() {
           description: 'Please detect panels first using Auto-Detect.',
         });
       }
-      return;
+      return read;
     }
 
     setIsAnalyzingScript(true);
@@ -1937,6 +1941,8 @@ export function useImageSplitter() {
             };
           });
 
+          read[page.id] = updatedPanels;
+
           // Update state with storyboard data
           dispatch({
             type: 'SET_PAGE_PANELS',
@@ -1975,6 +1981,7 @@ export function useImageSplitter() {
       title: 'Transcription complete',
       description: `Analyzed ${pagesWithPanels.length} pages.`,
     });
+    return read;
   }, [isAnalyzingScript, createAnnotatedImage, customApiKey, currentProjectId, toast]);
 
   // Stable ref to analyzeScriptAll so the completion effect (declared earlier)
@@ -2169,5 +2176,6 @@ export function useImageSplitter() {
     analyzeScriptAll,
     analyzeScriptForPanel,
     cropPanelFromSource,
+    createAnnotatedImage,
   };
 }

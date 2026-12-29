@@ -330,3 +330,43 @@ export const mangaSplitStartEndV1: PromptTemplate = {
 출력 형식: JSON 배열 (originalPrompt, startPrompt, endPrompt)
 `,
 };
+
+// ---------------------------------------------------------------------------
+// manga/name-speakers (#1209): who says each line of a comic page
+// ---------------------------------------------------------------------------
+
+export interface MangaNameSpeakersVars {
+  language: string; // e.g. "Korean"
+  characters: Array<{ id: string; name: string; description: string }>;
+  readings: string[]; // the literal reading of each panel, in order
+}
+
+export const mangaNameSpeakersV1: PromptTemplate<MangaNameSpeakersVars> = {
+  id: 'manga-name-speakers-v1',
+  version: '1.0.0',
+  model: 'gemini-3.1-pro-preview',
+  render: ({ language, characters, readings }) => `You are given one comic page with numbered panels, a crop of each panel, the text already read from each panel, and the
+list of known characters.
+
+For every panel, return:
+- \`action\`: one plain sentence saying what happens, in ${language}. Name characters as in the list. Do not mention the
+  camera, the drawing, speech bubbles or sound effects. Leave it empty if nothing can be seen.
+- \`lines\`: every piece of text in the panel, in reading order, each with
+  - \`kind\`: \`speech\`, \`thought\`, \`narration\` or \`sfx\`
+  - \`speakerId\`: for speech and thought, the ID from the list of the person speaking; empty if you are not sure
+  - \`text\`: the words exactly as given in the text already read
+
+Decide the speaker by the bubble's tail first, then by who is facing or answering whom. The speaker may be outside the
+panel. Never guess: an empty speaker is better than a wrong one.
+Do not correct, translate, join, shorten or leave out any words.
+Return every panel once, with its number.
+
+Also return \`characterNames\`: for every character in the list, its ID and its name written in ${language}. Use the
+name the comic's own text calls them by; if the text never names them, translate the listed name.
+
+## Characters
+${characters.map((c) => `${c.id}: ${c.name} - ${c.description}`).join('\n') || '(none)'}
+
+## Text already read
+${readings.map((reading, i) => `Panel ${i + 1}:\n${reading}`).join('\n\n')}`,
+};
