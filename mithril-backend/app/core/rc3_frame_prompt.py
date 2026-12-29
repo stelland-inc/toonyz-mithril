@@ -20,14 +20,15 @@ import math
 import re
 from typing import Any
 
-from app.core import rc3_scene_graph as sg
 from app.core import (
+    rc3_input_images,
     rc3_shot_spec,
     rc3_step4_words,
     rc4_approved_picture,
     rc4_background,
     rc4_start_state,
 )
+from app.core import rc3_scene_graph as sg
 from app.core import rc3_world_model as wm
 from app.core.rc3_handoff_carry import AJAR_GLOSS
 
@@ -1015,7 +1016,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   now: dict[str, str] | None = None, acted: dict[str, str] | None = None,
                   touching: bool | None = None, wins: str | None = None,
                   contacts: list[dict[str, str]] | None = None, door_names: dict[str, str] | None = None,
-                  became: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
+                  became: dict[str, dict[str, str]] | None = None, pictures: dict[str, Any] | None = None) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
     storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
@@ -1023,7 +1024,8 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     ``acted``: ``who_lines``. ``touching``, ``wins`` (stage 5, ``rc4_approved_picture``; None: read from the words, as before):
     whether the approved staging has two people in each other's arms, and on what the Direction's words win. ``contacts`` (stage 5
     too): what the people touch of the place (``rc4_approved_picture.contacts``). ``door_names``: ``by_name``.
-    ``became``: what the story has made of a thing (``rc4_approved_picture.become``)."""
+    ``became``: what the story has made of a thing (``rc4_approved_picture.become``). ``pictures``: the numbers of the pictures sent with it
+    (``rc3_input_images.numbers``), said beside what each shows; None: not said, as before."""
     if became:
         plan = {**plan, "gaps": [{**gap, "things": [{**t, "look": rc4_approved_picture.without_told(str(t.get("look") or ""), became[str(t["id"])]["told"])}
                                                     if str(t["id"]) in became and t.get("look") else t for t in gap["things"]]} for gap in plan["gaps"]]} \
@@ -1136,7 +1138,10 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         *(more or []),
         " ".join(rules)]
     request = half_open("\n\n".join(b.strip() for b in blocks if b and b.strip()), record)
-    return {"text": request, "removed": removed, "words": word_count(request), "version": VERSION}
+    words_sent = word_count(request)
+    if pictures:
+        request = rc3_input_images.cite(request, pictures, spec=spec, record=record, plan=plan)
+    return {"text": request, "removed": removed, "words": words_sent, "version": VERSION}
 
 
 def half_open(text: str, record: dict[str, Any]) -> str:
