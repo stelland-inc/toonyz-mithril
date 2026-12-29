@@ -1,7 +1,7 @@
 # Intent: Manga and webtoon projects cannot use RC3
 
 - **Author:** Rafi Isakh
-- **Issue:** none yet
+- **Issue:** #1209
 - **Type:** feature
 - **Status:** draft
 - **Date:** 2026-12-23
