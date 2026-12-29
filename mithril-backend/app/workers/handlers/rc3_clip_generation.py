@@ -808,12 +808,16 @@ def _only_a_part(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, A
 def _needs_no_sheet(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any]) -> set[str]:
     """``_only_a_part``, and whoever is this clip's camera: nothing of theirs comes into it but a hand, and their sleeve is said
     in words. Asked for with their sheets the clip was told of its approved picture as one reference among seven, and no longer
-    opened on it (shot 1-4, 2026-12-20)."""
+    opened on it (shot 1-4, 2026-12-20). Stage 6 (rc4_clip_from_approved_enabled): nor who is drawn with their sheet in the clip's last
+    picture (``rc4_approved_clip.in_the_last_picture``)."""
     eyes: set[str] = set()
     if settings.rc4_story_in_clips_enabled:
         acts = rc3_step4_words.shot_of(direction_doc, shot_id).get("acting") or []
         names = {str(a["actor_ref"]): str(a["actor_ref"]) for a in acts if isinstance(a, dict) and a.get("actor_ref")}
         eyes = {f"CHAR:{e['id']}" for e in rc4_clip_story.eyes_of(direction_doc, shot_id, names)}
+    if settings.rc4_end_picture_enabled and str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip() \
+            and not rc4_end_picture.camera_leaves(direction_doc, shot_id, settings.rc4_end_picture_closer_enabled):
+        eyes |= {f"CHAR:{who}" for who in rc4_approved_clip.in_the_last_picture(direction_doc, shot_id)}
     return _only_a_part(direction_doc, shot_id, frame) | eyes
 
 
@@ -2027,6 +2031,11 @@ async def _generate_in(
     hands = rc4_clip_story.reaching_in(direction_doc, shot_id, staged_names) if settings.rc4_end_picture_enabled and story else []
     # Owner review of 3-3, 3-4, 3-8 2026-12-20: a long clip is also sent a last picture, so its room is held at both ends.
     long_clip = settings.rc4_end_picture_long_enabled and rc4_end_picture.is_long(request.get("durationSec"))
+    if long_clip and approved_clip is not None and rc4_end_picture.camera_leaves(direction_doc, shot_id, settings.rc4_end_picture_closer_enabled):
+        # Test 6D (2026-12-29): an edit of the first picture cannot follow a camera that slides, turns or pulls back. Whoever comes in is sent
+        # their sheet there (``_needs_no_sheet``); a stopped door, a thing taken out, and who shows only in part went wrong in words alone
+        # (shots 1-4 and 3-5), so for them it is drawn and checked as before.
+        long_clip = False
     if settings.rc4_end_picture_enabled and not finish_only and story and first_frame and rc4_end_picture.needed(
             direction_doc, shot_id, comes_later, hands, long=long_clip):
         # Step 6 story audit: an ending that words alone do not bring about is drawn first and sent as the last frame. Drawn
@@ -2034,6 +2043,12 @@ async def _generate_in(
         coming = {p["id"] for p in comes_later["people"]}
         things = await _things_taken_out(runs, ids, direction_doc, storyboard_doc, shot_id, comes_later, live_sources)
         shown = [t["name"] for t in things]
+        nearer = rc4_end_picture.closer(direction_doc, shot_id) if settings.rc4_end_picture_closer_enabled else None
+        doors_then: list[dict[str, Any]] = []
+        if approved_clip is not None:
+            if settings.rc4_end_picture_closer_enabled:
+                nearer = rc4_end_picture.moves_nearer(direction_doc, shot_id)
+            doors_then = rc4_end_picture.doors_at_end(direction_doc, shot_id, **place_now, aspect=rc4_render_contract_service.aspect_of(aspect))
         try:
             end_picture = await rc4_end_picture_draw.make(
                 job, project_id=project_id, run_id=run_id, aspect=aspect, first_url=start_url,
@@ -2044,13 +2059,13 @@ async def _generate_in(
                 text=lambda wrong: provider_text.clean(rc4_end_picture.prompt(
                     direction_doc, shot_id, names=staged_names, said=said_names, found=comes_later, beyond=beyond,
                     doors=door_lines, look="\n".join(x for x in (clip_look, unseen) if x) or None, wrong=wrong, objects=shown,
-                    hands=hands), names),
+                    hands=hands, places=doors_then), names),
                 questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown, hands,
-                                                        close=settings.rc4_close_look_enabled),
+                                                        close=settings.rc4_close_look_enabled, places=doors_then, closer=bool(nearer)),
                 before=previous.get("endPicture"), must=[*rc4_end_picture.must_be(direction_doc, shot_id, door_lines),
                                                          *rc4_close_look.hands_named(direction_doc, shot_id, last=True)],
                 # Owner review of 3-4 2026-12-20: an edit keeps the framing, so a camera that moves closer is cut closer.
-                moves_closer=rc4_end_picture.closer(direction_doc, shot_id) if settings.rc4_end_picture_closer_enabled else None)
+                moves_closer=nearer)
         except Exception as exc:
             logger.exception(f"[RC3-CLIP] {job.id}: no last picture")
             raise ClipStopped(rc4_end_picture.NOT_DRAWN, rc4_end_picture.FAILED.format(

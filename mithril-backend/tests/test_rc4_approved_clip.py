@@ -14,6 +14,7 @@ from app.core import rc3_state_v2, rc3_storyboard
 from app.core import rc4_approved_clip as ac
 from app.core import rc4_approved_picture as ap
 from app.core import rc4_clip_story as cs
+from app.core import rc4_direction_positions as pos
 from app.core import rc4_shot_agreement as ag
 from app.core.rc3_handoff_carry import AJAR_GLOSS
 from app.services import firestore
@@ -27,7 +28,7 @@ from tests.test_rc3_clip_handler import env  # noqa: F401 - the fixture
 from tests.test_rc3_durable_runtime import lip, native  # noqa: F401 - the fixtures
 from tests.test_rc3_transitions import _chain_env
 from tests.test_rc4_approved_picture import stored
-from tests.test_rc4_direction_positions import PLAN, person
+from tests.test_rc4_direction_positions import PLAN, SCRIPT_OF, person, said
 from tests.test_rc4_intent_mismatch import ENTRY
 from tests.test_rc4_shot_agreement import JUN, KO, MINA
 
@@ -602,3 +603,201 @@ async def test_an_edit_is_saved_though_it_could_not_be_compared(monkeypatch, fai
 
 async def _nothing():
     return []
+
+
+# --- the clip's last picture (stage 6D, 2026-12-29) --------------------------------------------------------------------------------
+
+
+def _ending(*end, words=None, last="미나와 준호가 마주 서 있다.", **shot):
+    """The first shot with who is there at its end; Jun comes in during it, by a door that stands open."""
+    doc = stored([person(MINA), person(JUN, seen="later")], **{**LATE, "door": "open", **shot})
+    shots = doc["direction"]["shots"]
+    shots[0]["exit_state"] = last
+    if words is not None:
+        shots[0]["camera_movement"] = words
+    data = said([person(MINA), person(JUN, seen="later")], end=[person(w, first=False, here=here) for w, here in end])
+    return {**doc, pos.KEY: pos.record({"shots": shots}, [data, said()], SCRIPT_OF, None)}
+
+
+@pytest.mark.parametrize("end,stay", [
+    ([(MINA, True), (JUN, True)], [JUN]),
+    ([(MINA, True), (JUN, False)], []),  # gone again by then: in neither picture
+    ([(MINA, True)], []),                # nobody says: the sheet is sent, as before
+])
+def test_who_comes_in_and_stays_is_in_the_last_picture(end, stay):
+    loaded = ac.loaded(_ending(*end), {}, KO, [frame()])
+    assert ac.of(loaded, "SH1")["later"] == [JUN] and ac.in_the_last_picture(loaded, "SH1") == set(stay)
+    assert ac.in_the_last_picture(ac.loaded(_ending(*end), {}, KO, [frame(status="not_used")]), "SH1") == set()
+
+
+def test_somebody_staging_has_out_of_the_place_at_the_end_is_not_in_the_last_picture():
+    doc = _ending((MINA, True), (JUN, True), events=[ev("exit", JUN)])
+    assert ac.in_the_last_picture(ac.loaded(doc, {}, KO, [frame()]), "SH1") == set()
+
+
+@pytest.mark.parametrize("ends_in,front,arch,seen", [
+    ("flat", "closed", "open", True), ("hall", "closed", "open", False), ("hall", "open", "closed", True),
+    ("stairs", "closed", "open", False),  # his own way out stands open, the door before him does not
+    ("stairs", "open", "ajar", True), ("window", "closed", "open", True)])  # another part of the same room
+def test_who_a_shut_door_may_stand_before_is_not_in_sight(ends_in, front, arch, seen):
+    def at(jun):
+        return {"characters": {MINA: {"present": True, "zone": "flat"}, JUN: {"present": True, "zone": jun}}, "openings": {"front": front, "arch": arch}}
+
+    openings = {"front": {"between": ["flat", "hall"]}, "arch": {"between": ["hall", "stairs"]}}
+    assert ac._in_sight(JUN, {"people": {MINA: {}}}, at("hall"), at(ends_in), openings) is seen
+
+
+@pytest.mark.parametrize("more", [
+    {"events": [ev("close", MINA, target="front_door", to="closed")]},  # shut out again: "there" is said of who is just outside too
+    {"last": "준호는 화면 밖에 서 있고 미나만 보인다."}, {"last": "준호의 목소리만 들리고 미나가 고개를 든다."},
+    {"last": "Mina stands alone; 준호 is no longer in frame."},
+    {"last": "미나가 고개를 든다."},  # the approved last moment does not name him: he may not be in it
+])
+def test_who_is_not_surely_seen_at_the_end_keeps_their_sheet(more):
+    assert ac.in_the_last_picture(ac.loaded(_ending((MINA, True), (JUN, True), **more), {}, KO, [frame()]), "SH1") == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on,last,stays,mode", [
+    (True, True, True, "first_frame"), (False, True, True, "omni_reference"), (True, False, True, "omni_reference"), (True, True, False, "omni_reference")])
+async def test_a_clip_somebody_comes_into_opens_on_its_picture_and_ends_on_the_last_one(monkeypatch, on, last, stays, mode):
+    state = _job(monkeypatch, _ending((MINA, True), (JUN, stays)), on)
+    monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_end_picture_enabled", last)
+    made = []
+
+    async def make(job, **kw):
+        made.append([s["name"] for s in kw["sheets"]])
+        return {"imageUrl": "https://cdn/end.png", "imageKey": "end", "wrong": [], "spentUsd": 0.0, "tries": []}
+
+    monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
+    for f in state.runs.frames:
+        f["references"] = [{"assetId": f"CHAR:{MINA}"}]
+    state.runs.plan = copy.deepcopy(state.runs.plan)  # shared by the test files
+    for j in state.runs.plan["plan"]["jobs"]:
+        j["reference_ids"] = [f"CHAR:{MINA}", f"CHAR:{JUN}"]
+    state.runs.direction["assetSources"] = {f"CHAR:{w}": {"imageRef": f"https://cdn/{w}.png", "name": NAMES[w]} for w in (MINA, JUN)}
+    await handler.process_rc3_clip("clip-SH2")
+    clip = state.runs.clips["SH1"]
+    assert clip["status"] == "done", clip.get("error")
+    sent = clips.FakeSeedance.instances[-1].submits[0][0]
+    assert clip["frameMode"] == mode and sent.bind_frames is (mode == "first_frame")
+    assert len(made) == (mode == "first_frame") and sent.image_end_url == ("https://cdn/end.png" if made else None)
+    assert not made or len(made[0]) == 1 and not sent.reference_image_urls  # the late one's sheet went into the last picture only
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("words,closer,mode", [
+    ("카메라가 오른쪽으로 부드럽게 수평 이동한다.", True, "omni_reference"), ("The camera pans left with Mina.", True, "omni_reference"),
+    ("카메라를 고정한다.", True, "first_frame"), ("Locked-off static camera.", False, "first_frame"),
+    ("미나의 얼굴로 천천히 밀고 들어간다.", True, "first_frame"), ("미나의 얼굴로 천천히 밀고 들어간다.", False, "omni_reference")])
+async def test_a_camera_that_ends_elsewhere_gets_no_last_picture_and_whoever_comes_in_keeps_their_sheet(monkeypatch, words, closer, mode):
+    """Test 6D: the last picture kept the framing of the first, so a camera that slid was refused every time and the clip held for good."""
+    doc = _ending((MINA, True), (JUN, True), words=words)
+    assert ac.in_the_last_picture(ac.loaded(doc, {}, KO, [frame()]), "SH1") == {JUN}  # but for the camera, they would be in it
+    state = _job(monkeypatch, doc, True)
+    monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_end_picture_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_end_picture_closer_enabled", closer)
+    made = []
+
+    async def make(job, **kw):
+        made.append(kw["moves_closer"])
+        return {"imageUrl": "https://cdn/end.png", "imageKey": "end", "wrong": [], "spentUsd": 0.0, "tries": []}
+
+    monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
+    for f in state.runs.frames:
+        f["references"] = [{"assetId": f"CHAR:{MINA}"}]
+    state.runs.plan = copy.deepcopy(state.runs.plan)  # shared by the test files
+    for j in state.runs.plan["plan"]["jobs"]:
+        j["reference_ids"] = [f"CHAR:{MINA}", f"CHAR:{JUN}"]
+    state.runs.direction["assetSources"] = {f"CHAR:{w}": {"imageRef": f"https://cdn/{w}.png", "name": NAMES[w]} for w in (MINA, JUN)}
+    await handler.process_rc3_clip("clip-SH2")
+    clip = state.runs.clips["SH1"]
+    assert clip["status"] == "done", clip.get("error")
+    sent = clips.FakeSeedance.instances[-1].submits[0][0]
+    assert clip["frameMode"] == mode and bool(made) is (mode == "first_frame")
+    # never without both: either their sheet goes to the video model, or they are drawn with it in the last picture
+    assert bool(sent.image_end_url) is bool(made) and bool(sent.reference_image_urls) is not bool(made)
+    if made:
+        assert made == [words if "밀고" in words else None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_last_picture_is_told_and_asked_of_its_doors_only_for_a_clip_of_the_approved_positions(monkeypatch, on):
+    state = _job(monkeypatch, _ending((MINA, True), (JUN, True)), on)
+    monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_end_picture_enabled", True)
+    monkeypatch.setattr(handler.rc4_end_picture, "needed", lambda *a, **k: True)
+    seen, made = [], []
+    door = {"name": "Barn door", "where": None, "moved": True, "wasShut": True, "held": False, "state": "open", "edge": "left",
+            "other": "right", "into": "here", "depth": None, "way": None, "edgeOn": False}
+
+    async def place(*a):
+        return {"record": {"rooms": [], "openings": []}, "camera": {"room": "R", "x": 0.0, "y": 0.0}}
+
+    async def make(job, **kw):
+        made.append((kw["text"](None), [q["kind"] for q in kw["questions"]]))
+        return {"imageUrl": "https://cdn/end.png", "imageKey": "end", "wrong": [], "spentUsd": 0.0, "tries": []}
+
+    monkeypatch.setattr(handler, "_place_of_the_picture", place)
+    monkeypatch.setattr(handler.rc4_end_picture, "doors_at_end", lambda d, k, record, camera, aspect: seen.append((camera["room"], round(aspect, 2))) or [door])
+    monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
+    await handler.process_rc3_clip("clip-SH2")
+    assert state.runs.clips["SH1"]["status"] == "done", state.runs.clips["SH1"].get("error")
+    ((told, asked),) = made
+    assert seen == ([("R", 1.78)] if on else [])
+    assert ("Barn door stands open by now" in told) is on and ("end_hinge" in asked) is on and ("end_doorway" in asked) is on
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("words,long,made_one", [
+    ("카메라를 고정한다.", True, True), ("카메라가 오른쪽으로 이동한다.", True, False), ("카메라를 고정한다.", False, False)])
+async def test_a_long_clip_gets_no_last_picture_where_its_camera_ends_elsewhere(monkeypatch, words, long, made_one):
+    doc = stored([person(MINA)], in_frame=[{"entity_id": MINA, "screen": "left", "depth": "mid"}], **LATE)
+    shots = doc["direction"]["shots"]
+    shots[0].update(exit_state="미나가 서 있다.", camera_movement=words)
+    doc = {**doc, pos.KEY: pos.record({"shots": shots}, [said([person(MINA)], end=[person(MINA, first=False)]), said()], SCRIPT_OF, None)}
+    state, made = _job(monkeypatch, doc, True), []
+
+    async def make(job, **kw):
+        made.append(1)
+        return {"imageUrl": "https://cdn/end.png", "imageKey": "end", "wrong": [], "spentUsd": 0.0, "tries": []}
+
+    for switch in ("rc3_first_frame_mode_enabled", "rc4_end_picture_enabled", "rc4_end_picture_long_enabled"):
+        monkeypatch.setattr(handler.settings, switch, True)
+    monkeypatch.setattr(handler.rc4_end_picture, "is_long", lambda sec: long)
+    monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
+    await handler.process_rc3_clip("clip-SH2")
+    assert state.runs.clips["SH1"]["status"] == "done" and ac.of(ac.loaded(doc, {}, KO, [frame()]), "SH1")
+    assert bool(made) is made_one
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("words", ["카메라를 고정한다.", "카메라가 오른쪽으로 이동한다."])
+async def test_who_shows_only_in_part_has_their_last_picture_whatever_the_camera_does(monkeypatch, words):
+    """They are sent no sheet in a close-up of a thing, so without the last picture nothing would say what they look like."""
+    state, made = _job(monkeypatch, _ending((MINA, True), (JUN, True), words=words), True), []
+
+    async def make(job, **kw):
+        made.append([s["name"] for s in kw["sheets"]])
+        return {"imageUrl": "https://cdn/end.png", "imageKey": "end", "wrong": [], "spentUsd": 0.0, "tries": []}
+
+    for switch in ("rc3_first_frame_mode_enabled", "rc4_end_picture_enabled"):
+        monkeypatch.setattr(handler.settings, switch, True)
+    monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
+    monkeypatch.setattr(handler.rc3_frame_prompt, "on_a_detail", lambda *a, **k: True)
+    for f in state.runs.frames:
+        f["references"], f[cs.DRAWN_WITHOUT] = [{"assetId": f"CHAR:{MINA}"}], {"imageKey": f["imageKey"], "people": [JUN], "items": []}
+    state.runs.plan = copy.deepcopy(state.runs.plan)  # shared by the test files
+    for j in state.runs.plan["plan"]["jobs"]:
+        j["reference_ids"] = [f"CHAR:{MINA}", f"CHAR:{JUN}"]
+    state.runs.direction["assetSources"] = {f"CHAR:{w}": {"imageRef": f"https://cdn/{w}.png", "name": NAMES[w]} for w in (MINA, JUN)}
+    await handler.process_rc3_clip("clip-SH2")
+    assert state.runs.clips["SH1"]["frameMode"] == "first_frame" and made == [["Jun"]]
