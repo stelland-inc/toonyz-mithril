@@ -7388,7 +7388,7 @@ export const TRANSLATIONS = {
   rc4_clip_waits_own: { ko: "이 샷의 그림이 아직 준비되지 않아서 영상을 만들 수 없습니다. 스토리보드에서 그림을 그리거나 승인해 주세요.", en: "This shot's picture is not ready, so its video cannot be made yet. Draw or approve the picture in Storyboard." },
   rc4_clip_waits_before: { ko: "이 영상은 {shot}에서 바로 이어지는데, 그 그림이 아직 준비되지 않았습니다.", en: "This video goes straight on from {shot}, whose picture is not ready." },
   rc4_clip_waits_go: { ko: "스토리보드로 가기", en: "Go to Storyboard" },
-  rc4_clip_waits_count: { ko: "그림을 기다리는 영상: {n}개. 나머지는 지금 만들 수 있고, 최종 영상은 모든 그림이 승인된 뒤에 만들 수 있습니다.", en: "Videos waiting for a picture: {n}. The others can be made now; the final video needs every picture approved." },
+  rc4_clip_waits_count: { ko: "그림을 기다리는 영상: {n}개. 그림이 준비된 영상은 지금 만들 수 있고, 최종 영상은 모든 그림이 승인된 뒤에 만들 수 있습니다.", en: "Videos waiting for a picture: {n}. A video whose picture is ready can be made now; the final video needs every picture approved." },
   rc4_clip_waits_error: { ko: "이 영상에 필요한 그림이 아직 준비되지 않아서 만들지 않았습니다. 스토리보드에서 그림을 그리거나 승인한 뒤 다시 만들어 주세요. 비용은 들지 않았습니다.", en: "Not made: a picture this video needs is not ready. Draw or approve it in Storyboard, then make the video again. Nothing was charged." },
   rc4_clip_plan_needs_all: { ko: "영상 계획을 만들려면 먼저 모든 그림을 승인해야 합니다.", en: "Every picture has to be approved before the videos can be planned." },
   rc4_clip_held: { ko: "영상이 승인한 그림과 다르게 시작될 뻔해서 만들지 않았습니다. 비용은 들지 않았습니다. 4단계(연출)에서 이 샷의 위치를 확인해 주세요.", en: "Not made: the video would have started differently from its approved picture. Nothing was charged. Check the positions of this shot in step 4 (Direction)." },
