@@ -118,10 +118,53 @@ function panelText(panel: ComicPanel, roster: RosterEntry[], language: string): 
 }
 
 /** D10: one paragraph per panel used, in order. `used[n]` is the panel of paragraph n. */
-export function episodeText(panels: ComicPanel[], roster: RosterEntry[], language: string) {
+export function episodeText<T extends ComicPanel>(panels: T[], roster: RosterEntry[], language: string) {
   const entries = panels
     .filter((panel) => !panel.leftOut)
     .map((panel) => ({ panel, text: panelText(panel, roster, language) }))
     .filter((entry) => entry.text);
   return { text: entries.map((e) => e.text).join('\n\n'), used: entries.map((e) => e.panel) };
+}
+
+/** D7: a panel a person still has to look at. A left-out panel is never one. */
+export function needsCheck(panel: ComicPanel): boolean {
+  return !panel.leftOut && (!!panel.missedWords || panel.lines.some((line) => line.check));
+}
+
+/** A person has looked at the panel: only a missing speaker or an unreadable word still needs them. */
+export function markChecked(panel: ComicPanel): ComicPanel {
+  return {
+    ...panel,
+    edited: true,
+    missedWords: false,
+    lines: panel.lines.map((line) => ({ ...line, check: lineNeedsSpeakerOrText(line) })),
+  };
+}
+
+/** Which words the story frames are in. shortcut: Korean or English only; add a choice if other comics arrive. */
+export const comicLanguage = (texts: string[]) => (texts.some((t) => /[가-힣]/.test(t)) ? 'ko' : 'en');
+
+export interface ComicSourcePanel {
+  pageId: string;
+  pageImageUrl: string;
+  box: number[];
+  characterIds: string[];
+  camera?: unknown;
+  sfx: string[];
+}
+
+/** The panel list saved for one episode's text (D14), found again by a story part's text digest (D18). */
+export interface ComicSource {
+  panels: ComicSourcePanel[];
+  roster: RosterEntry[];
+  partDigests: string[];
+}
+
+/**
+ * D17: a run's panels, one per paragraph, or null when they cannot be trusted. A panel whose page is gone is null.
+ */
+export function panelsOfRun(sources: ComicSource[], textDigest: string, paragraphs: number, pageIds: Set<string>) {
+  const source = sources.find((s) => s.partDigests.includes(textDigest));
+  if (!source || source.panels.length !== paragraphs) return null;
+  return source.panels.map((panel) => (pageIds.has(panel.pageId) ? panel : null));
 }

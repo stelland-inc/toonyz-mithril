@@ -797,6 +797,23 @@ export async function copyProject(
       }
     );
 
+    // #1209: a comic's episodes, checked panels and panel lists sit beside the splitter's `data`.
+    await copyCollectionWithNested(
+      ['projects', sourceProjectId, 'imageSplitter'],
+      ['projects', destinationProjectId, 'imageSplitter'],
+      sourcePrefix,
+      destinationPrefix,
+      async (sourceDocPath, destinationDocPath) => {
+        if (sourceDocPath.at(-1) !== 'comic') return;
+        await copyCollectionWithNested(
+          [...sourceDocPath, 'pages'],
+          [...destinationDocPath, 'pages'],
+          sourcePrefix,
+          destinationPrefix
+        );
+      }
+    );
+
     await copyCollectionWithNested(
       ['projects', sourceProjectId, 'panelEditor', 'data', 'panels'],
       ['projects', destinationProjectId, 'panelEditor', 'data', 'panels'],

@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import * as pdfjsLib from 'pdfjs-dist';
 import { useToast } from '@/hooks/use-toast';
 import { useMithril } from '../../MithrilContext';
+import { isRc3ComicProjectType } from '../../config/projectTypes';
 import { imageSplitterReducer, initialState } from './reducer';
 import { nextPageIndex } from './pageNumbers';
 import { analyzeBatchQuality } from './triage';
@@ -192,6 +193,8 @@ function normalizePanels(panels: MangaPanel[]): MangaPanel[] {
 export function useImageSplitter() {
   const { setStageResult, currentProjectId, customApiKey, projectType, notifySplitterCropSaved, uiMode, uiModeHydrated } = useMithril();
   const isNsfw = projectType ? (projectType as string).includes('nsfw') : false;
+  // #1209 D5: stage 1 of a comic is Story setup, so its panels are the Comic step's result.
+  const resultStage = isRc3ComicProjectType(projectType) ? 46 : 1;
   const { toast } = useToast();
   const [state, dispatch] = useReducer(imageSplitterReducer, initialState);
   const isLoadingRef = useRef(false);
@@ -401,7 +404,7 @@ export function useImageSplitter() {
       }
 
       // Update stage result for downstream stages
-      setStageResult(1, { pages: completedPages });
+      setStageResult(resultStage, { pages: completedPages });
 
       dispatch({
         type: 'FINISH_PROCESSING',
@@ -437,7 +440,7 @@ export function useImageSplitter() {
         }
       }
     }
-  }, [state.isProcessing, state.pages, state.readingDirection, currentProjectId, setStageResult, uiMode, uiModeHydrated]);
+  }, [state.isProcessing, state.pages, state.readingDirection, currentProjectId, setStageResult, resultStage, uiMode, uiModeHydrated]);
 
   // Initialize orchestrator (subscription controlled by subscriptionEnabled to prevent race condition)
   const { submitBatch, cancelAllJobs, pendingUpdates, clearPendingUpdates } = usePanelSplitterOrchestrator({
@@ -533,7 +536,7 @@ export function useImageSplitter() {
           dispatch({ type: 'ADD_PAGES', pages: loadedPages });
           dispatch({ type: 'SET_READING_DIRECTION', direction: meta.readingDirection as ReadingDirection });
           // Also set stage result for downstream stages
-          setStageResult(1, { pages: loadedPages.filter((p) => p.status === 'completed') });
+          setStageResult(resultStage, { pages: loadedPages.filter((p) => p.status === 'completed') });
         }
 
         // Check for jobs and restore state
@@ -618,7 +621,7 @@ export function useImageSplitter() {
     };
 
     loadFromFirestore();
-  }, [currentProjectId, setStageResult, loadTrigger]);
+  }, [currentProjectId, setStageResult, resultStage, loadTrigger]);
 
   // Cleanup preview URLs on unmount
   useEffect(() => {
@@ -750,7 +753,7 @@ export function useImageSplitter() {
 
   // Handle file upload
   const upload = useCallback(
-    async (files: FileList | File[]) => {
+    async (files: FileList | File[], onAdded?: (pageIds: string[]) => void) => {
       const newPages: MangaPage[] = [];
       const fileList = Array.from(files);
 
@@ -842,6 +845,7 @@ export function useImageSplitter() {
         console.log('[ImageSplitter:upload] Starting persist. newPages:', newPages.length, 'startingIndex:', startingIndex, 'isClearingRef:', isClearingRef.current);
 
         dispatch({ type: 'ADD_PAGES', pages: newPages });
+        onAdded?.(newPages.map((page) => page.id));
 
         // Persist images to S3 + Firestore immediately on upload
         if (currentProjectId) {
@@ -1234,13 +1238,13 @@ export function useImageSplitter() {
     }
 
     dispatch({ type: 'RESET_ANALYZED_DATA' });
-    setStageResult(1, { pages: [] });
+    setStageResult(resultStage, { pages: [] });
 
     toast({
       title: 'Analysis cleared',
       description: 'Detected panels and transcripts were removed. You can run Auto-Detect again.',
     });
-  }, [cancelAllJobs, currentProjectId, isAnalyzingScript, setStageResult, toast]);
+  }, [cancelAllJobs, currentProjectId, isAnalyzingScript, setStageResult, resultStage, toast]);
 
   // Set reading direction
   const setReadingDirection = useCallback((direction: ReadingDirection) => {
@@ -1486,8 +1490,8 @@ export function useImageSplitter() {
   // Save completed results to MithrilContext for next stage
   const saveToStageResult = useCallback(() => {
     const completedPages = state.pages.filter((p) => p.status === 'completed');
-    setStageResult(1, { pages: completedPages });
-  }, [state.pages, setStageResult]);
+    setStageResult(resultStage, { pages: completedPages });
+  }, [state.pages, setStageResult, resultStage]);
 
   // Set active page
   const setActivePage = useCallback((id: string | null) => {

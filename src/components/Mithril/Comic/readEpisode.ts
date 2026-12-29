@@ -2,14 +2,13 @@
 import { getComic, getComicPages, saveComic, saveComicPage } from '../services/firestore/comic';
 import { recordPromptProvenance } from '../services/firestore/promptProvenance';
 import type { MangaPage, MangaPanel } from '../ImageToVideo/ImageSplitter/types';
-import { checkAgainstReading, matchPanels, mergeRoster, type ComicPanel, type LineKind, type RosterEntry } from './comicText';
+import { checkAgainstReading, comicLanguage, matchPanels, mergeRoster, type ComicPanel, type LineKind, type RosterEntry } from './comicText';
 
 const ROSTER_WINDOW = 12;
 
 export interface ReadEpisodeInput {
   projectId: string;
   pages: MangaPage[]; // the episode's pages only, panels already found
-  language: string; // 'ko' | 'en'
   apiKey?: string;
   /** Panels a person asked to have read again, as `${pageId}:${index}`; other edited panels are never overwritten. */
   redo?: string[];
@@ -31,13 +30,14 @@ async function post(url: string, body: object) {
 
 /** Returns the IDs of pages that could not be read; the others are saved, and running again continues from there. */
 export async function readEpisode(input: ReadEpisodeInput): Promise<{ failed: string[] }> {
-  const { projectId, language, apiKey, redo = [] } = input;
+  const { projectId, apiKey, redo = [] } = input;
   const comic = await getComic(projectId);
   const saved = await getComicPages(projectId);
 
   const unread = input.pages.filter((p) => p.panels.some((panel) => !panel.storyboard?.text)).map((p) => p.id);
   const read = unread.length ? await input.transcribe(unread) : {};
   const failed: string[] = [];
+  const language = comicLanguage(input.pages.flatMap((p) => (read[p.id] ?? p.panels).map((panel) => panel.storyboard?.text ?? '')));
 
   // What each page still needs.
   const todo = input.pages.flatMap((page) => {

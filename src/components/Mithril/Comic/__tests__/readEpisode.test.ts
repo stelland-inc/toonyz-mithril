@@ -16,7 +16,7 @@ const page = (id: string) => ({
   panels: [{ id: 'panel_0', box_2d: [0, 0, 500, 500], storyboard: { text: 'DIALOGUE: x: hi' } }],
 });
 const input = (ids: string[]): ReadEpisodeInput => ({
-  projectId: 'p', language: 'ko', pages: ids.map(page),
+  projectId: 'p', pages: ids.map(page),
   transcribe: vi.fn(async () => ({})),
   annotate: async (p) => `data:image/jpeg;base64,${p.id}`,
   crop: async () => 'data:image/jpeg;base64,crop',

@@ -55,16 +55,18 @@ import {
 import { ChapterList } from "./IdConverter/ChapterList";
 import { STORY_SETUP_DURATION_OPTIONS } from "./Rc3Script/utils/brief";
 import { hasDownstreamOutput } from "./services/firestore/downstream";
-import { getIdConverterChapterKey } from "./services/s3/types";
+import { putChapterText as storeChapterText } from "./IdConverter/chapterStore";
+import { addComicPartDigests } from "./services/firestore/comic";
 import { syncChapterOutputs, type ChapterSyncDeps } from "./IdConverter/chapterSync";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 import { ProjectSeriesNote } from "./shared/ProjectSeriesNote";
-import { isRc3ProjectType } from "./config/projectTypes";
+import { isRc3ComicProjectType, isRc3ProjectType } from "./config/projectTypes";
 import { useOutputLanguageAsk } from "./IdConverter/useOutputLanguageAsk";
 import { takeStagedQuickstartText } from "@/lib/rc3/stagedText";
 import { sha256Hex } from "@/lib/digest";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { STORY_SETUP_BLOCK_KEYS } from "./storySetup/gate";
 import { StoryReader, type ReaderPart } from "./IdConverter/StoryReader";
 import { StoryAnalysis } from "./IdConverter/StoryAnalysis";
@@ -166,6 +168,12 @@ function IdConverterStage() {
   // RC3-only behaviour below (audits D, F1, F8, F10) reads this through a ref, so no load or save callback is
   // rebuilt when the project type arrives. The old workflow keeps its behaviour.
   const isRc3 = isRc3ProjectType(currentProject?.projectType);
+  // #1209: a comic's files come from the Comic step; here they are only ordered and analyzed.
+  const isComic = isRc3ComicProjectType(currentProject?.projectType);
+  const syncDeps = useMemo(
+    () => (isComic ? { ...chapterSyncDeps, savePartDigests: addComicPartDigests } : chapterSyncDeps),
+    [isComic],
+  );
   const isRc3Ref = useRef(isRc3);
   isRc3Ref.current = isRc3;
   /** Audit D: a stored story text (through the proxy); read as stored now for RC3. */
@@ -1012,7 +1020,7 @@ function IdConverterStage() {
   hasAppliedStoryRef.current = hasAppliedStory;
   // #1035/#1175: the Single Chapter rows are for a project with no story yet, or whose story doc already has `chapters`
   // (made on that path). A project with a story and no `chapters` keeps the story card, the draft flow and the drop zone.
-  const chapterFilesMode = uploadType === "chapter" && (Array.isArray(state.chapters) || !hasAppliedStory);
+  const chapterFilesMode = isComic || (uploadType === "chapter" && (Array.isArray(state.chapters) || !hasAppliedStory));
   const chapterFilesModeRef = useRef(chapterFilesMode);
   chapterFilesModeRef.current = chapterFilesMode;
 
@@ -1262,6 +1270,7 @@ function IdConverterStage() {
       e.preventDefault();
       e.stopPropagation();
       setDragActive(false);
+      if (isComic) return;
 
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
         const file = e.dataTransfer.files[0];
@@ -1271,7 +1280,7 @@ function IdConverterStage() {
         processFile(file);
       }
     },
-    [processFile]
+    [processFile, isComic]
   );
 
   const handleFileInputChange = useCallback(
@@ -1314,26 +1323,7 @@ function IdConverterStage() {
   const putChapterText = useCallback(
     async (fileName: string, text: string): Promise<ChapterFile> => {
       if (!currentProjectId) throw new Error(t("id_converter_no_project"));
-      const id = nanoid();
-      const res = await fetch("/api/mithril/s3/text", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId: currentProjectId,
-          text,
-          textType: "id-converter-chapter",
-          fileId: id,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || "Failed to upload text to S3");
-      return {
-        id,
-        fileName,
-        key: getIdConverterChapterKey(currentProjectId, id),
-        url: data.url,
-        charCount: text.length,
-      };
+      return storeChapterText(currentProjectId, fileName, text);
     },
     [currentProjectId, t],
   );
@@ -1401,14 +1391,14 @@ function IdConverterStage() {
           doc: merged,
         });
         if (analysis === "reorder-only") {
-          await syncChapterOutputs(currentProjectId, merged, chapterSyncDeps);
+          await syncChapterOutputs(currentProjectId, merged, syncDeps);
         }
       }
 
       committedRowsRef.current = stored;
       return stored;
     },
-    [currentProjectId, putChapterText],
+    [currentProjectId, putChapterText, syncDeps],
   );
 
   // D8: later stages were built for the old episodes — ask before changing them.
@@ -1657,7 +1647,7 @@ function IdConverterStage() {
               doc: idDoc,
             });
             if (analysis !== 'stale') {
-              await syncChapterOutputs(currentProjectId, idDoc, chapterSyncDeps);
+              await syncChapterOutputs(currentProjectId, idDoc, syncDeps);
             }
             return;
           }
@@ -2099,7 +2089,7 @@ function IdConverterStage() {
             title={t("story_setup_your_story")}
             step={{ n: 1, done: hasAppliedStory && !isPreparing }}
             aside={
-              <SegmentTabs<"text" | "file">
+              isComic ? undefined : <SegmentTabs<"text" | "file">
                 label={t("story_setup_your_story")}
                 value={inputMode}
                 onChange={setInputMode}
@@ -2112,7 +2102,7 @@ function IdConverterStage() {
             bodyClassName="space-y-5"
           >
             {!showReader && <p className="text-small leading-relaxed text-ink-muted">{t("story_setup_start_hint")}</p>}
-            <Field label={t("upload_type_label")}>
+            {!isComic && <Field label={t("upload_type_label")}>
               <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
                 {uploadTypes.map(({ id, icon: Icon, title, desc }) => {
                   const selected = uploadType === id;
@@ -2161,12 +2151,13 @@ function IdConverterStage() {
                   );
                 })}
               </div>
-            </Field>
+            </Field>}
 
-            {inputMode === "file" && chapterFilesMode ? (
+            {chapterFilesMode && (isComic || inputMode === "file") ? (
               // #1035: Single Chapter rows take ordered files; 작품분석 prepares them at once (no draft).
               <div className="space-y-2">
                 <ChapterList
+                  onOpenComic={isComic ? () => requestFix({ stage: 46 }) : undefined}
                   rows={rows}
                   uploadingRowIds={uploadingRowIds}
                   jobRunning={isLoading}
@@ -2305,10 +2296,10 @@ function IdConverterStage() {
                       {t("id_converter_save_project")}
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} className="hover:bg-status-failed/10 hover:text-status-failed">
+                  {!isComic && <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} className="hover:bg-status-failed/10 hover:text-status-failed">
                     <RotateCcw aria-hidden />
                     {t("story_setup_reset")}
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             )}

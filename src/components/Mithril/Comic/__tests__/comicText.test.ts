@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAgainstReading, episodeText, matchPanels, mergeRoster, type ComicPanel, type RosterEntry } from '../comicText';
+import { checkAgainstReading, episodeText, markChecked, matchPanels, mergeRoster, needsCheck, panelsOfRun, type ComicPanel, type RosterEntry } from '../comicText';
 
 const roster: RosterEntry[] = [
   { id: 'C1', name: '민준', description: '', referencePageId: 'p', referenceBox: [0, 0, 1, 1] },
@@ -70,5 +70,22 @@ describe('matchPanels and mergeRoster', () => {
   it('adds only new people and never renames anyone', () => {
     const merged = mergeRoster(roster, [{ ...roster[0], name: 'Minjun' }, { ...roster[0], id: 'C3', name: '지호' }]);
     expect(merged.map((r) => r.name)).toEqual(['민준', '수아', '지호']);
+  });
+});
+
+describe('checking (#1209 D7, D17)', () => {
+  it('counts a used panel until a person has looked, but keeps a missing speaker', () => {
+    const odd = panel({ missedWords: true, lines: [{ kind: 'speech', text: 'hi', check: true }] });
+    expect(needsCheck(odd)).toBe(true);
+    expect(needsCheck({ ...odd, leftOut: true })).toBe(false);
+    expect(needsCheck(markChecked(odd))).toBe(true);
+    expect(needsCheck(markChecked({ ...odd, lines: [{ kind: 'narration', text: 'hi', check: true }] }))).toBe(false);
+  });
+
+  it('shows a run its panels only when the counts agree and the page exists', () => {
+    const source = { panels: [{ pageId: 'p', pageImageUrl: '', box: [], characterIds: [], sfx: [] }], roster: [], partDigests: ['d'] };
+    expect(panelsOfRun([source], 'd', 1, new Set(['p']))).toEqual(source.panels);
+    expect(panelsOfRun([source], 'd', 1, new Set())).toEqual([null]);
+    expect(panelsOfRun([source], 'd', 2, new Set(['p']))).toBeNull();
   });
 });
