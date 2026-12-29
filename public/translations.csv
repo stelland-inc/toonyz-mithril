@@ -7368,7 +7368,7 @@ rc4_picture_as_approved_small,4단계에서 승인한 위치대로 요청했습�
 rc4_picture_not_used,"이 그림은 4단계에서 승인한 위치와 비교하지 않고, 이전 방식으로 그렸습니다.",,This picture was drawn the earlier way and was not compared with the positions approved in step 4.
 rc4_picture_not_used_no_data,이 샷의 연출에 위치 기록이 없습니다.,,The direction of this shot has no recorded positions.
 rc4_picture_not_used_no_staging,이 샷의 장면 배치가 없거나 최신이 아닙니다.,,The scene blocking of this shot is missing or out of date.
-rc4_picture_not_used_no_plan,이 장소의 승인된 평면도가 없습니다.,,This place has no approved floor plan.
+rc4_picture_not_used_no_plan,"4단계에서 승인한 위치대로 요청했습니다. 이 장소의 승인된 평면도가 없어, 그리기 전에 위치를 확인하지 못했습니다.",,"Asked for with the positions approved in step 4. This place has no approved floor plan, so the positions could not be checked before drawing."
 rc4_picture_found_missing,{who}: 그림에 보여야 하는데 보이지 않게 됩니다.,,{who} should be in the picture but would not be.
 rc4_picture_found_not_in_it,{who}: 이 순간에는 그림에 없어야 하는데 보이게 됩니다.,,{who} would be in the picture and should not be at this moment.
 rc4_picture_found_room,{who}: 승인한 방이 아닌 다른 방에 서게 됩니다.,,{who} would stand in another room than approved.

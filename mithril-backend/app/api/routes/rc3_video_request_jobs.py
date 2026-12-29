@@ -235,7 +235,8 @@ async def edit_rc3_video_prompt(
             new_generation, records = rc3_video.keep_prompt(generation, plan, request.shot_id)
             # #1027 S6: a keep also takes the shot's references from the direction as it is now.
             rebuilt = rc3_video.rebuild_reference_ids(
-                plan, direction.get("direction") or {}, request.shot_id
+                plan, direction.get("direction") or {}, request.shot_id,
+                (plan_doc.get("frameRefExtras") or {}).get(request.shot_id),
             )
             if rebuilt is not None:
                 new_plan = plan = rebuilt

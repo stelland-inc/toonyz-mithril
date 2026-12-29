@@ -204,6 +204,33 @@ async def test_frame_assets_reach_the_clip_references_only_with_the_gate(env, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("on", [False, True])
+async def test_who_comes_in_later_is_sent_with_their_sheet_though_the_shot_does_not_list_them(env, monkeypatch, on):
+    """Stage 6: neither the picture nor the shot's own list had her, and the clip had to make up her looks."""
+    clips = handler.rc4_approved_clip
+    monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", False)
+    monkeypatch.setattr(clips, "enabled", lambda settings: on)
+    monkeypatch.setattr(clips, "opened", lambda doc: {**doc, clips.KEY: {"SH1": {"later": ["LATE", "NOSHEET"]}}})
+    read = handler.live_asset_sources
+
+    async def sources(*a, **kw):
+        return {**await read(*a, **kw), "CHAR:LATE": {"imageRef": "http://x/late.png", "name": "Late"}}
+
+    monkeypatch.setattr(handler, "live_asset_sources", sources)
+    await _process(env, [generation_reply()])
+    assert env.runs.doc["plan"]["jobs"][0]["reference_ids"] == ["A1", *(["CHAR:LATE"] if on else [])]
+    assert env.runs.doc["planChecks"] == []
+    # where not everybody fits, it is somebody the picture shows who goes without
+    monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", True)
+    monkeypatch.setattr(handler.rc3_video, "REFERENCE_LIMIT", 2)
+    env.runs.storyboard = copy.deepcopy(env.runs.storyboard)  # shared by the test files
+    env.runs.storyboard["storyboard"]["frames"][0]["asset_ids"] = ["A1", "CHAR:LISTENER"]
+    env.runs.doc["status"], env.queue.job.status = "running", JobStatus.PENDING
+    await _process(env, [generation_reply()])
+    assert env.runs.doc["frameRefExtras"] == {"SH1": ["CHAR:LATE" if on else "CHAR:LISTENER"]}
+
+
+@pytest.mark.asyncio
 async def test_short_plan_is_filled_to_the_target_instead_of_failing(env):
     env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 10}
     result = await _process(env, [generation_reply()])

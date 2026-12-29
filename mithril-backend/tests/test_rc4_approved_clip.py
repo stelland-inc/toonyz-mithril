@@ -95,6 +95,40 @@ def test_a_shot_whose_picture_was_drawn_the_older_way_is_read_as_before():
     assert ac.facts(rows, ag.loaded(doc, {}, KO)) == rows
 
 
+def _unplanned(key="k"):
+    return {"shotId": "SH1", "imageKey": "k", "approvedPicture": ap.kept(ap.NOT_USED, why=ap.NO_PLAN) | {"imageKey": key}}
+
+
+def test_a_clip_follows_the_approved_positions_where_nobody_planned_the_place():
+    """The picture was asked for by the same positions in words; only the layout beforehand is missing (28 of 94 stored shots)."""
+    assert ac.drawn(_unplanned()) == ap.AS_APPROVED
+    assert ac.drawn(_unplanned("older")) is None and ac.drawn(_unplanned(None)) is None  # another picture, or none drawn yet: as before, never held
+    for why in (ap.NO_DATA, ap.NO_STAGING):
+        assert ac.drawn({**_unplanned(), "approvedPicture": {**_unplanned()["approvedPicture"], "why": why}}) is None
+    loaded = ac.loaded(stored([person(MINA), person(JUN, seen="later")]), {}, KO, [_unplanned()])
+    assert ac.of(loaded, "SH1")["later"] == [JUN]
+
+
+def test_who_is_never_seen_in_the_shot_needs_no_sheet():
+    doc = {**stored([person(MINA)]), ac.KEY: {"SH1": {**CLIP, "others": [JUN], "unseen": [JUN], "later": [], "stay": []}}}
+    assert ac.never_seen(doc, "SH1") == {JUN} and handler._needs_no_sheet(doc, "SH1", {}) >= {f"CHAR:{JUN}"}
+    assert ac.never_seen(doc, "SH2") == set() == ac.never_seen({}, "SH1")
+
+
+ONLY_MINA = {"in_frame": ({"entity_id": MINA, "screen": "left", "depth": "mid"},), "entry": "미나가 서 있다.", "acting": ((MINA, "듣는다."),)}
+
+
+@pytest.mark.parametrize("jun,more,never", [
+    (person(JUN, seen="no", here=False), {}, True),  # behind the shut door all the while
+    (person(JUN, seen="no", here=False), {"events": [ev("enter", JUN, to=ENTRY)]}, False),  # he walks in, though no list of the shot has him
+    (person(JUN, seen="no", here=False), {"events": [ev("open", JUN, target="front_door", to="open")]}, False),
+    (person(JUN, seen="no", here=False), {"exit_state": "미나와 준호가 마주 선다."}, False),
+    (person(JUN, seen="partly"), {}, False), (person(JUN), {}, False)])
+def test_only_who_surely_never_comes_into_the_shot_goes_without_a_sheet(jun, more, never):
+    doc = stored([person(MINA), jun], [("front door", "closed")], **{**ONLY_MINA, "absent": (JUN,), **more})
+    assert (JUN in ac.never_seen(ac.loaded(doc, {}, KO, [frame()]), "SH1")) is never
+
+
 # --- the record and the text ------------------------------------------------------------------------------------------------
 
 
@@ -651,10 +685,17 @@ def test_who_a_shut_door_may_stand_before_is_not_in_sight(ends_in, front, arch, 
     {"events": [ev("close", MINA, target="front_door", to="closed")]},  # shut out again: "there" is said of who is just outside too
     {"last": "준호는 화면 밖에 서 있고 미나만 보인다."}, {"last": "준호의 목소리만 들리고 미나가 고개를 든다."},
     {"last": "Mina stands alone; 준호 is no longer in frame."},
+    {"last": "문틈에 준호의 그림자만 비치고 미나가 고개를 든다."}, {"last": "Mina listens; only 준호's shadow falls across the floor."},
+    {"last": "문틈으로 준호의 그림자가 비친다."}, {"last": "준호의 발소리가 멈춘다."}, {"last": "문밖에서 준호의 기척이 난다."}, {"last": "유리 너머로 준호의 실루엣이 보인다."}, {"last": "준호's silhouette behind the frosted glass."},
     {"last": "미나가 고개를 든다."},  # the approved last moment does not name him: he may not be in it
 ])
 def test_who_is_not_surely_seen_at_the_end_keeps_their_sheet(more):
     assert ac.in_the_last_picture(ac.loaded(_ending((MINA, True), (JUN, True), **more), {}, KO, [frame()]), "SH1") == set()
+
+
+@pytest.mark.parametrize("last", ["미나와 준호가 그림자 속에 서 있다.", "미나와 준호가 그림자가 진 벽에 기대선다.", "Mina and 준호 stand in the shadow of the wall."])
+def test_who_stands_in_a_shadow_is_seen(last):
+    assert ac.in_the_last_picture(ac.loaded(_ending((MINA, True), (JUN, True), last=last), {}, KO, [frame()]), "SH1") == {JUN}
 
 
 @pytest.mark.asyncio
@@ -727,6 +768,26 @@ async def test_a_camera_that_ends_elsewhere_gets_no_last_picture_and_whoever_com
 
 @pytest.mark.asyncio
 @pytest.mark.rc4_audio
+async def test_who_comes_in_unlisted_keeps_their_sheet_where_the_clip_takes_its_pictures_references(monkeypatch):
+    """With RC4_CLIP_KEYFRAME_REFS_ENABLED the list is made again of the shot's own and the picture's: Jun is in neither, only in the plan's."""
+    state = _job(monkeypatch, _ending((MINA, True), (JUN, True), words="카메라가 오른쪽으로 부드럽게 수평 이동한다."), True)
+    for switch in ("rc3_first_frame_mode_enabled", "rc4_end_picture_enabled", "rc4_clip_keyframe_refs_enabled"):
+        monkeypatch.setattr(handler.settings, switch, True)
+    for f in state.runs.frames:
+        f["references"] = [{"assetId": f"CHAR:{MINA}", "imageRef": "https://cdn/m.png"}]
+    state.runs.plan = copy.deepcopy(state.runs.plan)  # shared by the test files
+    for j in state.runs.plan["plan"]["jobs"]:
+        j["reference_ids"] = [f"CHAR:{MINA}", f"CHAR:{JUN}"]
+    state.runs.direction["direction"]["shots"][0]["asset_ids"] = [f"CHAR:{MINA}"]
+    state.runs.direction["assetSources"] = {f"CHAR:{w}": {"imageRef": f"https://cdn/{w}.png", "name": NAMES[w]} for w in (MINA, JUN)}
+    await handler.process_rc3_clip("clip-SH2")
+    clip = state.runs.clips["SH1"]
+    assert clip["status"] == "done", clip.get("error")
+    assert clip["frameMode"] == "omni_reference" and clip["keyframeRefs"]["own"] == [f"CHAR:{MINA}", f"CHAR:{JUN}"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
 @pytest.mark.parametrize("on", [True, False])
 async def test_the_last_picture_is_told_and_asked_of_its_doors_only_for_a_clip_of_the_approved_positions(monkeypatch, on):
     state = _job(monkeypatch, _ending((MINA, True), (JUN, True)), on)
@@ -734,7 +795,7 @@ async def test_the_last_picture_is_told_and_asked_of_its_doors_only_for_a_clip_o
     monkeypatch.setattr(handler.settings, "rc4_end_picture_enabled", True)
     monkeypatch.setattr(handler.rc4_end_picture, "needed", lambda *a, **k: True)
     seen, made = [], []
-    door = {"name": "Barn door", "where": None, "moved": True, "wasShut": True, "held": False, "state": "open", "edge": "left",
+    door = {"key": "D", "name": "Barn door", "kind": "hinged", "where": None, "moved": True, "wasShut": True, "held": False, "state": "open", "edge": "left",
             "other": "right", "into": "here", "depth": None, "way": None, "edgeOn": False}
 
     async def place(*a):

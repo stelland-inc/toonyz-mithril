@@ -855,6 +855,16 @@ async def test_edit_refreshes_only_the_edited_shots_frame_pin(edit_env):
 
 
 @pytest.mark.asyncio
+async def test_keep_hands_on_who_the_plan_added_beside_the_shots_own_list(edit_env, monkeypatch):
+    _edited_storyboard_env(edit_env)
+    edit_env.plan["frameRefExtras"] = {"SH1": ["CHAR:LATE"], "SH2": ["CHAR:OTHER"]}
+    given = []
+    monkeypatch.setattr(route.rc3_video, "rebuild_reference_ids", lambda *a: given.append(a[2:]))
+    await route.edit_rc3_video_prompt(_edit_request(reset="keep", prompt=None), USER)
+    assert given == [("SH1", ["CHAR:LATE"])]
+
+
+@pytest.mark.asyncio
 async def test_keep_writes_one_keep_record_changes_no_prompt_and_refreshes_the_pin(edit_env):
     _edited_storyboard_env(edit_env)
     before = copy.deepcopy(edit_env.plan["generation"])

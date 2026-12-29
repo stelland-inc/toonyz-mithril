@@ -809,7 +809,7 @@ def _needs_no_sheet(direction_doc: dict[str, Any], shot_id: str, frame: dict[str
     """``_only_a_part``, and whoever is this clip's camera: nothing of theirs comes into it but a hand, and their sleeve is said
     in words. Asked for with their sheets the clip was told of its approved picture as one reference among seven, and no longer
     opened on it (shot 1-4, 2026-12-20). Stage 6 (rc4_clip_from_approved_enabled): nor who is drawn with their sheet in the clip's last
-    picture (``rc4_approved_clip.in_the_last_picture``)."""
+    picture (``rc4_approved_clip.in_the_last_picture``), nor who is never seen in the shot (``never_seen``)."""
     eyes: set[str] = set()
     if settings.rc4_story_in_clips_enabled:
         acts = rc3_step4_words.shot_of(direction_doc, shot_id).get("acting") or []
@@ -818,6 +818,7 @@ def _needs_no_sheet(direction_doc: dict[str, Any], shot_id: str, frame: dict[str
     if settings.rc4_end_picture_enabled and str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip() \
             and not rc4_end_picture.camera_leaves(direction_doc, shot_id, settings.rc4_end_picture_closer_enabled):
         eyes |= {f"CHAR:{who}" for who in rc4_approved_clip.in_the_last_picture(direction_doc, shot_id)}
+    eyes |= {f"CHAR:{who}" for who in rc4_approved_clip.never_seen(direction_doc, shot_id)}
     return _only_a_part(direction_doc, shot_id, frame) | eyes
 
 
@@ -1361,6 +1362,9 @@ async def _generate_in(
     keyframe_refs: dict[str, Any] | None = None
     if settings.rc4_clip_keyframe_refs_enabled:
         own = rc3_video.own_reference_ids(direction_doc.get("direction"), shot_id)
+        if own is not None and from_approved:  # who only comes in later is in neither the shot's own list nor the picture: the plan added them
+            late = rc4_approved_clip.late_sheets(direction_doc, sources).get(shot_id) or []
+            own = [*own, *(a for a in late if a in (plan_job.get("reference_ids") or []) and a not in own)]
         chosen = rc3_video.keyframe_references(
             frame, own if own is not None else list(plan_job.get("reference_ids") or []), sources)
         sources = rc3_video.with_keyframe_images(sources, chosen["images"])

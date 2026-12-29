@@ -53,10 +53,15 @@ describe('a picture against the positions approved in Step 4', () => {
   });
 
   it('says of a drawn picture that it was not compared, and why', () => {
-    show(<ApprovedPictureLine shotId="S1" imageKey="a" picture={{ status: 'not_used', why: 'no_place_plan', imageKey: 'a' }} />);
+    show(<ApprovedPictureLine shotId="S1" imageKey="a" picture={{ status: 'not_used', why: 'no_position_data', imageKey: 'a' }} />);
     const line = screen.getByTestId('frame-approved-S1');
     expect(line.textContent).toContain(ko('rc4_picture_not_used'));
-    expect(line.textContent).toContain(ko('rc4_picture_not_used_no_plan'));
+    expect(line.textContent).toContain(ko('rc4_picture_not_used_no_data'));
+  });
+
+  it('says of a picture of a place without a plan that it was asked for as approved, only not checked beforehand', () => {
+    show(<ApprovedPictureLine shotId="S1" imageKey="a" picture={{ status: 'not_used', why: 'no_place_plan', imageKey: 'a' }} />);
+    expect(screen.getByTestId('frame-approved-S1').textContent?.trim()).toBe(ko('rc4_picture_not_used_no_plan'));
   });
 
   it('shows the small differences of a picture asked for as approved', () => {

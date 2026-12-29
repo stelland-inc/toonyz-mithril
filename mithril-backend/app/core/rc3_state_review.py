@@ -115,6 +115,11 @@ def door_names(graph: dict[str, Any]) -> dict[str, str]:
     return _engine().door_names(graph)
 
 
+def door_looks(graph: dict[str, Any]) -> dict[str, str]:
+    """``{opening ID: how the room's approved object looks}`` for the doors staging links to one (the engine's own answer)."""
+    return _engine().door_looks(graph)
+
+
 def not_acceptable() -> list[str]:
     """RC4 E4a (U-E4-3 (d), guard fix option (a), 2026-11-18): the rules an owner can never accept
     (``rc3_state_v2.NOT_ACCEPTABLE``, OD-1/M97), sorted, for the approvals config. Loads the engine (D-12: through

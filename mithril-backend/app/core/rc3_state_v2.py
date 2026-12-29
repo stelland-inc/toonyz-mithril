@@ -3236,6 +3236,12 @@ def door_names(graph: dict[str, Any]) -> dict[str, str]:
     return {str(k): name for k in keys if (name := _door_name(k, openings, geo))}
 
 
+def door_looks(graph: dict[str, Any]) -> dict[str, str]:
+    """``{opening ID: its look}`` from the stamp's room geometry (``_door_look``); {} for an older graph."""
+    geo = reader_context(graph).get("geo") if stamp_of(graph) is not None else None
+    return {str(k): look for k in (geo or {}).get("openings") or {} if (look := _door_look(k, "", geo))}
+
+
 def _door_look(opening_id: Any, door: str, geo: dict[str, Any] | None) -> str | None:
     """E2E 2026-11-18: how the door looks, from the Bible object's description in the stamp's room geometry ("light
     brown wooden door, glass panel, silver handle, wooden frame"), or None: no description, or only its name again.

@@ -368,17 +368,19 @@ def refresh_shot_contexts(
 
 
 def rebuild_reference_ids(
-    plan: dict[str, Any], direction: dict[str, Any], shot_id: str
+    plan: dict[str, Any], direction: dict[str, Any], shot_id: str, extras: list[str] | None = None
 ) -> dict[str, Any] | None:
     """A copy of ``plan`` whose job for ``shot_id`` takes ``reference_ids`` from the direction (#1027 S6).
 
-    The same rule as ``build_plan``. ``None`` when the job already matches, so a keep that moved
-    nothing writes no plan.
+    The same rule as ``build_plan``, with the shot's ``extras`` of the plan (its ``frameRefExtras``): who the picture shows, or who
+    comes in later, beside the shot's own list. They were lost here, and the clip then had no sheet of them.
+    ``None`` when the job already matches, so a keep that moved nothing writes no plan.
     """
     shot = next((s for s in direction.get("shots") or [] if s.get("shot_id") == shot_id), None)
     if shot is None:
         return None
     wanted = list(shot.get("asset_ids") or [])
+    wanted += frame_reference_extras({"shots": [shot]}, {shot_id: extras or []})[0].get(shot_id) or []
     new_plan = copy.deepcopy(plan)
     for job in new_plan.get("jobs") or []:
         if (job.get("shot_ids") or [None])[0] == shot_id:
