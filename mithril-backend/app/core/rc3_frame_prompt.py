@@ -21,7 +21,13 @@ import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_shot_spec, rc3_step4_words, rc4_background, rc4_start_state
+from app.core import (
+    rc3_shot_spec,
+    rc3_step4_words,
+    rc4_approved_picture,
+    rc4_background,
+    rc4_start_state,
+)
 from app.core import rc3_world_model as wm
 from app.core.rc3_handoff_carry import AJAR_GLOSS
 
@@ -745,6 +751,59 @@ def held_now(spec: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
                               and (said := rc4_clip_story.off_its_place(raw, places)) != raw else p for p in spec.get("props") or []]}
 
 
+def as_it_is(spec: dict[str, Any], record: dict[str, Any], became: dict[str, dict[str, str]], *texts: str | None) -> tuple[Any, ...]:
+    """``(shot, place, *texts)`` with every thing of ``became`` described without what is no longer true of it: "looking at narrow
+    flat-bottomed boat on a rope" when the rope was slipped a shot ago."""
+    def of(thing: Any, said: Any) -> str:
+        what = became.get(str(thing))
+        return rc4_approved_picture.without_told(str(said or ""), what["told"]) if what and said else str(said or "")
+
+    names, props = {}, []
+    for p in spec.get("props") or []:
+        said, name = str(p.get("description") or "").strip().rstrip("."), of(p.get("entityId"), p.get("description"))
+        if name and str(p.get("entityId")) in became and name != said:
+            names[said], p = name, {**p, "description": name}
+        props.append(p)
+    ways = "|".join(re.escape(x) for x in sorted(names, key=len, reverse=True))
+    # the whole name of a thing and no part of another's: not the "lamp" of "desk lamp", nor of "lamp oil"
+    whole = rf"((?:^|holding |looking at |facing |, |; | (?:and|the|an?|for|to|at|on|in|into|with|from|by|near|beside|under|behind|towards?) ))({ways})(?=$|[,;.\n]| and | \()"
+    objects = [{**o, "look": of(o["objectId"], o.get("look"))} if str(o.get("objectId")) in became and o.get("look") else o for o in record.get("objects") or []]
+    return {**spec, "props": props}, {**record, "objects": objects} if became else record, \
+        *(re.sub(whole, lambda m: m[1] + names[m[2]], t, flags=re.M) if t and names else t for t in texts)
+
+
+def _names(words: str, name: str) -> bool:
+    """Whether ``words`` speak of the thing ``name``: "the opened trumpet case". Not where it is a verb, "they watch the door", or a part of
+    another thing's name, "the map chest"; a Korean word has its ending on it."""
+    if not name.isascii():
+        return re.search(rf"(?<!\w){re.escape(name)}", words) is not None
+    return re.search(rf"(?<!\w)(?:the|an?|his|her|their|its|this|that|\w+'s)\s+(?:[\w-]+\s+){{0,3}}?{re.escape(name)}(?=\s*(?:$|[,.;:!?)“”\"]|\n)|\s+(?:and|or|is|are|was|has|"
+                     r"lies|stands|sits|rests|hangs|on|in|at|by|to|of|with|under|over|beside|behind|near|from|against|across|between|before|while|as|still)(?!\w))",
+                     words, re.I) is not None
+
+
+def _became(spec: dict[str, Any], record: dict[str, Any], plan: dict[str, Any], became: dict[str, dict[str, str]], words: dict[str, Any] | None,
+            at_hand: set[str], named: set[str] | None) -> list[str]:
+    """What the story has made of the things the place's own lines do not tell of: what somebody in the picture has in their hands, what shows
+    through a doorway, and what the approved words of the picture name. Nothing else is brought into it."""
+    labels = {str(o["objectId"]): str(o.get("label") or "") for o in record.get("objects") or []}
+    through = {str(t["id"]) for gap in plan.get("gaps") or [] for t in rc4_background.told(gap, named)}
+    cast = {str(c.get("entityId")) for c in spec.get("visibleCast") or []}
+    opening = str((words or {}).get("entry_state") or "")
+    out = []
+    for key, what in became.items():
+        if key in labels:
+            name = labels[key] if key in at_hand or key in through else ""
+        else:
+            p = next((p for p in spec.get("props") or [] if str(p.get("entityId")) == key), {})
+            name = str(p.get("description") or "").strip().rstrip(".")
+            if str(p.get("heldBy")) not in cast and not any(_names(opening, x) for x in what.get("called") or []):
+                name = ""
+        if name and what["now"]:
+            out.append(f"{wm._cap(wm._thing(name) if not re.match(r'(?:an?|the) ', name, re.I) else name)}, where it shows. {what['now']}")
+    return out
+
+
 def _only_its_light(light: str, place: list[str], record: dict[str, Any]) -> str:
     """What to add to the light where it names a thing that ``place`` (``place_lines``) says is not drawn: "lit by a hanging lamp" had the
     lamp drawn in a picture whose camera does not reach it (paid test 5D-3, 2026-12-29). The light stays, whatever it says of the lamp.
@@ -791,7 +850,8 @@ def _with_them(label: str, in_hands: list[str] | None) -> bool:
 
 def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str], whole: set[str],
                 named: set[str] | None = None, at_hand: set[str] | frozenset[str] = frozenset(), from_approved: bool = False,
-                in_hands: list[str] | None = None, opening: set[str] | frozenset[str] = frozenset()) -> list[str]:
+                in_hands: list[str] | None = None, opening: set[str] | frozenset[str] = frozenset(),
+                became: dict[str, dict[str, str]] | None = None) -> list[str]:
     """What is in the frame and where. ``opening``: the things the approved opening names. ``from_approved``, ``in_hands`` (stage 5): ``_pictured_too``. ``pictured``: the things
     whose own picture goes with this request (it shows how they look, so no words say it again); ``whole``: the rooms whose picture does, and so their walls and floor."""
     rooms, cam, seen = wm._rooms(record), plan["camera"], plan["view"]
@@ -820,6 +880,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
             if it.get("room") != (entered or cam["room"]):
                 continue
             look = str((objects.get(it["id"]) or {}).get("look") or "").rstrip(".")
+            now = (became or {}).get(it["id"]) or {}
             front = wm.front_words(record, objects.get(it["id"]) or {}, wm.pose_of(cam)) if it["box"]["area"] >= FRONT_AREA else ""
             if it["id"] in at_hand:
                 continue  # said with whoever has it in their hands
@@ -837,7 +898,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
             partly = (plan.get("partlyBehind") or {}).get(it["id"])
             far += f", partly hidden by {partly[0]}" if partly else ""
             out.append(f"- {it['label']}, {_spot(it['box'])}{far}" + (f": {look}" if look and it["id"] not in pictured else "")
-                       + (f". {wm._cap(front)}" if front else "") + ".")
+                       + (f". {wm._cap(front)}" if front else "") + "." + (f" {now['now']}" if now.get("now") else ""))
         elif not entered:
             o = wm._opening_for(record, it["id"]) or {}
             doors = doors or o.get("kind") == "door"
@@ -953,14 +1014,21 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False,
                   now: dict[str, str] | None = None, acted: dict[str, str] | None = None,
                   touching: bool | None = None, wins: str | None = None,
-                  contacts: list[dict[str, str]] | None = None, door_names: dict[str, str] | None = None) -> dict[str, Any]:
+                  contacts: list[dict[str, str]] | None = None, door_names: dict[str, str] | None = None,
+                  became: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
     storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
     (``rc4_clip_story.later``), so no part of them is in the frame. ``now``: ``now_is``.
     ``acted``: ``who_lines``. ``touching``, ``wins`` (stage 5, ``rc4_approved_picture``; None: read from the words, as before):
     whether the approved staging has two people in each other's arms, and on what the Direction's words win. ``contacts`` (stage 5
-    too): what the people touch of the place (``rc4_approved_picture.contacts``). ``door_names``: ``by_name``."""
+    too): what the people touch of the place (``rc4_approved_picture.contacts``). ``door_names``: ``by_name``.
+    ``became``: what the story has made of a thing (``rc4_approved_picture.become``)."""
+    if became:
+        plan = {**plan, "gaps": [{**gap, "things": [{**t, "look": rc4_approved_picture.without_told(str(t.get("look") or ""), became[str(t["id"])]["told"])}
+                                                    if str(t["id"]) in became and t.get("look") else t for t in gap["things"]]} for gap in plan["gaps"]]} \
+            if plan.get("gaps") else plan
+        spec, record, staging, performance = as_it_is(spec, record, became, staging, performance)
     if contacts is not None:
         as_held = held_now(spec, record)
         for was, now_said in zip(spec.get("props") or [], as_held["props"], strict=True):
@@ -1028,7 +1096,8 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     # new way: what the approved opening has in the picture is never said to be out of it, whatever the planned camera reaches
     opening = {k for k, v in rc3_step4_words.named(naming, record).items() if v["first"]} if words and contacts is not None else set()
     place = place_lines(record, plan, pictured, whole, opening=opening, named=set(rc3_step4_words.named(naming, record)) if words else None, at_hand=held_ids,
-                        from_approved=contacts is not None, in_hands=[str(p.get("description") or "") for p in spec.get("props") or [] if p.get("heldBy")])
+                        from_approved=contacts is not None, in_hands=[str(p.get("description") or "") for p in spec.get("props") or [] if p.get("heldBy")],
+                        became=became)
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))
     held = [x for x in staged["held"] if any(str(c["name"]) in x for c in cast) and not wm.in_doorway(record, plan)
@@ -1044,6 +1113,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     if words:
         told = rc3_step4_words.lines(words, unseen_names(naming, record, plan, held_ids | opening), opening_last=contacts is not None) + _other_side(words, record, plan)
         told += [c["line"] for c in at_hand]
+        told += _became(spec, record, plan, became or {}, words, held_ids, set(rc3_step4_words.named(naming, record)))
         text, removed, staged["other"], staged["also"] = "", [{"text": prose.strip(), "why": "direction"}], [], ""
     else:
         told = []

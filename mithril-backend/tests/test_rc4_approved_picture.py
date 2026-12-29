@@ -398,6 +398,18 @@ async def test_a_picture_is_asked_for_as_approved_and_says_so(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_what_became_of_a_thing_is_in_the_request_that_is_sent(monkeypatch):
+    asked_for, labelled = [], []
+    monkeypatch.setattr(ap, "become", lambda doc, shot, shown: asked_for.append((shot, shown)) or {
+        str(o["objectId"]): {"now": "Now: its rope is slipped.", "told": "its rope is slipped"} for o in FLAT["objects"]})
+    as_it_is = handler.rc3_frame_prompt.as_it_is
+    monkeypatch.setattr(handler.rc3_frame_prompt, "as_it_is", lambda *a: labelled.append(a[2]) or as_it_is(*a))
+    state, asked = await draw(monkeypatch, approved_doc())
+    assert asked is not None and "Now: its rope is slipped." in state.runs.frame["sentPrompt"]
+    assert asked_for == [(S, {MINA, JUN})] and len(labelled) == 2 and all(labelled), "for the pictures' labels and for the text"
+
+
+@pytest.mark.asyncio
 async def test_a_plan_that_moves_somebody_is_held_before_anything_is_paid(monkeypatch):
     plan_of = wm.shot_plan
 

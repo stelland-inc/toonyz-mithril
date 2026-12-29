@@ -10,10 +10,9 @@ import math
 
 import pytest
 
-from app.core import provider_text
+from app.core import provider_text, rc3_first_picture, rc3_state_v2
 from app.core import rc3_frame_prompt as fp
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_state_v2
 from app.core import rc3_step4_words as words
 from app.core import rc3_world_model as wm
 from app.core import rc4_approved_picture as ap
@@ -420,3 +419,187 @@ def test_a_description_two_doors_share_names_neither(monkeypatch):
     monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: graph)
     monkeypatch.setattr(sg, "_scene", lambda g: g)
     assert ap.doors_by_name({}, "S1", {"openings": [{"openingId": "D1", "label": "Yard Door"}, {"openingId": "D2", "label": "Front Door"}]}) == {}
+
+
+# --- a thing is described as it is now, not as its scene began (paid test 5D-5, 2026-12-29) ---
+
+@pytest.mark.parametrize(("look", "told", "left"), [
+    ("a narrow flat-bottomed boat on a rope", "rope slipped off the iron ring", "a narrow flat-bottomed boat"),
+    ("a narrow, flat-bottomed boat on a rope", "boat glides out, its rope slipped off", "a narrow, flat-bottomed boat"),
+    ("Round hatbox with a lid, a ribbon and holes punched in the side", "its lid is off", "Round hatbox with a ribbon and holes punched in the side"),
+    ("A navy jacket, white basting threads still in it, one sleeve missing", "both sleeves are now attached", "A navy jacket, white basting threads still in it"),
+    ("ceramic ink pot filled with black ink", "knocked onto its side spilling black ink", "ceramic ink pot"),
+    ("great city map drawn in living ink with glowing sparks", "flooded with ink, putting out every spark", "great city map"),
+    ("lit iron lantern", ap.OUT, "iron lantern"), ("lit iron lantern", "hung on a nail", "lit iron lantern"), ("A brass oil lamp, lit", ap.OUT, "A brass oil lamp"),
+    ("a well-lit shop window", ap.OUT, "a well-lit shop window"), ("A white silk gown with pearl buttons", "its buttons are torn off", "A white silk gown"),
+    ("An old sled with a tow rope", "its rope is cut", "An old sled"), ("wooden single bed with beige bedding", "bedding torn", "wooden single bed"),
+    ("A small, leather-bound book with a brass clasp", "the book falls open", "A small, leather-bound book with a brass clasp"),
+    ("A coat with three buttons", "one of its three coins falls out", "A coat with three buttons"), ("Large glass, half full of milk", "the milk is spilled", "Large glass"),
+    ("Small sack of potatoes", "one potato rolls away", "Small sack of potatoes"), ("oak bucket with iron hoops", "emptied of water", "oak bucket with iron hoops"),
+    ("Giant pumpkin as big as an armchair, sitting on a wooden pallet", "split wide open", "Giant pumpkin as big as an armchair, sitting on a wooden pallet"),
+    ("a small rowboat tied to a wooden post", "its rope is untied from the post", "a small rowboat"), ("a boat moored to an iron ring", "rope slipped off the ring", "a boat"),
+    ("a cart covered by a canvas sheet", "the canvas is pulled off", "a cart"), ("a paper lantern lit from inside", ap.OUT, "a paper lantern"),
+    ("a stone lamp hanging from the ceiling", "knocked down", "a stone lamp hanging from the ceiling"), ("A sword sheathed in a leather scabbard", "drawn out of its scabbard", "A sword"),
+    ("A gold ring with a red stone", "the stone has fallen out", "A gold ring"), ("An oil painting in a gilt frame", "the frame is cracked", "An oil painting"),
+    ("a wooden swing on two ropes", "one of the ropes snaps", "a wooden swing"), ("a flower bed by the wall", "the wall falls on it", "a flower bed by the wall"),
+    ("줄에 묶인 배", "rope slipped off", "줄에 묶인 배"), ("with a rope", "rope", "with a rope"), ("", "x", "")])
+def test_what_has_changed_is_not_said_the_old_way(look, told, left):
+    assert ap.without_told(look, told) == left
+
+
+def _changing(monkeypatch, notes, *, events=None, states=None, names=("Ana", "Ben")):
+    shots = [{"shot_id": f"S{k + 1}", "not_staged": n, "events": (events or {}).get(k) or []} for k, n in enumerate(notes)]
+    graph = {"shots": shots, "geography": {"openings": [{"opening_id": "D1"}]}}
+    people = {"C_A": {"name": names[0]}, "C_B": {"name": names[1]}}
+    walked = [{"characters": people, "props": (states or {}).get(k) or {}} for k in range(len(shots))]
+    monkeypatch.setattr(sg, "_current_graph_with", lambda *_a: graph)
+    monkeypatch.setattr(sg, "_scene", lambda g: g)
+    monkeypatch.setattr(sg, "walk", lambda *_a, **_k: (walked, []))
+    return lambda shot, shown=("C_A",): ap.become({}, shot, set(shown))
+
+
+def _note(what, thing="boat", timing="during", **more):
+    return {"entity_id": thing, "what": what, "timing": timing, "why": "no_field", **more}
+
+
+def _over(what):
+    return f"What has happened to it before this picture, or is so by now, whatever its picture or the room's shows: {what}. Only what came of it is seen."
+
+
+def _is(what):
+    return f"Now, whatever its picture or the room's shows: {what}."
+
+
+def test_what_became_of_a_thing_holds_in_the_pictures_after_it(monkeypatch):
+    of = _changing(monkeypatch, [[_note("Ben slips its rope.")], [], [_note("rolls over", timing="before")], [_note("the hull rolls back", timing="before")]])
+    assert of("S1") == {} and of("S9") == {}, "it happens in this shot, after its first picture"
+    assert of("S2") == {"boat": {"now": _over("someone slips its rope"), "told": "Ben slips its rope", "called": ["boat"]}}, "nobody outside the picture is named"
+    assert of("S2", ("C_A", "C_B"))["boat"]["now"] == _over("Ben slips its rope")
+    assert of("S3")["boat"] == {"now": _over("someone slips its rope; then rolls over"), "told": "Ben slips its rope; rolls over", "called": ["boat"]}
+    assert of("S4")["boat"]["now"] == _over("someone slips its rope; then the hull rolls back"), "of the same part of it the last word counts"
+
+
+def test_what_is_under_way_is_told_once_it_is_over(monkeypatch):
+    of = _changing(monkeypatch, [[_note("its rope slips off", timing="under_way")], []])
+    assert of("S1") == {}, "the picture's own words tell what is going on in it"
+    assert of("S2")["boat"]["now"] == _over("its rope slips off")
+
+
+@pytest.mark.parametrize("note", [_note("x", thing="C_A"), _note("x", thing="D1"), _note("x", thing=None), _note("x", why="unclear"), _note("x", timing="unclear"),
+                                  _note(" "), _note("x", replaces="place"), _note("x", replaces="holder"), _note("x", replaces="presence")])
+def test_what_is_no_state_of_a_thing_is_not_told(monkeypatch, note):
+    assert _changing(monkeypatch, [[note], []])("S2") == {}
+
+
+def test_a_later_act_on_a_thing_ends_what_was_told_of_it(monkeypatch):
+    act = {"verb": "push", "actor": "C_A", "target": "boat", "timing": "during"}
+    of = _changing(monkeypatch, [[_note("its rope is slipped")], [], []], events={1: [act]})
+    assert of("S2")["boat"]["now"] == _over("its rope is slipped"), "the act of this shot comes after its first picture"
+    assert of("S3") == {"boat": {"now": "", "told": "its rope is slipped", "called": ["boat"]}}, "nothing is claimed, and the old words stay out"
+    of = _changing(monkeypatch, [[_note("its lid torn half off", timing="before")], []], events={0: [act]})
+    assert of("S1")["boat"]["now"] and not of("S2")["boat"]["now"], "in one shot too"
+
+
+@pytest.mark.parametrize(("said", "names", "told"), [
+    ("knocked over by Ben's heel with a clatter", ("Ana", "Ben"), "knocked over with a clatter"), ("Ana shuts it flat over Ben", ("Ana", "Ben"), "Ana shuts it flat"),
+    ("wrenched shut by Ben until it stops", ("Ana", "Ben Hale"), "wrenched shut until it stops"), ("Mr. Pell opens it", ("Ana", "Mr. Pell"), "someone opens it"),
+    ("the candle is put out by Ben", ("Ana", "Ben"), "the candle is put out"), ("held up by Ben with a rope", ("Ana", "Ben"), "held up with a rope"),
+    ("the old man slips it", ("Ana", "The Old Man"), None), ("knocked over by Ben's left heel", ("Ana", "Ben"), None), ("covered with Ben's grey coat", ("Ana", "Ben"), None), ("Ben's coat lies on it", ("Ana", "Ben"), None),
+    ("falls while Ben runs", ("Ana", "Ben"), None), ("pulled out from under Ben", ("Ana", "Ben"), "pulled"), ("the innkeeper wipes it", ("Ana", "Innkeeper"), None),
+    ("만수가 연다", ("Ana", "만수"), None), ("Ben and Ana lift it", ("Ana", "Ben"), None), ("benches are stacked on it", ("Ana", "Ben"), "benches are stacked on it")])
+def test_nobody_who_is_not_in_the_picture_is_named(monkeypatch, said, names, told):
+    assert _changing(monkeypatch, [[_note(said)], []], names=names)("S2")["boat"]["now"] == (_over(told) if told else "")
+
+
+def test_a_fire_that_went_out_and_what_was_damaged(monkeypatch):
+    states = {0: {"lamp": {"condition": "sooty"}, "vase": {"condition": "chipped"}, "cup": {"condition": "damaged: cracked"}, "fire": {"condition": "burning"}},
+              1: {"lamp": {"condition": "sooty; damaged: glass shattered; burned, the fire is out", "description": "lit lamp"}, "vase": {"condition": "chipped"},
+                  "cup": {"condition": "damaged: cracked"}, "fire": {"condition": "burning"}, "letter": {"condition": "burned, the fire is out, only ash is left", "description": "a letter"}}}
+    of = _changing(monkeypatch, [[], []], states=states, events={0: [{"verb": "damage", "target": "cup", "timing": "before", rc3_first_picture.AT_CUT: True}]})
+    assert {k: v["now"] for k, v in of("S1").items()} == {"cup": _is("damaged: cracked")}, "before the scene's first picture; what burned from the start is no change"
+    assert {k: v["now"] for k, v in of("S2").items()} == {"lamp": _is(f"damaged: glass shattered; {ap.OUT}"), "cup": _is("damaged: cracked"),
+                                                         "letter": _is("burned, the fire is out, only ash is left")}
+
+
+def test_a_note_that_makes_the_condition_untrue_wins(monkeypatch):
+    states = {1: {"map": {"condition": "damaged: every spark is out"}}, 2: {"map": {"condition": "damaged: every spark is out"}}}
+    of = _changing(monkeypatch, [[], [_note("every spark glows again", thing="map", replaces="condition")], []], states=states)
+    assert of("S2")["map"]["now"] == _is("damaged: every spark is out") and of("S3")["map"]["now"] == _over("every spark glows again")
+    again = _changing(monkeypatch, [[], [_note("every spark glows again", thing="map", replaces="condition")], [], []], states={**states, 3: states[2]},
+                      events={2: [{"verb": "damage", "target": "map", "timing": "during"}]})
+    assert again("S4")["map"]["now"] == _is("damaged: every spark is out"), "damaged anew"
+
+
+def test_a_lamp_put_out_with_a_detail_and_a_condition_from_the_start(monkeypatch):
+    out = "burned, the fire is out: doused in water"
+    states = {0: {"lamp": {}, "hearth": {"condition": "burning"}, "boat": {"condition": "tied to a ring"}},
+              1: {"lamp": {"condition": out, "description": "lit lamp"}, "hearth": {"condition": out}, "boat": {"condition": "tied to a ring"}}}
+    of = _changing(monkeypatch, [[], []], states=states, events={0: [{"verb": "push", "target": "boat", "timing": "before", rc3_first_picture.AT_CUT: True}]})
+    assert {k: v["now"] for k, v in of("S2").items()} == {
+        "lamp": _is(f"{ap.OUT}: doused in water"), "hearth": _is(f"{ap.NO_LONGER}: doused in water")}, "a push writes no condition"
+
+
+def test_one_change_does_not_hide_another_that_only_shares_a_name(monkeypatch):
+    of = _changing(monkeypatch, [[_note("Ana breaks its left leg")], [_note("Ana paints its left arm")], []])
+    assert of("S3")["boat"]["now"] == _over("Ana breaks its left leg; then Ana paints its left arm")
+
+
+def test_what_the_approved_words_may_call_a_thing():
+    doc = {"assets": [{"asset_id": "ITEM:trumpet_case", "description": "검은 트럼펫 가방"}, {"asset_id": "ITEM:I_CAN_2", "description": "Tin can"}]}
+    assert ap._called(doc, "trumpet_case") == ["trumpet case", "가방"] and ap._called(doc, "I_CAN_2") == ["can"] and ap._called({}, "P_WATERING_CAN") == ["watering can"]
+    assert ap._called({"assets": [{"asset_id": "ITEM:PR_LAMP", "description": "천장에 긴 줄로 매달려 있다."}]}, "PR_LAMP") == ["lamp"], "a sentence ends in a verb"
+
+
+@pytest.mark.parametrize(("words", "name", "there"), [
+    ("Ana kneels by the opened trumpet case.", "trumpet case", True), ("A tipped watering can lies on the path", "watering can", True), ("Ana looks at Ben's map", "map", True),
+    ("Ana leans on the map chest", "map", False), ("before the iron river gate", "iron", False), ("They watch the door", "watch", False), ("the glass street door", "glass", False),
+    ("both hands can be seen", "can", False), ("열린 검은 가방을 본다", "가방", True), ("손가방을 본다", "가방", False)])
+def test_whether_the_approved_words_speak_of_a_thing(words, name, there):
+    assert fp._names(words, name) is there
+
+
+def test_a_changed_thing_is_named_by_what_it_still_is():
+    spec = {"props": [{"entityId": "boat", "heldBy": None, "description": "flat boat on a rope"}, {"entityId": "lamp", "heldBy": "C_A", "description": "lit lamp."},
+                      {"entityId": "cup", "heldBy": "C_A", "description": "cup with a handle"}]}
+    record = {"objects": [{"objectId": "boat", "label": "small boat", "look": "a flat boat on a rope"}, {"objectId": "box", "look": "a box on a rope"}]}
+    became = {"boat": {"now": "", "told": "rope slipped"}, "lamp": {"now": "x", "told": ap.OUT}}
+    new, place, staging, acting = fp.as_it_is(spec, record, became, "Ana, holding lit lamp, cup; Ben beside the hall lit lamp, holding lit lamp oil; near lit lamp (wet)", "Ana: calm; looking at flat boat on a rope. Over the shot: wait.")
+    assert [p["description"] for p in new["props"]] == ["flat boat", "lamp", "cup with a handle"] and spec["props"][0]["description"] == "flat boat on a rope"
+    assert [o["look"] for o in place["objects"]] == ["a flat boat", "a box on a rope"] and record["objects"][0]["look"] == "a flat boat on a rope"
+    assert staging == "Ana, holding lamp, cup; Ben beside the hall lit lamp, holding lit lamp oil; near lamp (wet)", "no part of another thing's name"
+    assert acting == "Ana: calm; looking at flat boat. Over the shot: wait."
+    assert fp.as_it_is(spec, record, {}, None, "x")[1:] == (record, None, "x")
+
+
+def test_the_whole_request_tells_a_changed_thing_once_and_as_it_is():
+    record = frame._record()
+    plan = frame._plan(record)
+    item = next(it for it in plan["view"]["items"] if it["kind"] == "object" and not it.get("doorOf"))
+    record = {**record, "objects": [{**o, "look": "a low thing on a rope"} if o["objectId"] == item["id"] else o for o in record["objects"]]}
+    spec = {**frame._spec("MS"), "props": [{"entityId": "lamp", "heldBy": "C_NARIN", "description": "lit lamp"}, {"entityId": "pot", "heldBy": None, "description": "clay pot with ink"},
+                                          {"entityId": "cup", "heldBy": None, "description": "cup"}]}
+    words = {"entry_state": "Narin stands by the clay pot, and the cupboard.", "composition": "Narin and the cup."}
+    became = {item["id"]: {"now": _over("its rope is slipped"), "told": "its rope is slipped"}, "lamp": {"now": _is(ap.OUT), "told": ap.OUT},
+              "pot": {"now": _over("ink spilled"), "told": "ink spilled", "called": ["clay pot", "항아리"]}, "cup": {"now": _over("cracked"), "told": "cracked", "called": ["cup"]}}
+    def lines(**more):
+        return frame._compile(record=record, plan=plan, spec=spec, words=words, contacts=[], **more)["text"].split("\n")
+    was, now = lines(), lines(became=became)
+    assert any(x.startswith(f"- {item['label']}") and "on a rope" in x for x in was) and "lit lamp" in "\n".join(was) and "Before this picture" not in "\n".join(was)
+    assert next(x for x in now if x.startswith(f"- {item['label']}")).endswith(_over("its rope is slipped")) and "on a rope" not in "\n".join(now)
+    assert f"The lamp, where it shows. {_is(ap.OUT)}" in now and "lit lamp" not in "\n".join(now)
+    assert f"The clay pot, where it shows. {_over('ink spilled')}" in now, "the opening names it"
+    assert "cracked" not in "\n".join(now), "nobody has it, and the first picture's words do not name it"
+    assert lines(became={}) == was
+    words["entry_state"] = "나린이 젖은 항아리를 본다."
+    assert f"The clay pot, where it shows. {_over('ink spilled')}" in lines(became=became), "in the story's own language"
+
+
+def test_a_changed_thing_beyond_a_doorway_is_not_shown_the_old_way(monkeypatch):
+    record, seen = frame._record(), []
+    gap = {"openingId": "front_door", "label": "Front Door", "room": "HALL", "roomLabel": "Hall", "state": "open", "people": [], "things": [{"id": "boat", "label": "small boat", "look": "a boat on a rope"}, {"id": "box", "label": "box", "look": "a box on a rope"}]}
+    monkeypatch.setattr(fp.rc4_background, "lines", lambda _record, plan, *_a, **_k: seen.append([t["look"] for t in plan["gaps"][0]["things"]]) or [])
+    for name in ("told", "beyond"):
+        if hasattr(fp.rc4_background, name):
+            monkeypatch.setattr(fp.rc4_background, name, lambda *_a, **_k: [])
+    frame._compile(record=record, plan={**frame._plan(record), "gaps": [gap]}, became={"boat": {"now": "", "told": "rope slipped"}})
+    assert seen and all(x == ["a boat", "a box on a rope"] for x in seen) and gap["things"][0]["look"] == "a boat on a rope"

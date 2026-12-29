@@ -521,6 +521,157 @@ def named(found: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, 
              **({"doorName": names.get(f["door"]) or ""} if f.get("door") else {})} for f in found]
 
 
+# --- what the story has made of a thing ----------------------------------------------------------------------------------
+
+#: where what a thing is ends, and how it stood when it was described begins; the verbs before it are no nouns ("bed with", "gown with")
+_VERB = r"(?:half\s+)?(?:full|laid|tied|hung|drawn|written|made|bound|shut|held|kept|lit|hanging|lying|standing|sitting|leaning|resting|floating|(?!\w*(?:bed|sled|weed|seed|breed|speed|steed|watershed|woodshed)\s)\w{3,}ed)"
+_LEAD = re.compile(rf"(?<!\S)(?:(?:{_VERB}\s+)?(?:with|on|in|inside|under|against|beside|between|containing|holding)|"
+                   rf"{_VERB}\s+(?:to|from|by|at|over|around|onto|into|up)|(?:half\s+full|full|made)\s+of)(?!\S)", re.I)
+_LISTED = re.compile(r",\s*(?:and\s+)?|\s+and\s+", re.I)
+_LIT = re.compile(r"(?<![\w-])(?:still )?(?:brightly |dimly )?(?:lit|lighted|burning|flaming|blazing)\s+(?!(?:by|from|with|up|in|inside|on|at)\b)(?=\w)|,?\s+(?:still )?(?:lit|burning)(?:\s+(?:from|by|with|inside)\b[^,]*)?$", re.I)
+_PLAIN = {"now", "off", "out", "over", "from", "that", "this", "into", "all", "still", "there", "are", "was", "has", "have", "been", "both",
+          "one", "two", "three", "four", "five", "six", "its", "left", "right"}
+_AFIRE = re.compile(r"(?<![\w-])(?:lit|lighted|burning|flaming|blazing)(?!\w)", re.I)
+OUT, NO_LONGER, ONCE_BURNED = "its flame has gone out", "it no longer burns", "burned, the fire is out"
+
+
+def _stems(text: str) -> set[str]:
+    """The words of ``text`` that say something, without the ending of a plural."""
+    return {re.sub(r"(?<=[a-z]{3})(?:es|s|e)$", "", w) for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in _SMALL | _PLAIN}
+
+
+def without_told(look: str, told: str) -> str:
+    """``look`` without what ``told`` tells anew: "a narrow, flat-bottomed boat on a rope" is "a narrow, flat-bottomed boat" once "rope slipped
+    off the iron ring". Only what follows the thing's own name goes, phrase by phrase: where no such phrase is found, all of it stays."""
+    text = look.strip().rstrip(".")
+    if OUT in told or NO_LONGER in told:
+        text = _LIT.sub("", text)
+    m = _LEAD.search(text)
+    head = text[:m.start()].rstrip(" ,") if m else ""
+    if not _stems(head):
+        return text
+    gone, tail, kept = _stems(told) - _stems(head), text[m.start():], []
+    cuts = [*(x.start() for x in _LEAD.finditer(tail)), len(tail)]
+    for part in [tail[a:b].strip() for a, b in zip(cuts, cuts[1:], strict=False)]:
+        lead = _LEAD.match(part).group(0)
+        items = [x.strip() for x in _LISTED.split(part[len(lead):]) if x.strip()]
+        left = [x for x in items if not _stems(x) & gone]
+        if len(left) == len(items):
+            kept.append(part)
+        elif left:  # "with a lid, a ribbon and holes" without its lid is with a ribbon still; what a desk stood "on" is not
+            kept.append(f"{lead} {' and '.join(left)}" if lead.lower() in ("with", "containing", "holding") else
+                        f"{f'{lead} ' if left[0] == items[0] else ', '}{', '.join(left)}")
+    joined = f"{head}," if kept and text[len(head):m.start()].strip() else head
+    return re.sub(r"\s+,", ",", " ".join([joined, *kept])).strip(" ,")
+
+
+_TITLES = {"mr", "mrs", "ms", "miss", "dr", "sir", "lady", "lord", "the", "old", "young", "captain", "master"}
+
+
+def _without_unseen(said: str, unseen: list[str]) -> str:
+    """``said`` with nobody named who is not in the picture: a name in the request is somebody to draw. Empty where that cannot be done cleanly."""
+    parts = {p for name in unseen for p in [name, re.sub(r"^the\s+", "", name, flags=re.I), *(x for x in re.split(r"\s+", name) if len(x) > 1 and x.lower().rstrip(".") not in _TITLES)] if p}
+    if not parts:
+        return said
+    ways = "|".join(re.escape(p) for p in sorted(parts, key=len, reverse=True))
+    who = rf"(?:{ways})(?!\w)"
+    # "the innkeeper" is Innkeeper too, and a Korean name has its ending on it
+    any_of = re.compile(rf"(?<!\w)(?:{who}|the\s+(?i:{ways})(?!\w)|(?:{'|'.join(re.escape(p) for p in parts if not p.isascii()) or '(?!)'}))")
+    if not any_of.search(said):
+        return said
+    end = r"(?=$|[,;]|\s+(?:with|until|as|while|so|when|and then)\b)"
+    out = re.sub(rf"\s+(?:(?:out\s+)?from\s+(?:under|behind)|up\s+against|by|over|on|onto|to|at|under|from|with|against|for|behind|around)\s+{who}(?:\s+and\s+{who})*(?:'s\s+\w+)?{end}", "", said)
+    out = re.sub(rf"^{who}(?!')(?=\s+(?!and\b)\w)", "someone", out)
+    return "" if any_of.search(out) else out
+
+
+def _called(direction_doc: dict[str, Any] | None, thing: str) -> list[str]:
+    """What the approved words may call ``thing``: its ID in words, "watering can", and its name in the story's own language."""
+    words = [w for w in re.split(r"[_\W]+", re.sub(r"^[A-Z]{1,2}_", "", thing).lower()) if len(w) > 1 and not any(c.isdigit() for c in w)]
+    own = next((str(a.get("description") or "") for a in (direction_doc or {}).get("assets") or []
+                if isinstance(a, dict) and str(a.get("asset_id") or "").rpartition(":")[2] == thing), "")
+    # a description that is a sentence ends in a verb, "있다", which is in every other sentence too
+    last = "" if re.search(r"다\.?\s*$|[.!?]\s", own) else (re.findall(r"[^\W\d_]+", own) or [""])[-1]
+    return [x for x in (" ".join(words), last if not last.isascii() and len(last) > 1 else "") if x]
+
+
+def _conditions(props: dict[str, Any] | None) -> dict[str, list[str]]:
+    """``{thing: the clauses of its condition}``, of a walked state."""
+    return {str(k): [x for c in str((p or {}).get("condition") or "").split(";") if (x := c.strip().rstrip(".")) and not sg.is_neutral_condition(x)]
+            for k, p in (props or {}).items()}
+
+
+def become(direction_doc: dict[str, Any] | None, shot_id: str, shown: set[str] | None = None) -> dict[str, dict[str, str]]:
+    """``{thing: {"now": what the request says of it, "told": all it says is changed}}`` when the shot opens, in staging's own words. A thing is
+    described once, as its scene begins, and those words went into every later picture: a boat whose rope was slipped a shot ago was still "on a
+    rope", and was drawn tied in five pictures of five (paid tests 5D-4 and 5D-5, 2026-12-29). Staging writes what no field of it holds
+    (``not_staged``), and the walk what was burned, broken or mended. A note may be an act or a state, so it is told as either; somebody who does something with the thing afterwards ends it, and then nothing is claimed. Not where a thing is or who has it (the
+    plan says that), nor what is going on in this very picture (its own words say that) or was left open. ``shown``: who is in the picture."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return {}
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    index = next((i for i, s in enumerate(shots) if str(s.get("shot_id")) == shot_id), None)
+    if index is None:
+        return {}
+    states = sg.walk(graph)[0]
+    people, doors = states[index].get("characters") or {}, sg._openings(scene)
+    acts: dict[str, list[str]] = {}
+    told: dict[str, list[str]] = {}
+    over: dict[str, set[str]] = {}  # what a note has made untrue of its condition
+
+    names = _stems(" ".join(str(c.get("name") or "") for c in people.values()))
+
+    def ended(events: list[dict[str, Any]]) -> None:
+        for e in events:
+            if e.get("target"):
+                acts.pop(str(e["target"]), None)
+                if e.get("verb") in sg.WORLD_VERBS:
+                    over.pop(str(e["target"]), None)
+
+    def take(k: int, *timings: str) -> None:
+        for note in shots[k].get(first.NOT_STAGED) or []:
+            thing, what = str(note.get("entity_id") or ""), str(note.get("what") or "").strip().rstrip(".")
+            if note.get(first.TIMING) not in timings or not thing or not what or thing in people or thing in doors \
+                    or note.get("why") == "unclear" or note.get(first.REPLACES) in ("place", "holder", "presence"):
+                continue
+            if note.get(first.REPLACES) == "condition":
+                over[thing] = set(_conditions(states[min(k + 1, index)].get("props")).get(thing) or [])
+            # of the same part of it the last word counts: the lid that was lifted is shut
+            acts[thing] = [*(x for x in acts.get(thing) or [] if not (_stems(x) - _stems(thing.replace("_", " ")) - names) & _stems(what)), what]
+            told.setdefault(thing, []).append(what)
+    for k in range(index + 1):
+        ended([e for e in shots[k].get("events") or [] if e.get(first.AT_CUT) is True])
+        take(k, "before")
+        if k < index:
+            ended([e for e in shots[k].get("events") or [] if e.get(first.AT_CUT) is not True])
+            take(k, "during", first.UNDER_WAY)
+    # what it was like as the scene began is what it was described with; an act before the scene's first picture has changed it since
+    began, props = _conditions(states[0].get("props")), states[index].get("props") or {}
+    since = {str(e.get("target")) for e in (shots[0].get("events") or []) if e.get(first.AT_CUT) is True and e.get("verb") in sg.WORLD_VERBS}
+    states_of: dict[str, list[str]] = {}
+    for thing, clauses in _conditions(props).items():
+        new = [c for c in clauses if (thing in since or c not in (began.get(thing) or [])) and c not in over.get(thing, set())]
+        described = str((props.get(thing) or {}).get("description") or "")
+        # a lamp or a hearth burns as what it is and is not "burned"; of what burned from the start it is not known which it is
+        ended_as = OUT if _AFIRE.search(described) else NO_LONGER if any(c.startswith("burning") for c in began.get(thing) or []) else ONCE_BURNED
+        new = [ended_as + c[len(ONCE_BURNED):] if c.startswith(ONCE_BURNED) else c for c in new]
+        if new:
+            states_of[thing] = new
+            told.setdefault(thing, []).extend(new)
+    unseen = [str(c.get("name") or "").strip() for who, c in people.items() if who not in (shown or set())]
+    out = {}
+    for thing, all_of in told.items():
+        is_so = "; ".join(x for c in states_of.get(thing) or [] if (x := _without_unseen(c, unseen)))
+        done = "; then ".join(x for a in acts.get(thing) or [] if (x := _without_unseen(a, unseen)))
+        out[thing] = {"told": "; ".join(all_of), "called": _called(direction_doc, thing), "now": " ".join(x for x in (
+            f"Now, whatever its picture or the room's shows: {is_so}." if is_so else "",
+            f"What has happened to it before this picture, or is so by now, whatever its picture or the room's shows: {done}. Only what came of it "
+            "is seen." if done else "") if x)}
+    return out
+
+
 # --- the request and the check of the picture ---------------------------------------------------------------------------
 
 
