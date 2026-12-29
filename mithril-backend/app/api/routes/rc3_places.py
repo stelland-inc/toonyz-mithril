@@ -377,7 +377,7 @@ async def post_place_pictures(request: PlacePicturesRequest, user: Authenticated
     if len(todo) > request.count:
         raise _refused("count_changed", "There are more pictures to draw than you said yes to", status.HTTP_409_CONFLICT)
     await enforce_spend(user.uid, place_plan.PICTURE_STAGE,
-                        {"count": len(todo), "openai": picture_price.openai_draws(picture_price.PLACE),
+                        {"count": len(todo), "provider": picture_price.drawn_by(picture_price.PLACE),
                          **({"room_check": True} if rc3_room_check.enabled() else {})})
     run = await _start(request.project_id, place_plan.PICTURES, user.uid, place=request.place, only=request.rooms,
                        style=(request.project_style or "").strip() or None, count=len(todo), places=sorted({p["room"] for p in todo}))

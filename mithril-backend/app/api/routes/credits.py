@@ -51,7 +51,7 @@ DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
         "prop_generate_name",
         "rc3_background_set",  # 12-18: the place-set text of Step 3 (b96107a98)
     }),
-    "provider_id": frozenset({"gemini", "z_image_turbo", "openai"}),  # openai: 12-17, image_draw_provider
+    "provider_id": frozenset({"gemini", "z_image_turbo", "openai", "seedream"}),  # image_draw_provider
 })
 OTHER_LABEL = "other"
 # The largest grant or correction one admin action may make, in USD.

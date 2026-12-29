@@ -1,0 +1,68 @@
+import sharp from 'sharp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { callImage } from '@/lib/ai/imageRouter';
+import { resolveImageRoute, resolveTextRoute } from '@/lib/ai/routing';
+import { callSeedreamImage, seedreamSizeFor } from '@/lib/ai/seedreamImage';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const params = { model: 'gemini-x', contents: 'a house', config: { imageConfig: { aspectRatio: '16:9' } } };
+
+async function answer(status: number, body?: unknown) {
+  const drawn = await sharp({ create: { width: 2560, height: 1440, channels: 3, background: 'red' } }).jpeg().toBuffer();
+  const fetch = vi.fn(async () =>
+    Response.json(body ?? { data: [{ b64_json: drawn.toString('base64') }] }, { status })
+  );
+  vi.stubGlobal('fetch', fetch);
+  vi.stubEnv('ARK_API_KEY', 'k');
+  return fetch;
+}
+
+describe('Seedream routing', () => {
+  it('draws pictures when the setting names it, and no text', () => {
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'seedream');
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'gemini');
+    expect(resolveImageRoute('keyframe_image', 'g')).toMatchObject({ provider: 'seedream', model: 'seedream-4-5-251128' });
+    expect(resolveTextRoute('storyboard_writing', 'g').provider).toBe('gemini');
+    expect(resolveImageRoute('keyframe_image', 'g', true).provider).toBe('gemini');
+  });
+
+  it('is not turned on by the Ark key alone', () => {
+    vi.stubEnv('ARK_API_KEY', 'k');
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'auto');
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'auto');
+    vi.stubEnv('OPENAI_API_KEY', 'o');
+    expect(resolveImageRoute('keyframe_image', 'g').provider).toBe('openai');
+  });
+});
+
+describe('callSeedreamImage', () => {
+  it('asks large', () => {
+    expect([seedreamSizeFor('16:9'), seedreamSizeFor('9:16'), seedreamSizeFor('1:1')]).toEqual([
+      '2560x1440', '1440x2560', '1920x1920',
+    ]);
+  });
+
+  it('keeps our size as PNG, reported as seedream', async () => {
+    await answer(200);
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'seedream');
+    const result = await callImage('keyframe_image', { params });
+    const data = result.response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data as string;
+    expect(await sharp(Buffer.from(data, 'base64')).metadata()).toMatchObject({ format: 'png', width: 1376, height: 768 });
+    expect(result.usage).toMatchObject({ provider: 'seedream', model: 'seedream-4-5-251128', output_tokens: 0 });
+    expect(result.attempts.map((a) => a.status)).toEqual(['completed']);
+  });
+
+  it.each([
+    [400, 'OutputImageSensitiveContentDetected', 'content policy'],
+    [429, 'QuotaExceeded', 'quota exceeded'],
+    [404, 'ModelNotOpen', 'Seedream image 404 ModelNotOpen'],
+  ])('throws on %i %s', async (status, code, message) => {
+    await answer(status, { error: { code, message: 'no' } });
+    await expect(callSeedreamImage(params)).rejects.toThrow(message);
+  });
+});

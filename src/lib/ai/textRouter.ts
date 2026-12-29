@@ -19,7 +19,7 @@ import { GenerateContentResponse, type GenerateContentParameters } from '@google
 import { callGeminiText, normalizeGeminiError, type GeminiCallMeta } from '@/lib/ai/gemini';
 import { dropOptionalNulls, ROOT_KEY, toOpenAISchema } from '@/lib/ai/jsonSchema';
 import { generateCorrelationId, logAICall } from '@/lib/ai/logger';
-import { keyEnvName, providerApiKey, resolveTextRoute, type AiProvider, type TextRoute } from '@/lib/ai/routing';
+import { keyEnvName, providerApiKey, resolveTextRoute, type AiProvider, type DrawProvider, type TextRoute } from '@/lib/ai/routing';
 
 const CHAT_URL = 'https://api.openai.com/v1/chat/completions';
 
@@ -36,7 +36,7 @@ export interface AiUsage {
   input_image_tokens: number | null;
   /** Images only: the text part of `input_tokens`, when the provider gave the breakdown. */
   input_text_tokens?: number | null;
-  provider: AiProvider;
+  provider: DrawProvider;
   model: string;
   request_id: string | null;
 }
@@ -44,7 +44,7 @@ export interface AiUsage {
 /** One provider attempt (CONTRACTS §6). */
 export interface AiAttempt {
   attempt: number;
-  provider: AiProvider;
+  provider: DrawProvider;
   model: string;
   status: 'completed' | 'failed';
   usage: AiUsage | null;

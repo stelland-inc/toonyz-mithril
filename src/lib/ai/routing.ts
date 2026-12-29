@@ -27,11 +27,14 @@
  */
 
 import { ADULT_HEADER } from '@/lib/ai/adultRequest';
+import { SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
 import { OPENAI_IMAGE_MODEL } from '@/lib/ai/openaiImage';
 
 export { OPENAI_IMAGE_MODEL };
 
 export type AiProvider = 'openai' | 'gemini';
+/** Who can draw a picture. Seedream (#1200) draws only when a setting names it: never a default or auto. */
+export type DrawProvider = AiProvider | 'seedream';
 
 /** The owner's text models (MODEL_MAPPING_OWNER.md). */
 export const SOL = 'gpt-6.2-sol';
@@ -133,7 +136,7 @@ function readEnv(name: string): string {
 }
 
 /** Every provider the shared env names (the backend's set); the frontend routes run on `AiProvider` only. */
-export type AnyProvider = AiProvider | 'anthropic';
+export type AnyProvider = DrawProvider | 'anthropic';
 
 /** "openai" | "gemini" for an explicit setting, undefined for unset or "auto"; anything else is an error. */
 function explicitProvider(name: string): AiProvider | undefined {
@@ -146,6 +149,11 @@ function explicitProvider(name: string): AiProvider | undefined {
     );
   }
   throw new AiRoutingConfigError(`${name}="${value}" is not a frontend provider (openai, gemini or auto).`);
+}
+
+/** A picture setting: as `explicitProvider`, plus "seedream". */
+function explicitDrawProvider(name: string): DrawProvider | undefined {
+  return readEnv(name).toLowerCase() === 'seedream' ? 'seedream' : explicitProvider(name);
 }
 
 /** The auto rule: OpenAI when its server key is set, else Gemini. */
@@ -170,6 +178,7 @@ export function modelFamily(model: string): AnyProvider | undefined {
   if (id.startsWith('gemini') || id.startsWith('imagen') || id.startsWith('veo')) return 'gemini';
   if (id.startsWith('gpt-') || /^o\d/.test(id) || id.startsWith('chatgpt')) return 'openai';
   if (id.startsWith('claude')) return 'anthropic';
+  if (id.startsWith('seedream') || id.startsWith('dola-seedream')) return 'seedream';
   return undefined;
 }
 
@@ -180,7 +189,7 @@ function familyProvider(model: string): AiProvider | undefined {
 }
 
 /** `<TASK>_MODEL` must belong to the provider the task runs on; another family is a configuration error. */
-function checkFamily(task: string, model: string, provider: AiProvider, explicit: boolean): void {
+function checkFamily(task: string, model: string, provider: DrawProvider, explicit: boolean): void {
   const family = modelFamily(model);
   if (!family || family === provider) return;
   const name = envKey(task, 'MODEL');
@@ -238,8 +247,8 @@ export function resolveTextRoute(task: string, geminiModel: string): TextRoute {
 }
 
 /** The env name of a provider's server key, for "not configured" messages that name the provider actually chosen. */
-export function keyEnvName(provider: AiProvider): string {
-  return provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY';
+export function keyEnvName(provider: DrawProvider): string {
+  return { openai: 'OPENAI_API_KEY', seedream: 'ARK_API_KEY', gemini: 'GEMINI_API_KEY' }[provider];
 }
 
 /** The header a page of an adult (NSFW) project may send instead of a body flag (`adultRequest.ts`, client-safe). */
@@ -258,7 +267,7 @@ export function isAdultRequest(headers: Headers | null | undefined, body?: unkno
 
 export interface ImageRoute {
   task: ImageTask;
-  provider: AiProvider;
+  provider: DrawProvider;
   model: string;
 }
 
@@ -280,16 +289,21 @@ export function resolveImageRoute(task: ImageTask, geminiModel: string, adult = 
     const fits = envModel && (modelFamily(envModel) ?? provider) === provider;
     return { task, provider, model: fits ? envModel : provider === 'openai' ? OPENAI_IMAGE_MODEL : geminiModel };
   }
-  const explicit = explicitProvider(envKey(task, 'PROVIDER'));
+  const explicit = explicitDrawProvider(envKey(task, 'PROVIDER'));
   const provider =
-    explicit ?? familyProvider(envModel) ?? explicitProvider('IMAGE_DRAW_PROVIDER') ?? defaultProvider();
+    explicit ??
+    (modelFamily(envModel) === 'seedream' ? 'seedream' : familyProvider(envModel)) ??
+    explicitDrawProvider('IMAGE_DRAW_PROVIDER') ??
+    defaultProvider();
   if (envModel) checkFamily(task, envModel, provider, explicit !== undefined);
-  return { task, provider, model: envModel || (provider === 'openai' ? OPENAI_IMAGE_MODEL : geminiModel) };
+  const fallback = { openai: OPENAI_IMAGE_MODEL, seedream: SEEDREAM_IMAGE_MODEL, gemini: geminiModel }[provider];
+  return { task, provider, model: envModel || fallback };
 }
 
 /** The key for a route's provider: OpenAI's server key, or the caller's Gemini key before the server's. A caller's
  *  key is a Gemini key, so it never goes to OpenAI. */
-export function providerApiKey(provider: AiProvider, customGeminiKey?: string | null): string | undefined {
+export function providerApiKey(provider: DrawProvider, customGeminiKey?: string | null): string | undefined {
   if (provider === 'openai') return process.env.OPENAI_API_KEY || undefined;
+  if (provider === 'seedream') return process.env.ARK_API_KEY || undefined;
   return customGeminiKey || process.env.GEMINI_API_KEY || undefined;
 }

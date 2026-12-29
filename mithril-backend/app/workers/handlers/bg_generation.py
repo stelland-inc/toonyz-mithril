@@ -185,7 +185,7 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 
     from app.providers.image.openai import draw_provider_id
 
-    if not settings.gemini_api_key and draw_provider_id(task=_draw_task(job)) != "openai":
+    if not settings.gemini_api_key and draw_provider_id(task=_draw_task(job)) == "gemini":
         raise VideoJobError.invalid_request("No Gemini API key configured")
     return settings.gemini_api_key
 

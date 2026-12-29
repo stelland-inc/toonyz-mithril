@@ -355,9 +355,9 @@ def test_the_price_said_and_checked_includes_the_look(looked, monkeypatch):
     assert plans.shown()["pictureUsd"] == with_it
     monkeypatch.setattr(get_settings(), "rc3_room_check_enabled", False)
     assert with_it == pytest.approx(picture_price.place_picture_usd() + credit_limit.ROOM_CHECK_USD)
-    for openai in (True, False):
-        plain = credit_limit.estimate_usd("rc3_image_draw", {"count": 3, "openai": openai})
-        assert credit_limit.estimate_usd("rc3_image_draw", {"count": 3, "openai": openai, "room_check": True}) == pytest.approx(
+    for openai in ("openai", "gemini"):
+        plain = credit_limit.estimate_usd("rc3_image_draw", {"count": 3, "provider": openai})
+        assert credit_limit.estimate_usd("rc3_image_draw", {"count": 3, "provider": openai, "room_check": True}) == pytest.approx(
             plain + 3 * credit_limit.ROOM_CHECK_USD)
 
 

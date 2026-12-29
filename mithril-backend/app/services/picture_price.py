@@ -8,19 +8,19 @@ KEYFRAME = "keyframe_image"
 PLACE = "location_image"
 
 
-def openai_draws(task: str) -> bool:
-    from app.providers.image.openai import draws_with_openai
+def drawn_by(task: str) -> str:
+    from app.providers.image.openai import drawing_provider
 
-    return draws_with_openai(task=task)
+    return drawing_provider(task=task)
 
 
 def frame_usd() -> float:
     """One keyframe, as the page says it before the person starts it and as the balance check counts it."""
-    return credit_limit.picture_usd(openai_draws(KEYFRAME))
+    return credit_limit.picture_usd(drawn_by(KEYFRAME))
 
 
 def place_picture_usd() -> float:
     """One picture of a planned place, with the look at it when that is on (``rc3_room_check_enabled``)."""
     from app.services import rc3_room_check
 
-    return credit_limit.picture_usd(openai_draws(PLACE)) + (credit_limit.ROOM_CHECK_USD if rc3_room_check.enabled() else 0.0)
+    return credit_limit.picture_usd(drawn_by(PLACE)) + (credit_limit.ROOM_CHECK_USD if rc3_room_check.enabled() else 0.0)

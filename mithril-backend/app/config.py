@@ -224,6 +224,7 @@ class Settings(BaseSettings):
     # image and background generators, anime backgrounds, 3D render): "openai"/"gemini" pin them all, "auto" leaves
     # each to its ``<TASK>_PROVIDER`` and then ``ai_default_provider``. Manga, colorizer, inpaint, storyboard-editor and
     # webtoon-reframe stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
+    # #1200: "seedream" draws every picture task with Seedream 4.5 (needs ``ark_api_key``); "auto" never picks it.
     image_draw_provider: str = "auto"
     # OpenAI image quality when it draws: "low", "medium", "high" (the benchmark's).
     openai_image_quality: str = "high"

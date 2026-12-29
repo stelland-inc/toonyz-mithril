@@ -390,7 +390,7 @@ async def _stage_generate(
 
         # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
-        _drawn = provider_id in ("gemini", "openai")
+        _drawn = provider_id in ("gemini", "openai", "seedream")
         _call = image_call() if _drawn else None
         _cost = _call["costUsd"] if _call is not None else get_credit_cost(job.type.value, provider_id)
         # 12-17 (cost ledger): the model and usage of the drawn sheet; a vendor sheet at its flat price.
@@ -465,7 +465,7 @@ def _text_to_video(job: JobDocument) -> bool:
 
 
 def object_only(prompt: str) -> str:
-    """``prompt`` for an object sheet drawn by OpenAI: "character design sheet style" becomes "object design sheet
+    """``prompt`` for an object sheet drawn by OpenAI or Seedream: "character design sheet style" becomes "object design sheet
     layout", and the object-only line is added."""
     return f"{prompt.replace('character design sheet style', 'object design sheet layout')} {OBJECT_ONLY}"
 
@@ -504,7 +504,7 @@ async def _generate_with_gemini(
             correction=job.edit_correction or "",
         )
         prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
-    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) == "openai":
+    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) != "gemini":
         prompt = object_only(prompt)
 
     request = ImageGenerateRequest(

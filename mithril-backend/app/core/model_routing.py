@@ -20,7 +20,7 @@ Default table (OpenAI column = the owner's models; Gemini column = today's model
 | visual_qa_location    | vision | gpt-6.1-terra          | low    | rc3_visual_qa_model                         | -                                                                     |
 | visual_qa_critical  ! | vision | -                      | -      | gemini-4-neon (fixed)                       | -                                                                     |
 | visual_qa_secondary   | vision | gpt-6.2-sol            | low    | rc3_visual_qa_model                         | -                                                                     |
-| keyframe_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider ("openai"/"gemini")                               |
+| keyframe_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider ("openai"/"gemini"/"seedream")                    |
 | character_sheet_image | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
 | location_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
 | prop_image            | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
@@ -70,7 +70,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.image_models import GEMINI_IMAGE_PRO_MODEL, OPENAI_IMAGE_MODEL
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL, OPENAI_IMAGE_MODEL, SEEDREAM_IMAGE_MODEL
 
 SOL = "gpt-6.2-sol"
 ASTRA = "gpt-6.3-astra"  # retired from routing 12-18 (kept for prices and the effort probe of old records)
@@ -81,7 +81,7 @@ OWNER_MODELS = frozenset({SOL, TERRA, NEON, SUNBURST})
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
 
 PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
-IMAGE_PROVIDERS = frozenset({"openai", "gemini"})
+IMAGE_PROVIDERS = frozenset({"openai", "gemini", "seedream"})  # "seedream" is never a default or auto
 
 # API_PROBE.md (12-17): what each model's Chat Completions endpoint accepts. "max" is in the docs but refused by the
 # endpoint, so xhigh is the top; Sol and Astra refuse "none".
@@ -320,6 +320,8 @@ def _effort(settings: Any, task: str, spec: _Spec, provider: str, model: str) ->
 def _provider_default_model(settings: Any, spec: _Spec, provider: str) -> str:
     if provider == "openai":
         return spec.openai_model
+    if provider == "seedream":
+        return SEEDREAM_IMAGE_MODEL
     if provider == "gemini":
         return spec.gemini_model if spec.gemini_literal else _value(settings, spec.gemini_model)
     return ANTHROPIC_DEFAULT_MODEL
@@ -343,6 +345,8 @@ def _family(model: str) -> str | None:
         return "gemini"
     if name.startswith("claude"):
         return "anthropic"
+    if name.startswith(("seedream", "dola-seedream")):
+        return "seedream"
     return None
 
 

@@ -71,6 +71,7 @@ import {
 import { buildRc3SheetRows, markCharactersOutsideScript, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, rc3SheetPaidRequest, rowJobState, shouldApplyCompletion } from '../utils/sheetJobs';
+import { SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from '@/lib/ai/prompts/provenance';
@@ -1387,7 +1388,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
                   projectId,
                   buildPromptProvenance(
                     bgGenerateImageNegativeV1,
-                    job.provider_id === 'openai' ? 'gpt-image-2.6-sunburst' : 'gemini-3-pro-image',
+                    job.provider_id === 'seedream'
+                      ? SEEDREAM_IMAGE_MODEL
+                      : job.provider_id === 'openai' ? 'gpt-image-2.6-sunburst' : 'gemini-3-pro-image',
                     'bg-generate-image'
                   )
                 );

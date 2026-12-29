@@ -150,6 +150,7 @@ PRICING_VERSIONS: dict[str, str] = {
     "openai": "openai-2026-12-17",
     "gemini": "gemini-2026-11-18",  # text rates read 2026-11-17, image rates 2026-11-18
     "anthropic": "anthropic-2026-11-17",
+    "seedream": "seedream-2026-12-29",
     "seedance": "seedance-2026-12-17",  # $5.6/1M tokens; per-second fallback measured in production
     "elevenlabs": "elevenlabs-2026-12-17",  # settings: elevenlabs_cost_per_char, STT/music/SFX/voice-design rates
     "video_flat": "video-flat-2026-12-17",  # VIDEO_COST_PER_SECOND
@@ -202,6 +203,7 @@ IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-3.1-flash-image": (0.50, 60.00, 0.067),
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
+    "seedream-4-5-251128": (0.0, 0.0, 0.04),  # #1200: per picture only
     # 12-17: OpenAI's image model (image_draw_provider "openai"). Input is billed $8/1M for picture tokens and $5/1M
     # for text, output $30/1M; the provider books the exact split (``costUsd`` in its usage), and this row prices a call
     # whose split is unknown at the picture rate. About $0.07 per 1376x768 high picture with 7 inputs (benchmark X-2).
@@ -210,6 +212,10 @@ IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
 
 # 12-17: the flat price of one OpenAI picture where a job is booked by type, not by tokens.
 OPENAI_IMAGE_FLAT_USD = 0.08
+# #1200: Seedream 4.5, per output picture; input pictures are free.
+SEEDREAM_IMAGE_FLAT_USD = 0.04
+# providers whose flat price does not depend on the job type
+IMAGE_PROVIDER_FLAT_USD = {"openai": OPENAI_IMAGE_FLAT_USD, "seedream": SEEDREAM_IMAGE_FLAT_USD}
 
 
 # Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M,
@@ -236,8 +242,8 @@ def image_call_cost(
 
 def get_credit_cost(job_type: str, provider_id: str) -> float:
     """Look up flat per-image cost for a given job type and provider."""
-    if provider_id == "openai":
-        return OPENAI_IMAGE_FLAT_USD
+    if provider_id in IMAGE_PROVIDER_FLAT_USD:
+        return IMAGE_PROVIDER_FLAT_USD[provider_id]
     cost = IMAGE_COST_TABLE.get((job_type, provider_id))
     return cost if cost is not None else _fallback("image", f"{job_type}/{provider_id}")
 

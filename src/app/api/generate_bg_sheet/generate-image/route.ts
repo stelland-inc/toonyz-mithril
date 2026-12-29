@@ -155,10 +155,10 @@ export async function POST(request: NextRequest) {
       ? `${negativePrompt.trim()}, ${BASE_NEGATIVE_PROMPT}`
       : BASE_NEGATIVE_PROMPT;
 
-    // 12-17: the text-to-video flow's place sheets are drawn by OpenAI (only that flow: its page sends the
+    // 12-17: the text-to-video flow's place sheets are drawn by OpenAI or Seedream (only that flow: its page sends the
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
-    if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider === "openai") {
+    if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider !== "gemini") {
       let home: { base64: string; mimeType: string } | null = null;
       const homeName = typeof body.homeName === "string" && body.homeName.trim() ? body.homeName.trim() : "the home";
       if (typeof body.homeReferenceUrl === "string" && body.homeReferenceUrl) {

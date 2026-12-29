@@ -19,3 +19,6 @@ GEMINI_IMAGE_FLASH_MODEL = "gemini-3.1-flash-image"
 # 12-17 (owner: "semua draw image termasuk di step 3 gunakan juga dari openAI"): the OpenAI image model every draw uses
 # when ``image_draw_provider`` is "openai" (benchmark X-2: about $0.07 per 1376x768 high picture).
 OPENAI_IMAGE_MODEL = "gpt-image-2.6-sunburst"
+
+# #1200: BytePlus Seedream 4.5, drawn when a picture task routes to "seedream". $0.04 per output picture.
+SEEDREAM_IMAGE_MODEL = "seedream-4-5-251128"
