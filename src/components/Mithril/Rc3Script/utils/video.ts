@@ -35,6 +35,21 @@ export const LINE_DOES_NOT_FIT = 'LINE_DOES_NOT_FIT';
  * `rc4_clip_story.HELD`. */
 export const PICTURE_AHEAD_OF_STORY = 'PICTURE_AHEAD_OF_STORY';
 
+/** Stage 6: the clip was stopped before it was paid for; a picture it needs is not ready. Mirrors `rc4_approved_clip.PICTURE_FIRST`. */
+export const CLIP_WAITS_FOR_PICTURE = 'CLIP_WAITS_FOR_PICTURE';
+/** Stage 6: stopped before it was paid for; its text would open otherwise than its approved picture. Mirrors `rc4_approved_clip.HOLD`. */
+export const CLIP_NOT_AS_APPROVED = 'CLIP_NOT_AS_APPROVED';
+
+/**
+ * Stage 6: the pictures a clip waits for: its own, and that of the shot it goes straight on from (as the plan recorded;
+ * without that record, the shot before it). Mirrors `rc4_approved_clip.waits_for`.
+ */
+export function rc3ClipWaitsFor(plan: Rc3VideoPlan, shotId: string, notReady: ReadonlySet<string>): string[] {
+  const ids = (plan.plan?.jobs ?? []).map((job) => job.shot_ids[0]);
+  const before = plan.goingOn ? plan.goingOn[shotId] : ids[ids.indexOf(shotId) - 1];
+  return [...new Set([shotId, before])].filter((id): id is string => Boolean(id) && notReady.has(id as string));
+}
+
 /**
  * 2026-12-15 (owner): Seedance's copyright filter refused the audio it made. The filter checks the output, which differs
  * each render, so the page asks to try again, in amber, not red. Mirrors `rc3_clip_generation`.
@@ -122,6 +137,8 @@ export function rc3ClipErrorText(clip: Rc3Clip | undefined, t: Translate): strin
   // Step 6 check: the worker's own line names the numbers only ("Recorded cost $15.25 reached the $15.00 cap").
   // Step 6 story audit: the picture the clip opens on already shows what only comes in during the shot.
   if (clip.error.code === PICTURE_AHEAD_OF_STORY) return t('rc3_video_error_picture_ahead');
+  if (clip.error.code === CLIP_WAITS_FOR_PICTURE) return t('rc4_clip_waits_error');
+  if (clip.error.code === CLIP_NOT_AS_APPROVED) return t('rc4_clip_held');
   if (clip.error.code === 'BUDGET_REACHED') return t('rc3_video_error_budget_reached');
   return jobFailureText(clip.error.message);
 }

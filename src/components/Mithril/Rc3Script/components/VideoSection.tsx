@@ -28,6 +28,7 @@ import {
   isRc3ClipCurrent,
   isRc3ClipPromptCurrent,
   isRc3FrameApproved,
+  rc3PicturesNotReady,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
   rc3ShotInputChanged,
@@ -75,15 +76,19 @@ import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
 import {
+  CLIP_WAITS_FOR_PICTURE,
   AUDIO_COPYRIGHT_REFUSED,
   isRc3PlanPromptEditable,
+  CLIP_NOT_AS_APPROVED,
   LINE_DOES_NOT_FIT,
+  rc3ClipWaitsFor,
   lipsyncBadge,
   promptDiffersFromModel,
   rc3ClipErrorText,
   rc3ClipRequestId,
   VOICE_PREPARE_FAILED,
 } from "../utils/video";
+import { ApprovedClipHeld, ClipTextWarning, ClipWaitsForPicture } from "./ApprovedClipNotes";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
 import { formatUsd, makeAgainEstimate, planClipsEstimate, revoiceEstimate, sumEstimates } from "../utils/clipCost";
 import { pageDateTime } from "../utils/pageDate";
@@ -315,6 +320,9 @@ interface ShotRowProps {
   plan: Rc3VideoPlan;
   beatTexts: Record<string, string>;
   canRedo: boolean;
+  /** Stage 6: the shots whose picture this clip waits for; empty while the server's switch is off. */
+  waitsFor: string[];
+  onGoStoryboard?: () => void;
   onRedo: (shotId: string) => void;
   /** Audio V5: re-voice the finished clip's line (shown only with the re-voice flag). */
   onRevoice?: (shotId: string) => void;
@@ -446,6 +454,8 @@ function ShotRow({
   plan,
   beatTexts,
   canRedo,
+  waitsFor,
+  onGoStoryboard,
   onRedo,
   onRevoice,
   onPickDraw,
@@ -467,6 +477,7 @@ function ShotRow({
   const { t } = useLanguage();
   const config = useRc3Config();
   const voiceIdentity = Boolean(config?.voiceIdentity);
+  const ownPictures = Boolean(config?.clipFromApproved);
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3ClipStatus = clip?.status ?? "queued";
@@ -475,6 +486,14 @@ function ShotRow({
   const edited = promptDiffersFromModel(plan, shotId);
   // A clip made from an older prompt gets its own label; the frame label stays for the other
   // reasons (#998 D3). The clip's storyboard digest is not compared (#1026 S6).
+  // Stage 6: what this text says otherwise than the approved positions, as found when it was edited or last sent; of the
+  // picture and the text the shot has now only.
+  const textWarnings =
+    clip?.approvedClip && clip.providerPrompt === currentPrompt && clip.frameImageKey === frame?.imageKey
+      ? clip.approvedClip.instruction
+      : edited && plan.promptWarnings?.[shotId]?.imageKey === frame?.imageKey
+        ? plan.promptWarnings?.[shotId]?.found
+        : undefined;
   const olderPrompt = Boolean(clip?.videoUrl && !isRc3ClipPromptCurrent(clip, plan));
   const stale = Boolean(
     clip?.videoUrl &&
@@ -661,6 +680,9 @@ function ShotRow({
               ) : status === "failed" && error ? (
                 <span className="flex flex-col items-center gap-3">
                   <span className="text-status-failed">{error}</span>
+                  {typeof clip?.error === "object" && clip.error?.code === CLIP_NOT_AS_APPROVED && (
+                    <ApprovedClipHeld found={clip.approvedClip?.found} shotId={shotId} />
+                  )}
                   {typeof clip?.error === "object" && clip.error?.code === "BUDGET_REACHED" && (
                     <Button variant="outline" size="sm" onClick={() => requestFix({ stage: 44, id: "plan-cost-limit" })}>
                       {t("rc3_video_limit_change")}
@@ -751,6 +773,8 @@ function ShotRow({
             </p>
           )}
         </div>
+
+        <ClipWaitsForPicture shotId={shotId} waitsFor={waitsFor} onGoStoryboard={onGoStoryboard} />
 
         {/* Make it again, or re-voice it */}
         <div className="flex flex-wrap items-center gap-2">
@@ -1041,6 +1065,7 @@ function ShotRow({
               onSave={(tag) => onSaveDelivery(jobId, tag)}
             />
           )}
+          {ownPictures && <ClipTextWarning found={textWarnings} edited={edited} shotId={shotId} />}
           {edited && <ClipPromptOriginal plan={plan} shotId={shotId} />}
           {edit && <PromptEditErrors edit={edit} shotId={shotId} />}
         </section>
@@ -1068,6 +1093,8 @@ interface PlanDetailProps {
   onChangeVoice?: (variantId: string) => void;
   /** The session user, recorded by the server as who checked a voice; null hides the voice check. */
   approver?: { id: string; name: string } | null;
+  /** Opens the Storyboard step, where a picture a clip waits for is drawn or approved. */
+  onGoStoryboard?: () => void;
   /** #1120: the shots a clip was refused for; empty once a submit goes through. */
   onNotReady: (notReady: Rc3NotReadyShot[]) => void;
 }
@@ -1085,6 +1112,7 @@ function PlanDetail({
   speakerVoices,
   onChangeVoice,
   approver = null,
+  onGoStoryboard,
   onNotReady,
 }: PlanDetailProps) {
   const { t } = useLanguage();
@@ -1167,13 +1195,32 @@ function PlanDetail({
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
   const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
-  const canGenerate = clipsState === "ready" && plan.status === "ready" && current && approved && !submitting && !anyInFlight;
+  // Stage 6 (the server's switch): a clip waits for its own picture and that of the shot it goes straight on from, not for
+  // every one. Off, nothing waits here and `approved` counts them all, as before.
+  const ownPictures = Boolean(planConfig?.clipFromApproved);
+  const notReady = ownPictures ? rc3PicturesNotReady(storyboard, frames, direction.stagingRecord, assetSources, sceneTexts) : new Set<string>();
+  // The server may know of a picture that is not ready for a reason this page does not: such a clip waits until a picture changes.
+  const picturesNow = frames.map((f) => `${f.shotId}:${f.imageKey}:${f.approval?.imageKey}`).join("|");
+  const [refusedFor, setRefusedFor] = useState<{ pictures: string; shots: string[] }>({ pictures: "", shots: [] });
+  const waitsFor = (id: string) => {
+    if (!ownPictures) return [];
+    const known = rc3ClipWaitsFor(plan, id, notReady);
+    return known.length === 0 && refusedFor.pictures === picturesNow && refusedFor.shots.includes(id) ? [id] : known;
+  };
+  const noteRefused = (id: string, code?: string) => {
+    if (code !== CLIP_WAITS_FOR_PICTURE) return;
+    setRefusedFor((before) => ({ pictures: picturesNow, shots: [...(before.pictures === picturesNow ? before.shots : []), id] }));
+  };
+  const waits = (id: string) => waitsFor(id).length > 0;
+  const picturesOk = ownPictures || approved;
   // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
   const inputCauses = rc3ShotInputChanged(plan, storyboard, direction, run.script);
   const changedShots = new Set(Object.keys(inputCauses).filter((id) => inputCauses[id].length > 0));
   const nextShot =
-    shotIds.find((id) => clipByShot.get(id)?.status !== "done" && !changedShots.has(id)) ??
-    shotIds.find((id) => !changedShots.has(id));
+    shotIds.find((id) => clipByShot.get(id)?.status !== "done" && !changedShots.has(id) && !waits(id)) ??
+    shotIds.find((id) => !changedShots.has(id) && !waits(id));
+  const canGenerate =
+    clipsState === "ready" && plan.status === "ready" && current && picturesOk && (!ownPictures || Boolean(nextShot)) && !submitting && !anyInFlight;
   const clipCurrent = (clip: Rc3Clip, frame: Rc3Frame) =>
     isRc3ClipCurrent(clip, frame, storyboard, plan, {
       assetSources,
@@ -1185,12 +1232,14 @@ function PlanDetail({
       clips,
     });
   // #1027 S16: a done clip that is still current and has no note is kept; the rest are rendered.
-  const keptCount = shotIds.filter((id) => {
+  const kept = (id: string) => {
     const clip = clipByShot.get(id);
     const frame = frames.find((f) => f.shotId === id);
     return Boolean(clip?.status === "done" && clip.videoUrl && frame && !changedShots.has(id) && clipCurrent(clip, frame));
-  }).length;
-  const toRenderCount = shotIds.length - keptCount - shotIds.filter((id) => changedShots.has(id)).length;
+  };
+  const keptCount = shotIds.filter(kept).length;
+  const toRenderCount = shotIds.filter((id) => !kept(id) && !changedShots.has(id) && !waits(id)).length;
+  const waitingCount = shotIds.filter(waits).length;
   const spent = spentUsd(clips);
   const plannedClipsUsd = planClipsEstimate(planConfig?.clipCost, plan.plan?.jobs);
   const beatTexts = beatTextById(run.script);
@@ -1205,7 +1254,7 @@ function PlanDetail({
   // shot with no clip or a failed one, skipping shots whose input changed. The paid dialog shows this number.
   const unmade = (id: string) => {
     const clip = clipByShot.get(id);
-    return (!clip || clip.status === "failed") && !changedShots.has(id);
+    return (!clip || clip.status === "failed") && !changedShots.has(id) && !waits(id);
   };
   const chainShots = (from: string): string[] => {
     const start = shotIds.indexOf(from);
@@ -1239,6 +1288,7 @@ function PlanDetail({
     if (!nextShot) return;
     setSubmitting(true);
     setClipError(null);
+    const shotId = nextShot;
     const chain = chainShots(nextShot);
     const response = await submitJob(nextShot, true, undefined, {
       ...(audioMode ? { audioMode } : {}),
@@ -1246,6 +1296,7 @@ function PlanDetail({
       ...withEstimate(estimateFor(chain)),
     });
     setSubmitting(false);
+    noteRefused(shotId, response.code);
     setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
     onNotReady(response.notReady ?? []);
     showRefusal(response);
@@ -1279,6 +1330,7 @@ function PlanDetail({
     const response = estimate
       ? await submitJob(shotId, false, undefined, withEstimate(estimate))
       : await submitJob(shotId, false);
+    noteRefused(shotId, response.code);
     onNotReady(response.notReady ?? []);
     showRefusal(response, shotId);
   };
@@ -1472,6 +1524,12 @@ function PlanDetail({
             </div>
           )}
         </div>
+
+        {waitingCount > 0 && (
+          <p className="text-sm text-status-draft" data-testid="clips-waiting">
+            {interpolate(t("rc4_clip_waits_count"), { n: waitingCount })}
+          </p>
+        )}
 
         {jobs.length > 0 && (
           <div className="space-y-2" data-testid="video-overall-progress">
@@ -1796,7 +1854,9 @@ function PlanDetail({
                     direction={direction}
                     plan={plan}
                     beatTexts={beatTexts}
-                    canRedo={clipsState === "ready" && plan.status === "ready" && current && approved && !submitting}
+                    canRedo={clipsState === "ready" && plan.status === "ready" && current && picturesOk && !waits(shotId) && !submitting}
+                    waitsFor={waitsFor(shotId)}
+                    onGoStoryboard={onGoStoryboard}
                     onRedo={handleRedo}
                     onRevoice={handleRevoice}
                     onPickDraw={handlePickDraw}
@@ -1948,6 +2008,7 @@ export function VideoSection({
   onGoStoryboard,
 }: VideoSectionProps) {
   const { t } = useLanguage();
+  const config = useRc3Config();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   // Whether `plans` is the answer: before it, an empty list is not "none", and building one could pay twice.
   const [readState, setReadState] = useState<ReadState>("loading");
@@ -2003,7 +2064,23 @@ export function VideoSection({
     undefined,
     rc3SceneTextsForRun(run, direction.direction)
   );
-  if (!approved && plans.length === 0) return null;
+  if (!approved && plans.length === 0) {
+    // Stage 6: only reached with some pictures ready; planning still needs every one, so the page says so.
+    if (!config?.clipFromApproved || readState !== "ready") return null;
+    return (
+      <div
+        className="flex flex-wrap items-center gap-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 p-4 text-sm text-ink"
+        data-testid="video-plan-needs-pictures"
+      >
+        <span className="min-w-0 flex-1">{t("rc4_clip_plan_needs_all")}</span>
+        {onGoStoryboard && (
+          <Button variant="outline" size="sm" onClick={onGoStoryboard}>
+            {t("rc4_clip_waits_go")}
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   const selected =
     plans.find((plan) => plan.id === selectedId) ??
@@ -2153,6 +2230,7 @@ export function VideoSection({
             speakerVoices={speakerVoices}
             onChangeVoice={onChangeVoice}
             approver={approver}
+            onGoStoryboard={onGoStoryboard}
             onNotReady={setNotReady}
           />
         )

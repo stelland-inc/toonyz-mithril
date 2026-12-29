@@ -443,6 +443,17 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_direction_rewrite.py::undone": (CONSUMER, None, "_evaluated"),
     "app/services/rc4_direction_rewrite.py::afterwards": (CONSUMER, None, "after_direction, the shadow record"),
     "app/services/rc4_scene_restage.py::_settle_words": (CONSUMER, None, "worked_out and undone"),
+    # Spatial ownership, stage 6 (rc4_clip_from_approved_enabled): a clip told by the positions its first picture was drawn from.
+    C + "rc4_approved_clip.py::of_shot": (AGREEMENT, None, "the approved picture, with the walked start and end beside Direction's data"),
+    C + "rc4_approved_clip.py::loaded": (CONSUMER, None, "of_shot, and the loaded scene"),
+    C + "rc4_approved_clip.py::opened": (CONSUMER, None, "rc4_approved_picture.opened"),
+    C + "rc4_approved_clip.py::_as_framed": (STRUCTURAL, None, "the approved side and depth, in STAGING's own words"),
+    C + "rc4_approved_clip.py::staging": (STRUCTURAL, None, "the finished STAGING text and the record"),
+    C + "rc4_approved_clip.py::facts": (STRUCTURAL, None, "06's facts and the record"),
+    C + "rc4_approved_clip.py::warnings": (CONSUMER, None, "of_shot, for the shots whose instruction was edited"),
+    "app/api/routes/rc3_video_request_jobs.py::edit_rc3_video_prompt": (CONSUMER, None, "rc4_approved_clip.warnings"),
+    W + "rc3_clip_generation.py::_start_shot": (STRUCTURAL, None, "_start_next, after a clip whose picture is not ready"),
+    C + "rc4_approved_clip.py::_doors_in": (AGREEMENT, None, "the staged arrival of who comes in later: by which opening"),
     # Spatial ownership, stage 5 (rc4_picture_from_approved_enabled): the first picture drawn from the approved positions.
     C + "rc4_approved_picture.py::of_shot": (AGREEMENT, None, "the walked start beside Direction's data; events only for who is just arriving in the first picture"),
     C + "rc4_approved_picture.py::of_direction": (CONSUMER, None, "of_shot, for every shot"),

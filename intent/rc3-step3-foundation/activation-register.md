@@ -3052,7 +3052,51 @@ and could move somebody or open a door that was approved otherwise.
 - "The camera cannot show somebody" holds the drawing and has no "draw it anyway": that is the owner's choice to add.
 - The guard reads no free text, and does not check which way somebody faces, what they hold, or the camera's side of a door.
 - The page's question about an edited sentence comes after that sentence was translated (a small text call), and it is translated again on "no".
-- Clips (step 6) still read the words. That is a later stage.
+- Clips (step 6) still read the words. That is stage 6A to 6C, below.
+
+## Spatial ownership, stage 6A to 6C: the clip from the approved positions (`rc4_clip_from_approved_enabled`)
+
+Built 2026-12-29 behind `rc4_clip_from_approved_enabled`, **off in every environment and in no quality profile**. It does nothing unless
+`rc4_picture_from_approved_enabled` (with all it needs), `rc4_staging_versions_enabled`, `rc3_scene_graph_enabled` and
+`rc4_story_in_clips_enabled` are on too. Before it, a clip read the staging again beside its approved picture, and told somebody who comes in during
+the shot as already standing there.
+
+- **6A, the record** (`app/core/rc4_approved_clip.py`): of each shot whose picture was drawn as approved, who is there when it opens, who comes in
+  later and by which door, and what is different when it ends (only where Direction and Staging agree on it). A shot whose picture was drawn the
+  older way is told as before.
+- **6B, the text**: the clip's staging text and the facts of prompt 06 come from it. An instruction a person edited is not written over; the page says
+  where it speaks against the approved positions.
+- **6C, the guard and the page**: the finished text is read back before anything is paid. Sides swapped, a person missing, too early or not of the
+  shot, or a door in another state stops the clip. One step aside is only recorded. A clip waits for its own picture and for that of the shot it goes
+  straight on from, not for every picture; the final video still needs every one (both the owner's decisions of 2026-12-29). After the clip two more
+  questions are asked and only shown; nothing is made again for them.
+
+| Item | State on 2026-12-29 |
+|---|---|
+| Off | The staging text and every measured value of 94 stored shots are the same as before the change |
+| On, the same 94 shots | Nobody told as there too early (11 were), nobody held for a picture that is right, no side or depth told otherwise; the text is 191 words in the middle (200 before) |
+| Faults put in on purpose | 519 of 519 held; none of the 94 right shots held |
+| Real models and video | **None.** Whether the video model keeps to the text is stage 6D's paid test |
+
+| Independent review | 2026-12-29, two rounds: NOT READY (five High, four Medium), all fixed, then **READY to merge with the switch off**. Its two new Mediums and most Lows were fixed after it and not read again |
+
+The seven stories of that measurement were also used to build stage 5, so they are not independent evidence.
+
+The review changed: people whose names begin alike or are the same keep their own lines; the clip is told that the approved positions win on its
+opening and the story on what happens; a render already paid for is finished, and no other is bought with a text that is held; somebody behind a shut
+door does not hold the clip; the page knows a picture drawn from older positions; the short video text (`rc4_compact_prompt_enabled`) is not used for
+these clips.
+
+**Accepted, with the reason:**
+
+- The instruction the model wrote is compared with the positions, recorded and told on the page, but does not hold the clip. Whether it should is the
+  owner's choice.
+- An instruction that names somebody in Korean only is not compared (the staging names are English).
+- A clip the server refused for a reason the page does not know waits until a picture changes or the page is opened again.
+- A clip that was finished because it was already paid for keeps the finding in its record; the page does not show it on a finished clip.
+- A shot whose own words tell the opening otherwise than the approved positions is not noted on the clip; Step 4 is where that is asked.
+
+**Before it is turned on:** the paid test of 6D (old and new side by side), and a look at the page in a real browser.
 
 ## Three script rules (`rc4_script_scene_rules_enabled`)
 

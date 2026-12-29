@@ -435,6 +435,8 @@ def history_entry(previous: dict[str, Any], cast: bool = False) -> dict[str, Any
         entry[LEFT_FOR_LATER] = previous[LEFT_FOR_LATER]
     if previous.get(STAGING_SHOT) is not None:
         entry[STAGING_SHOT] = previous[STAGING_SHOT]
+    if previous.get(APPROVED_PICTURE) is not None:
+        entry[APPROVED_PICTURE] = previous[APPROVED_PICTURE]
     return entry
 
 
@@ -443,6 +445,8 @@ def history_entry(previous: dict[str, Any], cast: bool = False) -> dict[str, Any
 LEFT_FOR_LATER = "notYetInPicture"
 # Stage 2F (``rc4_staging_versions.STAMP``): the Staging a picture was drawn from. It names its picture too, so likewise.
 STAGING_SHOT = "stagingShot"
+# Stage 5 (``rc4_approved_picture``): whether a picture was drawn as approved in Step 4. It names its picture too, so likewise.
+APPROVED_PICTURE = "approvedPicture"
 # Fields that describe one draw of a frame, not the frame.
 DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa", "envTrace", "runConfig")  # R0: what each draw used
 # CC-8 (character consistency audit G-09; rc4_cast_integrity_enabled): the people a draw was drawn from (its references,
@@ -516,6 +520,7 @@ def restore_frame(
         **({"imageModel": entry.get("imageModel")} if "imageModel" in entry or frame.get("imageModel") else {}),
         **({LEFT_FOR_LATER: entry.get(LEFT_FOR_LATER)} if LEFT_FOR_LATER in entry or frame.get(LEFT_FOR_LATER) else {}),
         **({STAGING_SHOT: entry.get(STAGING_SHOT)} if STAGING_SHOT in entry or frame.get(STAGING_SHOT) else {}),
+        **({APPROVED_PICTURE: entry.get(APPROVED_PICTURE)} if APPROVED_PICTURE in entry or frame.get(APPROVED_PICTURE) else {}),
     }
 
 

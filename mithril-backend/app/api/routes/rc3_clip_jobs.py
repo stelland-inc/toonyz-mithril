@@ -17,7 +17,7 @@ from app.api.rc3_access import (
 )
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
-from app.core import rc3_auto_start, rc3_video
+from app.core import rc3_auto_start, rc3_video, rc4_approved_clip
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -99,6 +99,7 @@ async def submit_rc3_clip_job(
                 "sheets_changed",
                 "step3_changed",  # CC-3
                 "staging_not_approved",  # stage 2F
+                rc4_approved_clip.REFUSED,  # stage 6
                 "direction_changed",
             )
             else status.HTTP_404_NOT_FOUND
@@ -109,6 +110,8 @@ async def submit_rc3_clip_job(
             detail = rc3_auto_start.refusal_detail(
                 refused.reason, str(refused), None,
                 {"notReady": refused.not_ready or [], "review": refused.review or []})
+        if refused.reason == rc4_approved_clip.REFUSED:
+            detail = {"code": rc4_approved_clip.PICTURE_FIRST, "message": str(refused)}
         raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_clip_job.kiq(job.id)

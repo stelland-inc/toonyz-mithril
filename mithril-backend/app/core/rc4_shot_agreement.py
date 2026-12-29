@@ -765,15 +765,18 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
 
 
 def loaded(direction_doc: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None,
-           said_names: dict[str, str] | None, approved: bool = False) -> dict[str, Any] | None:
+           said_names: dict[str, str] | None, approved: bool | set[str] = False) -> dict[str, Any] | None:
     """The Direction every step after Step 4 reads: a person's edits of the shown words, then ``agreed``, with the names the
     words use (``SAID_NAMES``, for the place plan's camera; never stored). ``approved`` (stage 5, a picture's readers only): with the
-    first pictures approved in Step 4, read before those edits: words changed on the storyboard page move nobody."""
+    first pictures approved in Step 4, read before those edits: words changed on the storyboard page move nobody. A set (stage 6, a
+    clip's readers): those of these shots only."""
     pictures: dict[str, Any] = {}
     if approved:
         from app.core import rc4_approved_picture  # noqa: PLC0415 - as above
 
         pictures = rc4_approved_picture.of_direction(direction_doc)
+        if approved is not True:
+            pictures = {k: p for k, p in pictures.items() if k in approved}
     direction_doc = rc4_frame_words.with_edits(direction_doc, storyboard_doc)
     made = agreed({**direction_doc, rc3_first_picture.PICTURES: pictures} if pictures else direction_doc, said_names)
     return {**made, SAID_NAMES: said_names} if isinstance(made, dict) and said_names else made

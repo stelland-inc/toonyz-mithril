@@ -39,6 +39,7 @@ from app.core import (
     rc3_script,
     rc3_step5_request_fixes,
     rc3_video,
+    rc4_approved_clip,
     rc4_approved_look,
     rc4_clip_joins,
     rc4_clip_story,
@@ -249,14 +250,19 @@ async def process_rc3_video_request(job_id: str) -> dict:
             return await fail("invalid_request", "RC3 run, direction, storyboard or plan document not found")
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to film")
+        from_approved = rc4_approved_clip.enabled(settings)  # stage 6: as the clips are told (``rc4_approved_clip``)
+        frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id) if from_approved else []
         if rc4_shot_agreement.enabled(settings):
-            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc,
-                                                      rc3_script.entity_names(run.get("storyPack") or {}))
+            read = (direction_doc, storyboard_doc, rc3_script.entity_names(run.get("storyPack") or {}))
+            direction_doc = rc4_approved_clip.loaded(*read, frames) if from_approved else rc4_shot_agreement.loaded(*read)
         if settings.rc3_place_plan_enabled:
             direction_doc = rc3_camera_side.with_stands(direction_doc)  # as the keyframes were drawn
+        if from_approved:
+            direction_doc = rc4_approved_clip.opened(direction_doc)
 
         # The submit route checked this; the PD may have redrawn a frame since it was queued.
-        frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
+        if not from_approved:
+            frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
         sources = await live_asset_sources(runs, project_id, direction_doc)
         doubles_only = await rc3_places_service.doubles_only_images(runs, project_id, frames)
         staged = rc4_staging_versions.staged(direction_doc)  # stage 2F; None: nothing more is compared
@@ -626,7 +632,10 @@ async def process_rc3_video_request(job_id: str) -> dict:
                     keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
                 if settings.rc4_story_in_clips_enabled:  # here, where an object is called what the facts call it
                     facts = rc4_clip_story.facts_as_approved(
-                        facts, direction_doc, rc3_script.entity_names(run.get("storyPack") or {}))
+                        facts, direction_doc, rc3_script.entity_names(run.get("storyPack") or {}),
+                        **({"later_in": rc4_approved_clip.later_in} if from_approved else {}))
+                    if from_approved:
+                        facts = rc4_approved_clip.facts(facts, direction_doc)
             await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
                                              **({"transient": rc3_step5_request_fixes.dropped(fixes)}
                                                 if fixes is not None else {})}})

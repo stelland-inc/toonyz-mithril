@@ -125,6 +125,8 @@ export interface Rc3ServerConfig {
   directionRewrite?: boolean;
   /** Stage 4D: a scene can be divided into shots again as was decided. Sent only while on. */
   sceneSplit?: boolean;
+  /** Stage 6: a clip waits for its own picture, not for every one, and follows the approved positions. Sent only while on. */
+  clipFromApproved?: boolean;
   /** #1059: the advisory meaning review beside the script approval. */
   semanticReview?: boolean;
   /** #1072: the script editor offers correction-category chips (the server keeps and checks the choice). */

@@ -85,7 +85,8 @@ async def submit_rc3_cut_job(
     except Rc3StoryboardRefused as refused:
         # CC-3: a cut of a direction whose approved Step 3 records changed is a conflict, not a missing plan.
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT if refused.reason == "step3_changed" else status.HTTP_404_NOT_FOUND,
+            status_code=status.HTTP_409_CONFLICT if refused.reason in ("step3_changed", "storyboard_not_approved")
+            else status.HTTP_404_NOT_FOUND,
             detail=rc4_step3_staleness.http_detail(refused.reason, str(refused)),  # Phase A review M-3
         ) from refused
 

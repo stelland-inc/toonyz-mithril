@@ -113,7 +113,7 @@ describe('useRc3StepOverview', () => {
   it('reads the step pickers at depth 3 with the step picks, then the plan, clips and exports of the plan in use', () => {
     const selection = { ...EMPTY_RC3_SELECTION, runId: 'r1', planId: 'pl1' };
     const { result } = render(true, selection);
-    expect(upstream.calls[0]).toEqual(['p1', true, 3, selection, story]);
+    expect(upstream.calls[0]).toEqual(['p1', true, 3, selection, story, false]);
     expect(subs.plans).toHaveBeenCalledTimes(1);
     expect(subs.clips.mock.calls[0].slice(0, 5)).toEqual(['p1', 'r1', 'd1', 's1', 'pl1']);
     expect(subs.cuts).toHaveBeenCalledTimes(1);

@@ -7385,6 +7385,20 @@ export const TRANSLATIONS = {
   rc3_image_model_hint: { ko: "새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.", en: "Only new pictures change. Mixing models can change the style." },
   rc3_image_model_switch: { ko: "Nano Banana로 바꾸기", en: "Switch to Nano Banana" },
   rc3_drawn_with: { ko: "{model}(으)로 그린 그림", en: "Drawn with {model}" },
+  rc4_clip_waits_own: { ko: "이 샷의 그림이 아직 준비되지 않아서 영상을 만들 수 없습니다. 스토리보드에서 그림을 그리거나 승인해 주세요.", en: "This shot's picture is not ready, so its video cannot be made yet. Draw or approve the picture in Storyboard." },
+  rc4_clip_waits_before: { ko: "이 영상은 {shot}에서 바로 이어지는데, 그 그림이 아직 준비되지 않았습니다.", en: "This video goes straight on from {shot}, whose picture is not ready." },
+  rc4_clip_waits_go: { ko: "스토리보드로 가기", en: "Go to Storyboard" },
+  rc4_clip_waits_count: { ko: "그림을 기다리는 영상: {n}개. 그림이 준비된 영상은 지금 만들 수 있고, 최종 영상은 모든 그림이 승인된 뒤에 만들 수 있습니다.", en: "Videos waiting for a picture: {n}. A video whose picture is ready can be made now; the final video needs every picture approved." },
+  rc4_clip_waits_error: { ko: "이 영상에 필요한 그림이 아직 준비되지 않아서 만들지 않았습니다. 스토리보드에서 그림을 그리거나 승인한 뒤 다시 만들어 주세요. 비용은 들지 않았습니다.", en: "Not made: a picture this video needs is not ready. Draw or approve it in Storyboard, then make the video again. Nothing was charged." },
+  rc4_clip_plan_needs_all: { ko: "영상 계획을 만들려면 먼저 모든 그림을 승인해야 합니다.", en: "Every picture has to be approved before the videos can be planned." },
+  rc4_clip_held: { ko: "영상이 승인한 그림과 다르게 시작될 뻔해서 만들지 않았습니다. 비용은 들지 않았습니다. 4단계(연출)에서 이 샷의 위치를 확인해 주세요.", en: "Not made: the video would have started differently from its approved picture. Nothing was charged. Check the positions of this shot in step 4 (Direction)." },
+  rc4_clip_found_missing: { ko: "{who}: 승인한 그림에는 처음부터 있지만, 영상 설명에는 없습니다.", en: "{who} is there from the start in the approved picture, but not in the video's text." },
+  rc4_clip_found_too_early: { ko: "{who}: 샷 도중에 나와야 하는데, 처음부터 있는 것으로 되어 있습니다.", en: "{who} should come in during the shot, but the text has them there from the start." },
+  rc4_clip_found_not_in_it: { ko: "{who}: 이 샷에 나오지 않는데, 있는 것으로 되어 있습니다.", en: "{who} is not in this shot, but the text has them in it." },
+  rc4_clip_found_swapped: { ko: "{who}: 승인한 위치는 화면 {approved}인데, {told}(으)로 되어 있습니다.", en: "{who} was approved on the {approved} of the picture, but the text says {told}." },
+  rc4_clip_found_door: { ko: "{door}: 승인한 상태는 '{approved}'인데, '{told}'(으)로 되어 있습니다.", en: "{door}: approved as \"{approved}\", but the text says \"{told}\"." },
+  rc4_clip_text_warning: { ko: "직접 고친 영상 설명이 승인한 위치와 다릅니다. 고친 내용은 그대로 두었으니 확인해 주세요.", en: "The text you edited says something different from the approved positions. Your words were kept; please check them." },
+  rc4_clip_text_warning_ai: { ko: "AI가 쓴 영상 설명에 승인한 위치와 다른 내용이 있습니다. 영상에서 다르게 보이면 설명을 고친 뒤 다시 만들어 주세요.", en: "The AI's text for this video says something different from the approved positions. If the video looks wrong, change the text and make it again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

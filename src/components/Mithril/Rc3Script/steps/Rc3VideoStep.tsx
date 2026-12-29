@@ -4,6 +4,7 @@ import { Film } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
 import { useRc3SpeakerVoices } from '../hooks/useRc3SpeakerVoices';
@@ -16,7 +17,9 @@ import { useRc3Step } from './useRc3Step';
 export default function Rc3VideoStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
+  // Stage 6 (the server's switch): a clip waits for its own picture, so a storyboard with some pictures open can be used.
+  const ownPictures = Boolean(useRc3Config()?.clipFromApproved);
+  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState, ownPictures);
   const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
   // S3-007 R-M3: the direction picker's options, also used to name the direction shown instead of one left out.
   const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));

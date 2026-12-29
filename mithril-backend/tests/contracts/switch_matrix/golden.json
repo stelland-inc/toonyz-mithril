@@ -135034,6 +135034,14 @@
    },
    "with": {}
   },
+  "rc4_clip_from_approved_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc4_clip_from_approved_enabled": true
+   },
+   "with": {}
+  },
   "rc4_clip_joins_enabled": {
    "changed": {
     "frame.draw.SH002.call04.image": "039987a6590939d24577d8cde125dcbf09792ddaee7f8f13bc435b1e395d9d52",

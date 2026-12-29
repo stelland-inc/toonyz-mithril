@@ -329,6 +329,10 @@ SWITCHES: tuple[S, ...] = (
     # owner's paid check.
     S("rc4_picture_from_approved_enabled", "E", "the first picture is laid out from the positions approved in Step 4, held before anything "
       "is paid where its plan differs, and Direction also says in which room its camera stands"),
+    # Spatial ownership, stage 6 (2026-12-29): off and on, tests/test_rc4_approved_clip.py. Never turned on anywhere before the owner's
+    # paid check.
+    S("rc4_clip_from_approved_enabled", "E", "a clip is told by the positions its first picture was drawn from, held before anything is "
+      "paid where its text would open otherwise, and waits for its own picture only"),
     # Consistency audit (2026-12-24): off and on, tests/test_rc4_position_names.py. Never turned on anywhere before the owner's paid
     # check.
     S("rc4_position_names_enabled", "E", "v4 staging also says which of its zones and openings the room and door names in Direction's "
@@ -806,6 +810,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Spatial ownership, stage 5: it acts only on a Direction with stage 3's positions, which the matrix's episodes do not have.
     # Its requests are tests/test_rc4_approved_picture.py.
     "rc4_picture_from_approved_enabled",
+    # Stage 6: only with the one above, and for a picture drawn so. Its texts are tests/test_rc4_approved_clip.py.
+    "rc4_clip_from_approved_enabled",
     # Spatial ownership, stage 3: read by the 03 handler, which the matrix does not drive. Its off and on requests are
     # tests/test_rc4_direction_positions.py.
     "rc4_direction_positions_enabled",

@@ -16,7 +16,8 @@ from app.api.rc3_access import (
     require_series_of_project_access,
 )
 from app.api.rc3_spend import enforce_spend
-from app.core import rc3_auto_start, rc3_video
+from app.config import get_settings
+from app.core import rc3_auto_start, rc3_video, rc4_approved_clip
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -270,6 +271,16 @@ async def edit_rc3_video_prompt(
         plan_doc, plan, direction.get("direction") or {}, run.get("script") or {}, refresh_ids
     )
 
+    # Stage 6: a person's words are never written over; what they say otherwise than the approved positions is told on the page.
+    warnings: dict[str, dict | None] | None = None
+    if rc4_approved_clip.enabled(get_settings()):
+        try:
+            warnings = rc4_approved_clip.warnings(
+                direction, run, await service.list_frames(*args, request.storyboard_id), new_generation, plan, refresh_ids)
+        except Exception:  # a note only: their words are saved whatever becomes of it
+            logger.exception("[RC3-VIDEO-REQUEST] The edited instruction could not be compared with the approved positions")
+            warnings = dict.fromkeys(refresh_ids)
+
     try:
         new_revision = await service.apply_prompt_edit(
             *args,
@@ -290,6 +301,7 @@ async def edit_rc3_video_prompt(
             frame_prompts=frame_prompts,
             shot_contexts=shot_contexts,
             new_plan=new_plan,
+            **({"prompt_warnings": warnings} if warnings is not None else {}),
         )
     except Rc3PromptEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
