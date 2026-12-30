@@ -22,7 +22,7 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 RETENTION_SEC = 48 * 3600
-PROVIDERS = ("gemini", "elevenlabs", "ark")
+PROVIDERS = ("gemini", "elevenlabs", "ark", "dashscope")
 
 
 def _bucket(moment: datetime) -> str:

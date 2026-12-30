@@ -5,7 +5,7 @@ RC3 preflight: are the provider keys set and accepted? (audio design §5 L6; ops
 Free: each check is an authenticated GET that bills nothing. The checks live in
 app/services/provider_readiness.py, which Generate also runs (audit P0.1).
 - Gemini: list models.
-- Ark (Seedance): the status of a task id that does not exist (404 = the key is fine, 401/403 = not).
+- The RC3 video model (RC3_VIDEO_PROVIDER), Ark (Seedance) or DashScope (HappyWan): the status of a task id that does not exist (404 = the key is fine, 401/403 = not).
 - ElevenLabs: the account (`/v1/user`).
 
 Prints one line per provider and exits 1 when any key is missing or refused, so it can run
@@ -29,11 +29,13 @@ async def check(settings) -> dict[str, str]:
     """One line per provider: the same checks Generate runs (app/services/provider_readiness.py)."""
     import httpx
 
+    from app.services.credits import video_provider_id
     from app.services.provider_readiness import _check_live
 
     out: dict[str, str] = {}
+    video = "dashscope" if video_provider_id(settings) == "happywan" else "ark"
     async with httpx.AsyncClient() as client:
-        for provider in ("gemini", "ark", "elevenlabs"):
+        for provider in ("gemini", video, "elevenlabs"):
             record = await _check_live(provider, settings, client)
             out[provider] = record["status"] + (f" ({record['reason']})" if record.get("reason") else "")
     return out

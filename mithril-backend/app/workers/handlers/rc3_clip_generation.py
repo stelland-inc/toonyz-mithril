@@ -4,7 +4,7 @@ Orchestration only; the pure logic is `app/core/rc3_video.py`. One job generates
 silent clip: the shot's approved frame is reference slot 1 and the sheets of its assets follow,
 the `provider_prompt` from the `ready` plan goes out as written, audio is off (D4-D6).
 
-``SeedanceProvider`` is called directly; A's video job and its clip docs are not touched. Every
+The video model's provider (``SeedanceProvider`` or, #1216, ``HappyWanProvider``) is called directly; A's video job and its clip docs are not touched. Every
 completed render is booked on the credits ledger (#1014) as soon as its poll returns, at the
 token cost, or at a duration estimate flagged ``estimated`` when Seedance sent no token count;
 the clip doc's own ``costUsd`` (and so the cap) is unchanged. The clip doc is
@@ -102,6 +102,7 @@ from app.prompts.rc3_shot_rules import (
     ONE_CONTINUOUS_SHOT,
     named_speak_prompt,
 )
+from app.providers.happywan import HAPPYWAN_MODEL, HappyWanProvider
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.core import credit_limit
 from app.runtime import progress
@@ -118,8 +119,11 @@ from app.services import rc4_step3_staleness, video_frames
 from app.services import picture_price
 from app.services import rc3_places as rc3_places_service
 from app.services.credits import (
+    HAPPYWAN_PRICE_PER_SECOND,
     SEEDANCE_ESTIMATE_PER_SECOND,
+    clip_reserve_usd_per_sec,
     get_seedance_token_cost,
+    video_provider_id,
 )
 from app.services.firestore import (
     get_id_converter_service,
@@ -356,7 +360,19 @@ def _job_error_code(code: str) -> str:
     ) else "provider_error"
 
 
-def _render_ledger(job: Any, tokens: int | None, task_id: str | None, duration_sec: Any) -> Any:
+def _video_model(provider_id: str) -> str:
+    return HAPPYWAN_MODEL if provider_id == "happywan" else SEEDANCE_MODEL
+
+
+def _render_cost(provider_id: str, tokens: int | None, duration_sec: Any) -> float | None:
+    """What a finished render cost; None when it cannot be told (Seedance with no token count)."""
+    if provider_id == "happywan":
+        return duration_sec * HAPPYWAN_PRICE_PER_SECOND
+    return get_seedance_token_cost(tokens) if tokens is not None else None
+
+
+def _render_ledger(job: Any, tokens: int | None, task_id: str | None, duration_sec: Any,
+                   provider_id: str = "seedance") -> Any:
     """12-17 (cost ledger): the record of one Seedance render, keyed on its task id (not on the job's execution: a
     resumed job polling the same task books it once). None when it cannot be built (the booking keeps a plain one)."""
     try:
@@ -366,7 +382,8 @@ def _render_ledger(job: Any, tokens: int | None, task_id: str | None, duration_s
         if task_id:
             ctx = ctx.replace(job_execution=None)
         seconds = float(duration_sec) if isinstance(duration_sec, int | float) else None
-        return cost_ledger.video_record(ctx, provider="seedance", model=SEEDANCE_MODEL, tokens=tokens, seconds=seconds,
+        return cost_ledger.video_record(ctx, provider=provider_id, model=_video_model(provider_id), tokens=tokens,
+                                        seconds=seconds,
                                         call_key=task_id, source="rc3_clip")
     except Exception:
         logger.warning("[RC3-CLIP] could not build the render's ledger record", exc_info=True)
@@ -390,7 +407,7 @@ def _stt_ledger(job: Any, seconds: float) -> Any:
         return None
 
 
-async def _record_failed_render(job: Any, task_id: str | None, error: str) -> None:
+async def _record_failed_render(job: Any, task_id: str | None, error: str, provider_id: str = "seedance") -> None:
     """12-17 (cost ledger): a Seedance task that was accepted but did not finish, written to the ledger alone as
     ``failed_unknown`` (no usage came back; nothing is charged to the user). Never raises."""
     try:
@@ -399,13 +416,13 @@ async def _record_failed_render(job: Any, task_id: str | None, error: str) -> No
         ctx = cost_ledger.CostContext.from_job(job, task="video_render").replace(job_execution=None)
         record = cost_ledger.records_from_attempts(
             ctx, [{"attempt": 1, "status": "failed", "error": error[:300], "request_id": task_id}],
-            provider="seedance", model=SEEDANCE_MODEL, call_key=task_id, source="rc3_clip")[0]
+            provider=provider_id, model=_video_model(provider_id), call_key=task_id, source="rc3_clip")[0]
         await cost_ledger.record_operation(record)
     except Exception:
         logger.warning("[RC3-CLIP] could not record the failed render", exc_info=True)
 
 
-def _seedance_slot(job: Any, project_id: str, update_clip: Any, resumed: bool = False):
+def _seedance_slot(job: Any, project_id: str, update_clip: Any, resumed: bool = False, provider_id: str = "seedance"):
     """Audit P2.1 (PERF-18): one Seedance render in flight per slot, fairly across projects. A clip
     that has to wait shows queued_for_provider (a ``resumed`` one stays generating: its render is on Seedance, and a
     second restart must still find it). Without the gate, no limit (as before)."""
@@ -416,13 +433,15 @@ def _seedance_slot(job: Any, project_id: str, update_clip: Any, resumed: bool = 
     async def waiting() -> None:
         await update_clip({"status": "queued_for_provider"})
 
+    inflight = settings.rc3_happywan_inflight if provider_id == "happywan" else settings.rc3_seedance_inflight
     return limits.slot(
-        "seedance.inflight", max(1, int(settings.rc3_seedance_inflight or 1)), job.id, project_id,
+        f"{provider_id}.inflight", max(1, int(inflight or 1)), job.id, project_id,
         ttl=180.0, on_wait=None if resumed else waiting,
     )
 
 
-async def _check_balance(user_id: str, plan_job: dict[str, Any], job_id: str | None = None) -> None:
+async def _check_balance(user_id: str, plan_job: dict[str, Any], job_id: str | None = None,
+                         video_provider: str = "seedance") -> None:
     """#1053 S9, S10a: stop before the render when the balance cannot cover it.
 
     Gate-checked and admins skipped, so with ``CREDIT_LIMIT_ENABLED`` OFF nothing is read.
@@ -430,7 +449,7 @@ async def _check_balance(user_id: str, plan_job: dict[str, Any], job_id: str | N
     if not settings.credit_limit_enabled:
         return
     estimate = credit_limit.estimate_usd(
-        "rc3_clip", {"duration_sec": float(plan_job.get("request_duration_sec") or 0.0)}
+        "rc3_clip", {"duration_sec": float(plan_job.get("request_duration_sec") or 0.0), "video_provider": video_provider}
     )
     decision = await spend_decision(user_id, estimate, job_id)
     if decision.allowed:
@@ -711,7 +730,7 @@ def _planned_voice(plan_doc: dict[str, Any], plan_job: dict[str, Any], direction
 def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any], request: dict[str, Any],
                 trail: Any, clip_room: dict[str, Any] | None, clip_record: dict[str, Any] | None,
                 room_set_text: str | None, binding: dict[str, Any], submit: Any, first_frame: bool,
-                mode_fields: dict[str, Any]) -> dict[str, Any]:
+                mode_fields: dict[str, Any], video_provider: str) -> dict[str, Any]:
     """R0.1/R0.2/R0.4: the clip's ``envTrace``: the staging sent or why not, each background and its picture, the SET,
     the binding, and the images Seedance gets in order with their roles, plus any it would drop past its maximum.
     A failure to build it is recorded, never raised."""
@@ -747,7 +766,7 @@ def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any]
             or None,
             binding=binding,
             references=rc3_reference_budget.record(
-                "seedance", reference_binding.MAX_REFERENCE_IMAGES, 0, sent, omitted, True),
+                video_provider, reference_binding.MAX_REFERENCE_IMAGES, 0, sent, omitted, True),
             frame_mode=mode_fields.get("frameMode"),
         )
     except Exception as exc:  # noqa: BLE001 - a record never fails a clip
@@ -1274,12 +1293,20 @@ async def _generate_in(
         raise ClipStopped(
             BUDGET_REACHED, f"Recorded cost ${spent:.2f} reached the ${cap:.2f} cap", chain=False
         )
+    previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
+    # Audit P0.2: a durable retry whose own render is already at the provider.
+    in_flight = (settings.rc3_durable_runtime_enabled and previous.get("jobId") == job.id
+                 and previous.get("status") == "generating" and bool(previous.get("seedanceTaskId")))
+    # #1216: chosen once. A render already submitted is polled, downloaded and priced on the model that has it (a clip
+    # without one was made on Seedance). ``seedanceTaskId`` holds either model's task id.
+    video_provider = (previous.get("videoProvider") or "seedance") if in_flight else video_provider_id(settings)
+    model = _video_model(video_provider)
     throughput = settings.rc3_throughput_enabled
     if _lanes() > 1 or throughput:
         # Batch 9: clips in other lanes have not recorded their cost yet; reserve it. Audit P2.1
         # (PERF-09): with throughput on, this clip counts too, and the second render of a clip with voice samples.
         reserved = rc3_video.reserved_usd(
-            plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec,
+            plan_doc["plan"], clips, shot_id, clip_reserve_usd_per_sec(settings, video_provider),
             renders=(
                 rc3_video.native_renders(plan_doc, frames, references=bool(settings.elevenlabs_api_key),
                                          voice_after=rc4_first_frame_voice.enabled(settings))
@@ -1295,15 +1322,12 @@ async def _generate_in(
                 chain=False,
             )
 
-    await _check_balance(job.user_id, plan_job, job.id)
+    await _check_balance(job.user_id, plan_job, job.id, video_provider)
 
-    previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
     # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a clip queued before an approved Step 3 record changed is
     # refused here, before a voice or a render is paid for, against the job's own build. Off: nothing is read. M-4 review
     # M-c: a durable retry whose own render is already on Seedance is not refused; that render was paid for, and is polled
     # and booked as before.
-    in_flight = (settings.rc3_durable_runtime_enabled and previous.get("jobId") == job.id
-                 and previous.get("status") == "generating" and bool(previous.get("seedanceTaskId")))
     # Audit P0.2 (PERF-07): this job's render that is already on Seedance; its first render polls it, never pays twice.
     own_task: str | None = previous["seedanceTaskId"] if in_flight else None
     stale = None if in_flight else await rc4_step3_staleness.worker_refusal(
@@ -1527,9 +1551,14 @@ async def _generate_in(
     if scene_text:
         text_cards = await upload_scene_cards(project_id, scene_text)
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
-    api_key = settings.ark_api_key
-    if not api_key:
-        raise ClipStopped("invalid_request", "No Ark API key configured", chain=False)
+    if video_provider == "happywan":
+        api_key = settings.dashscope_api_key
+        if not (api_key and settings.dashscope_workspace_id):
+            raise ClipStopped("invalid_request", "No DashScope API key or workspace configured", chain=False)
+    else:
+        api_key = settings.ark_api_key
+        if not api_key:
+            raise ClipStopped("invalid_request", "No Ark API key configured", chain=False)
 
     state_machine = JobStateMachine(job.id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
@@ -2064,7 +2093,7 @@ async def _generate_in(
     if not submit.reference_audio_urls:
         submit_json.pop("reference_audio_urls")   # gate off: the stored submit is unchanged
     if not finish_only:
-        await upload_json_object(f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit_json})
+        await upload_json_object(f"{prefix}.json", {"model": model, "submit": submit_json})
     lipsync_fields: dict[str, Any] = {}
     if mux_only:
         lipsync_fields = {"lipsyncStatus": "fallback", "lipsyncReason": mux_only.reason}
@@ -2083,7 +2112,8 @@ async def _generate_in(
             # A resumed clip stays generating, so one stopped again before it polls still finds its task.
             "status": "generating" if own_task else "submitting",
             "jobId": job.id,
-            "model": SEEDANCE_MODEL,
+            "model": model,
+            "videoProvider": video_provider,
             "generateAudio": submit.generate_audio,
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
@@ -2126,7 +2156,7 @@ async def _generate_in(
                 staging_record=rc3_scene_graph.staging_record(staging_status, staging), direction_doc=direction_doc,
                 request=request, trail=trail, clip_room=clip_room, clip_record=clip_record,
                 room_set_text=room_set_text, binding=binding, submit=submit, first_frame=first_frame,
-                mode_fields=mode_fields,
+                mode_fields=mode_fields, video_provider=video_provider,
             ),
             # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
             "providerTextCheck": rc3_language.provider_text_check(
@@ -2163,7 +2193,7 @@ async def _generate_in(
         # Batch 13: a chained (Generate) clip whose inputs made a clip before is not paid again.
         # A Redo is not chained and always makes a new take.
         reuse_key = rc3_video.clip_input_digest(
-            submit.model_dump(mode="json"), _line_key(lipsync), SEEDANCE_MODEL
+            submit.model_dump(mode="json"), _line_key(lipsync), model
         )
         hit = None if _REMAKING.get() else await runs.get_clip_reuse(project_id, reuse_key)
         if hit and hit.get("videoKey"):
@@ -2182,6 +2212,7 @@ async def _generate_in(
                     **rc4_staging_versions.stamp_asked(staging_asked, "videoKey", hit["videoKey"]),
                     "chosenVideoKey": None,
                     "drawnAt": datetime.now(UTC).isoformat(),
+                    "drawnProvider": video_provider,
                     "history": history,
                     "totalTokens": None,
                     "costUsd": 0.0,
@@ -2194,7 +2225,7 @@ async def _generate_in(
             await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
             return {"job_id": job.id, "status": "completed", "video_key": hit["videoKey"], "reused": True}
 
-    provider = SeedanceProvider()
+    provider = HappyWanProvider() if video_provider == "happywan" else SeedanceProvider()
     if settings.rc4_request_record_enabled:
         # C-04: every Seedance submit this clip makes (the render, a re-render without audio, the native render without
         # voice references) is recorded just before it is sent (fail-open); the submit itself is unchanged.
@@ -2204,7 +2235,7 @@ async def _generate_in(
                      "ids": {"projectId": project_id, "runId": run_id, "directionId": direction_id,
                              "storyboardId": storyboard_id, "planId": plan_id, "shotId": shot_id},
                      "switches": rc3_request_record_core.switches(settings)},
-            model=SEEDANCE_MODEL,
+            model=model,
         )
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
@@ -2216,8 +2247,10 @@ async def _generate_in(
 
         12-17 (cost ledger): the record keys on the Seedance task id, so a resumed job that polls the same task again
         is not charged twice; it carries the billed tokens and the clip's seconds."""
-        with ledger_scope(_render_ledger(job, tokens, task_id, request["durationSec"])):
-            if tokens is not None:
+        with ledger_scope(_render_ledger(job, tokens, task_id, request["durationSec"], video_provider)):
+            if video_provider == "happywan":
+                await book_rc3_cost(job, "happywan", _render_cost(video_provider, tokens, request["durationSec"]))
+            elif tokens is not None:
                 await book_rc3_cost(job, "seedance", get_seedance_token_cost(tokens))
             else:
                 await book_rc3_cost(
@@ -2227,9 +2260,11 @@ async def _generate_in(
                     estimated=True,
                 )
 
+    request_sec = request["durationSec"]
+
     async def render(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
         """One render inside a Seedance slot (audit P2.1)."""
-        async with _seedance_slot(job, project_id, update_clip, resumed=bool(own_task) and attempt == 1):
+        async with _seedance_slot(job, project_id, update_clip, bool(own_task) and attempt == 1, video_provider):
             return await render_once(attempt, request)
 
     async def render_once(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
@@ -2243,6 +2278,10 @@ async def _generate_in(
         try:
             task_id = resumed or (await provider.submit_job(request or submit, api_key)).job_id
         except Exception as exc:
+            # #1216: HappyWan can refuse the voice references at submit; the native loop then renders without them.
+            if (video_provider == "happywan" and not prepared and (request or submit).send_reference_audio
+                    and _is_moderation(str(exc))):
+                return RenderOutcome(None, None, moderation=True, error=str(exc))
             # Audio V0: Seedance moderates the input audio, unpredictably. As Pipeline A does,
             # render without it (every mouth closed) and let the line fall back.
             if not (settings.rc3_audio_fixes_enabled and submit.send_reference_audio and prepared):
@@ -2261,7 +2300,7 @@ async def _generate_in(
             # The task may be the retry without the voice references: the clip must not claim their voices.
             voice_refs_dropped = bool(previous.get("seedanceNoVoiceRefs"))
         await update_clip({
-            "status": "generating", "seedanceTaskId": task_id,
+            "status": "generating", "seedanceTaskId": task_id, "videoProvider": video_provider,
             **({"seedanceNoVoiceRefs": voice_refs_dropped} if settings.rc3_durable_runtime_enabled else {}),
         })
         await progress.mark(job, "rendering", update_clip)
@@ -2273,7 +2312,7 @@ async def _generate_in(
             if stop.code == CANCELLED:
                 raise
             # 12-17 (cost ledger): a submitted render that did not finish; whether Seedance bills it is not known.
-            await _record_failed_render(job, task_id, str(stop))
+            await _record_failed_render(job, task_id, str(stop), video_provider)
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
         tokens = status.total_tokens
         await book_render(tokens, task_id)
@@ -2282,7 +2321,7 @@ async def _generate_in(
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
             f.write(data)
-        cost = get_seedance_token_cost(tokens) if tokens is not None else None
+        cost = _render_cost(video_provider, tokens, request_sec)
         if refused_audio or request is not None:
             closed_renders.add(path)
         renders.append(
@@ -2506,7 +2545,7 @@ async def _generate_in(
                 }
             )
     else:
-        async with _seedance_slot(job, project_id, update_clip, resumed=bool(own_task)):
+        async with _seedance_slot(job, project_id, update_clip, bool(own_task), video_provider):
             if own_task:
                 task_id = own_task
                 await update_clip({"status": "generating", "seedanceTaskId": task_id})
@@ -2522,7 +2561,7 @@ async def _generate_in(
             {
                 "taskId": task_id,
                 "tokens": total_tokens,
-                "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
+                "costUsd": _render_cost(video_provider, total_tokens, request["durationSec"]),
                 "lastFrameUrl": getattr(completed, "last_frame_url", None),
                 "path": None,
             }
@@ -2742,6 +2781,8 @@ async def _generate_in(
             # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
             "chosenVideoKey": None,
             "drawnAt": datetime.now(UTC).isoformat(),
+            # #1216: the model of the finished video; ``videoProvider`` already names the next one once a Redo is sent.
+            "drawnProvider": video_provider,
             "history": history,
             "totalTokens": final["tokens"],
             "costUsd": None if unknown else final["costUsd"],
@@ -2811,6 +2852,8 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         "taskId": previous.get("seedanceTaskId"),
         "costUsd": previous.get("costUsd"),
         "drawnAt": previous.get("drawnAt"),
+        # #1216: the model that made this draw (absent: Seedance).
+        **({"videoProvider": previous["drawnProvider"]} if previous.get("drawnProvider") else {}),
         # #1017 R9: the final cut times captions from the draw it uses, so an
         # older draw keeps its own line data.
         "lipsyncStatus": previous.get("lipsyncStatus"),

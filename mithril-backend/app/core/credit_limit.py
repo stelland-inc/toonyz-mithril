@@ -8,8 +8,15 @@ import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.config import get_settings
 from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
-from app.services.credits import IMAGE_MODEL_PRICING, SEEDANCE_ESTIMATE_PER_SECOND, get_tts_cost
+from app.services.credits import (
+    HAPPYWAN_PRICE_PER_SECOND,
+    IMAGE_MODEL_PRICING,
+    SEEDANCE_ESTIMATE_PER_SECOND,
+    get_tts_cost,
+    video_provider_id,
+)
 
 # Model that draws RC3 frames (its price is booked per call since c7440033d). #1057: rc4 draws with the
 # stable Pro model (image-model audit IM-1); same list price as the preview it replaced.
@@ -117,9 +124,10 @@ def remaining_usd(doc: dict[str, Any] | None) -> float | None:
     return _num(doc, "granted_usd") - used_since
 
 
-def clip_estimate_usd(duration_sec: float, dialogue_chars: int = 0) -> float:
-    """S10: ``durationSec x 0.121968`` plus a TTS estimate when the clip lip-syncs."""
-    return max(duration_sec, 0.0) * SEEDANCE_ESTIMATE_PER_SECOND + (
+def clip_estimate_usd(duration_sec: float, dialogue_chars: int = 0, video_provider: str = "seedance") -> float:
+    """S10: ``durationSec x`` the model's per-second price, plus a TTS estimate when the clip lip-syncs."""
+    rate = HAPPYWAN_PRICE_PER_SECOND if video_provider == "happywan" else SEEDANCE_ESTIMATE_PER_SECOND
+    return max(duration_sec, 0.0) * rate + (
         get_tts_cost(dialogue_chars) if dialogue_chars > 0 else 0.0
     )
 
@@ -152,7 +160,8 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         return clip_estimate_usd(float(ctx.get("duration_sec", 0.0)))
     if job_type == "rc3_clip":
         return clip_estimate_usd(
-            float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
+            float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0)),
+            ctx.get("video_provider") or video_provider_id(get_settings()),
         )
     if job_type == "rc4_first_viewer":
         return JOB_ESTIMATE_USD[job_type] + FIRST_VIEWER_USD_PER_SECOND * max(float(ctx.get("duration_sec", 0.0)), 0.0)

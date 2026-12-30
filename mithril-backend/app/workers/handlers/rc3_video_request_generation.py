@@ -66,6 +66,7 @@ from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_video_plan_look as rc4_video_plan_look_service
+from app.services.credits import video_provider_id
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
@@ -322,7 +323,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
             else BUDGET_REQUEST_DURATIONS_SEC
         )
         brief = rc3_video.brief_overlay(
-            run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
+            run.get("brief"), plan_doc.get("budgetUsd") or 0, durations, video_provider_id(settings)
         )
         # Stream C (rc4_beat_shot_allocation_enabled): a direction made with the beat allocation sizes its shots from the
         # seconds it allocated per scene, and the fill and trim below go by beat importance. A direction without one, or

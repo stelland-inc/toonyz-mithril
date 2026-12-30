@@ -8,6 +8,7 @@ from app.providers.xai_video import xai_video_provider
 from app.providers.wan_video import wan_i2v_provider, wan22_i2v_provider
 from app.providers.modelslab_video import grok_i2v_provider
 from app.providers.seedance import seedance_provider
+from app.providers.happywan import HappyWanProvider
 
 # Register all providers
 # Note: wan_i2v_provider (WAN 2.1) is kept for backward compatibility with existing jobs
@@ -31,4 +32,5 @@ __all__ = [
     "wan22_i2v_provider",
     "grok_i2v_provider",
     "seedance_provider",
+    "HappyWanProvider",  # RC3 only: not registered, so the older video screens do not offer it
 ]

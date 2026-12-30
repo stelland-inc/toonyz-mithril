@@ -153,6 +153,7 @@ PRICING_VERSIONS: dict[str, str] = {
     "anthropic": "anthropic-2026-11-17",
     "seedream": "seedream-2026-12-29",
     "seedance": "seedance-2026-12-17",  # $5.6/1M tokens; per-second fallback measured in production
+    "happywan": "happywan-2026-12-30",  # $0.10 per second of 720P output
     "elevenlabs": "elevenlabs-2026-12-17",  # settings: elevenlabs_cost_per_char, STT/music/SFX/voice-design rates
     "video_flat": "video-flat-2026-12-17",  # VIDEO_COST_PER_SECOND
     "image_flat": "image-flat-2026-12-17",  # IMAGE_COST_TABLE and OPENAI_IMAGE_FLAT_USD
@@ -166,9 +167,24 @@ SEEDANCE_PRICE_PER_MILLION_TOKENS = 5.6
 # in production (see the video cost formula), divided by 5.
 SEEDANCE_ESTIMATE_PER_SECOND = 0.121968
 
+# #1216: HappyWan at 720P is billed by the second, so this is the price, not an estimate.
+HAPPYWAN_PRICE_PER_SECOND = 0.10
+
+
+def video_provider_id(settings: Any) -> str:
+    """The model RC3 makes clips with: ``RC3_VIDEO_PROVIDER``, else Seedance."""
+    chosen = str(getattr(settings, "rc3_video_provider", "") or "").strip().lower()
+    return "happywan" if chosen == "happywan" else "seedance"
+
+
+def clip_reserve_usd_per_sec(settings: Any, provider_id: str) -> float:
+    """The per-second rate the plan's budget holds for one render."""
+    return HAPPYWAN_PRICE_PER_SECOND if provider_id == "happywan" else settings.rc3_clip_reserve_usd_per_sec
+
 # Video pricing: provider_id -> USD per second of generated video
 VIDEO_COST_PER_SECOND: dict[str, float] = {
     "sora": 0.10,
+    "happywan": HAPPYWAN_PRICE_PER_SECOND,
     "veo3": 0.4,
     "grok_i2v": 0.05,
     "grok_imagine_i2v": 0.05,

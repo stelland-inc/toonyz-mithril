@@ -64,6 +64,7 @@ from app.services import (
     rc4_shot_record,
     rc4_shot_record_v2,
 )
+from app.services.credits import clip_reserve_usd_per_sec, video_provider_id
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc4_scene_restage
 
@@ -938,7 +939,7 @@ def clip_cost(settings: Any) -> dict[str, Any]:
     if settings.rc3_closed_mouth_fallback_enabled:
         renders += 1
     return {
-        "usdPerSec": settings.rc3_clip_reserve_usd_per_sec,
+        "usdPerSec": clip_reserve_usd_per_sec(settings, video_provider_id(settings)),
         "dialogueRenders": renders,
         "ttsUsdPerChar": settings.elevenlabs_cost_per_char,
         "sttUsdPerHour": settings.elevenlabs_stt_usd_per_hour,

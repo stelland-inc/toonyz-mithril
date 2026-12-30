@@ -129,7 +129,7 @@ async def test_the_clip_submit_equals_the_base(monkeypatch, registered):  # noqa
     submits = [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits]
     clip = state.runs.clips["S02_SH01"]
     _check("clip S02_SH01 gate=True contract=False", {"submits": submits, "sentPrompt": clip.get("sentPrompt"),
-                                                      "keys": sorted(clip)})
+                                                      "keys": sorted(set(clip) - ct.MODEL_FIELDS)})
 
 
 def test_zz_the_baseline_covers_every_scenario():

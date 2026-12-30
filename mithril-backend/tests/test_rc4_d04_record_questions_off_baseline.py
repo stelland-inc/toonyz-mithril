@@ -282,7 +282,7 @@ async def test_clip_checks_equal_the_base(monkeypatch, look, structured, identit
                              "json": state.json})
     if mode == "off":
         _check(key, "reads", list(spy.calls))
-        _check(key, "writes", [sorted(fields) for _, fields in runs.writes])
+        _check(key, "writes", [sorted(set(fields) - ct.MODEL_FIELDS) for _, fields in runs.writes])
         assert seen == {"built": [], "texts": []}, key
         return
     _record_checks(check.get("recordQuestions"), mode, look, key)

@@ -29,6 +29,8 @@ GENERATION = {
     ]
 }
 PREFIX = "rc3/proj-1/run-1/video/plan-1/clips"
+# #1216: the clip fields that name the video model; the older "equals the base" recordings do not have them.
+MODEL_FIELDS = frozenset({"videoProvider", "drawnProvider"})
 
 
 class FakeCredits:

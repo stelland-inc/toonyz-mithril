@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.config import get_settings
+from app.services.credits import video_provider_id
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ BLOCKING = ("missing", "refused", "quota")
 
 GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
 ARK_PROBE = "https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks/cgt-preflight-0000"
+DASHSCOPE_PROBE = "https://{workspace}.ap-southeast-1.maas.aliyuncs.com/api/v1/tasks/preflight-0000"
 ELEVENLABS_USER = "https://api.elevenlabs.io/v1/user"
 ELEVENLABS_SUBSCRIPTION = "https://api.elevenlabs.io/v1/user/subscription"
 
@@ -115,6 +117,13 @@ async def _check_live(provider: str, settings: Any, client: Any) -> dict[str, An
         if not settings.ark_api_key:
             return _record(provider, "missing")
         status, _ = await _get(client, ARK_PROBE, headers={"Authorization": f"Bearer {settings.ark_api_key}"})
+        return _record(provider, verdict(status, missing_ok=True))
+    if provider == "dashscope":
+        if not (settings.dashscope_api_key and settings.dashscope_workspace_id):
+            return _record(provider, "missing")
+        status, _ = await _get(
+            client, DASHSCOPE_PROBE.format(workspace=settings.dashscope_workspace_id.strip()),
+            headers={"Authorization": f"Bearer {settings.dashscope_api_key}"})
         return _record(provider, verdict(status, missing_ok=True))
     if provider == "elevenlabs":
         if not settings.elevenlabs_api_key:
@@ -210,7 +219,7 @@ def plan_has_dialogue(plan_doc: dict[str, Any], direction_doc: dict[str, Any], s
 
 
 def _message(provider: str, record: dict[str, Any]) -> str:
-    label = {"elevenlabs": "ElevenLabs", "ark": "Seedance (Ark)", "gemini": "Gemini"}[provider]
+    label = {"elevenlabs": "ElevenLabs", "ark": "Seedance (Ark)", "dashscope": "HappyWan (DashScope)", "gemini": "Gemini"}[provider]
     why = {"missing": "has no API key configured", "refused": "rejected the API key",
            "quota": "has no quota left"}[record["status"]]
     reason = f" ({record['reason']})" if record.get("reason") else ""
@@ -228,10 +237,10 @@ async def plan_problem(
 ) -> dict[str, Any] | None:
     """The first provider this Generate, Redo or Re-voice needs that is not ready, or None.
 
-    Returns ``{code, provider, status, reason, message}``. Seedance is always needed (except for a
-    re-voice); ElevenLabs when the shots speak, unless the PD chose a silent draft.
+    Returns ``{code, provider, status, reason, message}``. The video model's key is always needed
+    (except for a re-voice); ElevenLabs when the shots speak, unless the PD chose a silent draft.
     """
-    needs = [] if revoice else ["ark"]
+    needs = [] if revoice else ["dashscope" if video_provider_id(get_settings()) == "happywan" else "ark"]
     silent = (audio_mode or plan_doc.get("audioMode")) == SILENT_DRAFT
     if revoice or (not silent and plan_has_dialogue(plan_doc, direction_doc or {}, script or {}, shot_ids)):
         needs.append("elevenlabs")

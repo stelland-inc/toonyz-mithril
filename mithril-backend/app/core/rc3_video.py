@@ -22,6 +22,11 @@ from app.prompts.rc3_neighbour_rules import neighbour_states
 
 VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
 EVIDENCE_REF = "providers/seedance.py SEEDANCE_CONSTRAINTS"
+# #1216: provider id -> (model id, where its limits are written).
+VIDEO_MODELS = {
+    "seedance": (VIDEO_MODEL_ID, EVIDENCE_REF),
+    "happywan": ("happywan", "providers/happywan.py HAPPYWAN_CONSTRAINTS"),
+}
 REQUEST_DURATIONS_SEC = [5, 8, 10]
 REFERENCE_LIMIT = 8
 SUPPORTED_ASPECTS = ("16:9", "9:16")
@@ -33,31 +38,32 @@ ASPECT_MISMATCH = "ASPECT_MISMATCH"
 DIALOGUE_TOO_LONG = "DIALOGUE_TOO_LONG"
 
 
-def seedance_profile(durations: list[int] | None = None) -> dict[str, Any]:
+def seedance_profile(durations: list[int] | None = None, provider: str = "seedance") -> dict[str, Any]:
     """The video model's profile sent to 06 and checked by ``check_plan`` (D2).
 
     ``durations`` replaces the 5/8/10 grid (batch 2 shot budget: 4–10 s).
     """
     return {
         "verified": True,
-        "model_id": VIDEO_MODEL_ID,
+        "model_id": VIDEO_MODELS[provider][0],
         "audio_modes": ["external"],
         "resolutions": ["720p"],
         "request_durations_sec": list(durations or REQUEST_DURATIONS_SEC),
         "reference_limit": REFERENCE_LIMIT,
-        "evidence_ref": EVIDENCE_REF,
+        "evidence_ref": VIDEO_MODELS[provider][1],
     }
 
 
 def brief_overlay(
-    brief: dict[str, Any] | None, budget_usd: float, durations: list[int] | None = None
+    brief: dict[str, Any] | None, budget_usd: float, durations: list[int] | None = None,
+    provider: str = "seedance",
 ) -> dict[str, Any]:
     """A copy of the run's brief with the video profile and the admin's cap (D2).
 
     The stored brief is never changed; the copy is what the plan saves and 06 reads.
     """
     overlay = copy.deepcopy(brief or {})
-    overlay["provider_profile"] = seedance_profile(durations)
+    overlay["provider_profile"] = seedance_profile(durations, provider)
     overlay["limits"] = {**(overlay.get("limits") or {}), "budget": budget_usd}
     return overlay
 

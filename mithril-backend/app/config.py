@@ -124,6 +124,11 @@ class Settings(BaseSettings):
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
+    # #1216: HappyWan (Alibaba Model Studio, Singapore). Key and workspace must be of the same region.
+    dashscope_api_key: str = ""
+    dashscope_workspace_id: str = ""
+    # #1216: the model RC3 makes clips with: "happywan", otherwise Seedance. Having a key never changes it.
+    rc3_video_provider: str = ""
     elevenlabs_api_key: str = ""  # ElevenLabs API key (dialogue TTS, #793/#795)
 
     # ElevenLabs TTS tuning, set from our Creator tier (verified 2026-08-21).
@@ -543,6 +548,7 @@ class Settings(BaseSettings):
     # Default OFF; ON in rc3.v3.
     rc3_throughput_enabled: bool = False
     rc3_seedance_inflight: int = 3
+    rc3_happywan_inflight: int = 3
     # Audit P2.4 (DUR-08/09/10/12, VOX-15): assembly polish. J/L cuts fire from the final cut (a trim
     # equal to the whole clip is untouched) and an L cut stays inside the line; caption cues are held
     # long enough to read; a scene change dips; the export keeps the clips' frame rate (24). Default

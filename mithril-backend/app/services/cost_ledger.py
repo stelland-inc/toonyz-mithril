@@ -556,6 +556,8 @@ def video_quote(provider_id: str, *, tokens: int | None = None, seconds: float |
                          PRICING_VERSIONS["seedance"], True)
         return Quote((seconds or 0) * SEEDANCE_ESTIMATE_PER_SECOND, FLAT_ESTIMATE,
                      PRICING_VERSIONS["seedance"], False, ("no token count returned: per-second estimate",))
+    if provider_id == "happywan":
+        return Quote((seconds or 0) * VIDEO_COST_PER_SECOND["happywan"], PRICE_TABLE, PRICING_VERSIONS["happywan"], False)
     rate = VIDEO_COST_PER_SECOND.get(provider_id)
     if rate is None:
         ceiling = max(VIDEO_COST_PER_SECOND.values())

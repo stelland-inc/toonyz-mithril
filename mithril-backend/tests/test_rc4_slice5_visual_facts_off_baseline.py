@@ -146,7 +146,7 @@ async def test_the_clip_submit_equals_the_base(monkeypatch, registered):  # noqa
     submits = [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits]
     clip = state.runs.clips["S02_SH01"]
     _check("clip S02_SH01 contract=True facts=False", {"submits": submits, "sentPrompt": clip.get("sentPrompt"),
-                                                       "factGate": clip.get("factGate"), "keys": sorted(clip)})
+                                                       "factGate": clip.get("factGate"), "keys": sorted(set(clip) - ct.MODEL_FIELDS)})
 
 
 def test_the_world_model_plan_equals_the_base():

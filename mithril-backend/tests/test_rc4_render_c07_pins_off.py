@@ -281,7 +281,7 @@ async def test_clip_submits_reads_and_writes_equal_the_base(monkeypatch, identit
     key = f"clip i{identity:d} k{keyrefs:d} r{room:d} s{states:d}"
     _check(key, "requests", {"submits": [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits],
                              "json": state.json})
-    writes = [sorted(fields) for _, fields in runs.writes]
+    writes = [sorted(set(fields) - ct.MODEL_FIELDS) for _, fields in runs.writes]
     if mode == "off":
         _check(key, "reads", list(spy.calls))
         _check(key, "writes", writes)

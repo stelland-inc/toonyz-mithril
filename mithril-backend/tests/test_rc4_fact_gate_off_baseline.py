@@ -141,7 +141,7 @@ async def test_the_clip_equals_the_base(monkeypatch, registered, shot_id):
     assert "factGate" not in clip
     _check(f"clip {shot_id}", {
         "submits": [x.model_dump() for inst in ct.FakeSeedance.instances for x, _ in inst.submits],
-        "clip": _stable({k: v for k, v in clip.items() if k not in ("runConfig", "envConfig")}),
+        "clip": _stable({k: v for k, v in clip.items() if k not in {"runConfig", "envConfig", *ct.MODEL_FIELDS}}),
         "result": result})
 
 

@@ -255,7 +255,7 @@ async def test_clip_submits_reads_and_writes_equal_the_base(monkeypatch, look, i
     submits = [s.model_dump() for inst in ct.FakeSeedance.instances for s, _ in inst.submits]
     assert submits and "LOOK (keep exactly" not in submits[0]["prompt"], key  # no clip carries a LOOK block today
     _check(key, "requests", {"submits": submits, "json": state.json})
-    writes = [sorted(fields) for _, fields in runs.writes]
+    writes = [sorted(set(fields) - ct.MODEL_FIELDS) for _, fields in runs.writes]
     if mode == "off":
         _check(key, "reads", list(spy.calls))
         _check(key, "writes", writes)
