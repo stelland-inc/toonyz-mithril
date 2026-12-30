@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAgainstReading, episodeText, markChecked, matchPanels, mergeRoster, needsCheck, panelsOfRun, type ComicPanel, type RosterEntry } from '../comicText';
+import { checkAgainstReading, episodeText, inStoryOrder, markChecked, matchPanels, mergeRoster, needsCheck, panelsOfRun, type ComicPanel, type RosterEntry } from '../comicText';
 
 const roster: RosterEntry[] = [
   { id: 'C1', name: '민준', description: '', referencePageId: 'p', referenceBox: [0, 0, 1, 1] },
@@ -107,4 +107,9 @@ describe('checking (#1209 D7, D17)', () => {
     expect(panelsOfRun([source], 'd', 1, new Set())).toEqual([null]);
     expect(panelsOfRun([source], 'd', 2, new Set(['p']))).toBeNull();
   });
+});
+
+it("orders used episodes as Story setup's files, then the unused ones (D15)", () => {
+  const episodes = [{ id: 'new' }, { id: '1', chapterId: 'a' }, { id: '2', chapterId: 'b' }];
+  expect(inStoryOrder(episodes, ['b', 'a']).map((e) => e.id)).toEqual(['2', '1', 'new']);
 });

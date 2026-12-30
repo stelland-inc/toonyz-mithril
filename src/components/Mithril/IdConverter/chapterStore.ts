@@ -16,7 +16,7 @@ export async function putChapterText(projectId: string, fileName: string, text: 
   return { id, fileName, key: getIdConverterChapterKey(projectId, id), url: data.url, charCount: text.length };
 }
 
-/** Puts `chapter` where `oldId` is, or at the end; null removes `oldId`. The list is read again first. */
+/** Puts `chapter` where `oldId` is, or at the end; null removes `oldId`. Reads the list again first and returns the new one. */
 export async function setChapterInList(projectId: string, oldId: string | undefined, chapter: ChapterFile | null) {
   const doc = await getIdConverter(projectId);
   const list = doc?.chapters ?? [];
@@ -26,4 +26,5 @@ export async function setChapterInList(projectId: string, oldId: string | undefi
   const update: UpdateIdConverterInput = { chapters, uploadType: "chapter" };
   if (!doc) Object.assign(update, { fileName: "", glossary: [], chunks: [], currentStep: "upload" });
   await updateIdConverter(projectId, update);
+  return chapters;
 }

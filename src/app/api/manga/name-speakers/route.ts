@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     }
 
     const known = new Set(characters.map((c) => c.id));
-    const results: Array<{ action: string; lines: Array<{ kind: string; speakerId?: string; text: string }> }> = [];
+    const results: Array<{ action: string; missing: boolean; lines: Array<{ kind: string; speakerId?: string; text: string }> }> = [];
     const names: Record<string, string> = {};
 
     for (let start = 0; start < panels.length; start += GROUP_SIZE) {
@@ -93,8 +93,9 @@ export async function POST(request: NextRequest) {
       const reply = JSON.parse(response.text?.trim() || "") as Reply;
       group.forEach((_, i) => {
         const panel = reply.panels.find((p) => p.number === i + 1);
-        // A panel the reply left out comes back empty; its read words are then marked to check by the client.
+        // A panel the reply left out comes back empty and `missing`, so the client marks it to check.
         results.push({
+          missing: !panel,
           action: panel?.action ?? "",
           lines: (panel?.lines ?? []).map((line) => ({
             kind: KINDS.includes(line.kind) ? line.kind : "speech",

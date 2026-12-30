@@ -17,13 +17,14 @@ const page = (id: string) => ({
 });
 const input = (ids: string[]): ReadEpisodeInput => ({
   projectId: 'p', pages: ids.map(page), episodeTexts: [],
-  transcribe: vi.fn(async () => ({})),
+  transcribe: vi.fn(async (pageIds: string[]) => Object.fromEntries(pageIds.map((id) => [id, page(id).panels]))),
   annotate: async (p) => `data:image/jpeg;base64,${p.id}`,
   crop: async () => 'data:image/jpeg;base64,crop',
 });
 
 let failing = '';
 let failingPanel = '';
+let skipped = false;
 let name = 'Minjun';
 const calls: string[] = [];
 let language = '';
@@ -33,6 +34,7 @@ beforeEach(() => {
   store.pages = {};
   failing = '';
   failingPanel = '';
+  skipped = false;
   name = 'Minjun';
   calls.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
@@ -51,7 +53,7 @@ beforeEach(() => {
     return Response.json({
       success: true,
       characterNames: { C1: '민준' },
-      panels: body.panels.map(() => ({ action: 'a', lines: [{ kind: 'speech', speakerId: 'C1', text: 'hi' }] })),
+      panels: body.panels.map(() => skipped ? { action: '', lines: [], missing: true } : ({ action: 'a', lines: [{ kind: 'speech', speakerId: 'C1', text: 'hi' }] })),
     });
   }));
 });
@@ -98,6 +100,32 @@ describe('readEpisode (R4, R5)', () => {
     expect(store.pages.a[0]).toMatchObject({ action: 'mine' });
     await readEpisode({ ...input(['a']), redo: ['a:0'] });
     expect(store.pages.a[0]).toMatchObject({ action: 'a', edited: false });
+  });
+
+  it('reads the words again for a panel asked for again, and for one whose box changed', async () => {
+    const first = input(['a']);
+    await readEpisode(first);
+    expect(first.transcribe).not.toHaveBeenCalled();
+
+    const again = { ...input(['a']), redo: ['a:0'] };
+    await readEpisode(again);
+    expect(again.transcribe).toHaveBeenCalledWith(['a']);
+
+    const failed = { ...input(['a']), redo: ['a:0'], transcribe: async () => ({}) };
+    expect(await readEpisode(failed)).toMatchObject({ failed: ['a'] });
+
+    const changed = input(['a']);
+    changed.pages[0].panels[0] = { id: 'panel_0', box_2d: [0, 0, 900, 900] } as never; // a resize drops the old words
+    await readEpisode(changed);
+    expect(changed.transcribe).toHaveBeenCalledWith(['a']);
+  });
+
+  it('marks a panel the model skipped', async () => {
+    skipped = true;
+    const silent = input(['a']);
+    silent.pages[0].panels[0].storyboard!.text = 'VISUAL: a door';
+    await readEpisode(silent);
+    expect(store.pages.a[0]).toMatchObject({ action: '', lines: [], missedWords: true });
   });
 
   it("names new people in the comic's language and keeps them in the next episode", async () => {

@@ -19,8 +19,9 @@ import { useAutosave } from '../IdConverter/useAutosave';
 import { putChapterText, setChapterInList } from '../IdConverter/chapterStore';
 import { getComic, getComicPages, saveComic, saveComicPage, saveComicSource, type ComicDocument, type ComicEpisode } from '../services/firestore/comic';
 import { hasDownstreamOutput } from '../services/firestore/downstream';
+import { getIdConverter } from '../services/firestore/idConverter';
 import { CheckPanels } from './CheckPanels';
-import { comicLanguage, episodeText, matchPanels, needsCheck, type ComicPanel } from './comicText';
+import { comicLanguage, episodeText, inStoryOrder, matchPanels, needsCheck, type ComicPanel } from './comicText';
 import { readEpisode } from './readEpisode';
 
 type CheckedPages = Record<string, ComicPanel[]>;
@@ -54,10 +55,11 @@ export default function ComicStep() {
   };
 
   const load = async (id: string) => {
-    const [doc, saved] = await Promise.all([getComic(id), getComicPages(id)]);
+    const [doc, saved, setup] = await Promise.all([getComic(id), getComicPages(id), getIdConverter(id)]);
     savedRef.current = serializePages(saved);
     // The first episode is written with the first change.
-    show(doc.episodes.length ? doc : { ...doc, episodes: [newEpisode()] });
+    const episodes = inStoryOrder(doc.episodes, (setup?.chapters ?? []).map((c) => c.id));
+    show({ ...doc, episodes: episodes.length ? episodes : [newEpisode()] });
     setChecked(saved);
   };
 
@@ -179,7 +181,7 @@ export default function ComicStep() {
         episodeTexts: episodePages.flatMap((p) => p.panels.map((panel) => panel.storyboard?.text ?? '')),
         apiKey: customApiKey,
         redo,
-        transcribe: (pageIds) => splitter.analyzeScriptAll({ pageIds, skipTranscribed: true }),
+        transcribe: (pageIds) => splitter.analyzeScriptAll({ pageIds }),
         annotate: splitter.createAnnotatedImage,
         crop: splitter.cropPanelFromSource,
         onProgress: (done, total) => setBusy(`${t('rc3_comic_reading')} ${done + 1}/${total}`),
@@ -213,8 +215,14 @@ export default function ComicStep() {
           sfx: p.lines.filter((l) => l.kind === 'sfx').map((l) => l.text),
         })),
       });
-      await setChapterInList(projectId, episode.chapterId, chapter);
-      await patchEpisode(episode.id, { chapterId: chapter.id, textDigest: await sha256Hex(story.text), stale: false });
+      const chapters = await setChapterInList(projectId, episode.chapterId, chapter);
+      const used = { chapterId: chapter.id, textDigest: await sha256Hex(story.text), stale: false };
+      // The order below can change, and no choice yet means the first episode.
+      setOpenId(episode.id);
+      await saveEpisodes(inStoryOrder(
+        comicRef.current.episodes.map((e) => (e.id === episode.id ? { ...e, ...used } : e)),
+        chapters.map((c) => c.id),
+      ));
     });
 
   const removeEpisode = () => {

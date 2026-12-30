@@ -5,9 +5,10 @@ import JSZip from 'jszip';
 import * as pdfjsLib from 'pdfjs-dist';
 import { useToast } from '@/hooks/use-toast';
 import { useMithril } from '../../MithrilContext';
-import { panelStageId } from '../../config/projectTypes';
+import { isRc3ComicProjectType, panelStageId } from '../../config/projectTypes';
 import { imageSplitterReducer, initialState } from './reducer';
 import { nextPageIndex } from './pageNumbers';
+import { insertInReadingOrder } from './panelOrder';
 import { analyzeBatchQuality } from './triage';
 import type { ImageSplitterState, MangaPage, MangaPanel, ReadingDirection, ProcessingStatus } from './types';
 import {
@@ -194,6 +195,7 @@ export function useImageSplitter() {
   const { setStageResult, currentProjectId, customApiKey, projectType, notifySplitterCropSaved, uiMode, uiModeHydrated } = useMithril();
   const isNsfw = projectType ? (projectType as string).includes('nsfw') : false;
   const resultStage = panelStageId(projectType);
+  const isComic = isRc3ComicProjectType(projectType);
   const { toast } = useToast();
   const [state, dispatch] = useReducer(imageSplitterReducer, initialState);
   const isLoadingRef = useRef(false);
@@ -1505,11 +1507,15 @@ export function useImageSplitter() {
     if (!state.activePageId) return;
 
     const page = stateRef.current.pages.find((p) => p.id === state.activePageId);
-    dispatch({ type: 'ADD_PANEL', pageId: state.activePageId, panel });
+    // A comic's panels become its story in this order (#1209), so a drawn one takes its place on the page.
+    const nextPanels = normalizePanels(
+      page && isComic ? insertInReadingOrder(page.panels, panel, page.readingDirection) : [...(page?.panels ?? []), panel]
+    );
+    if (page && isComic) dispatch({ type: 'SET_PAGE_PANELS', id: page.id, panels: nextPanels });
+    else dispatch({ type: 'ADD_PANEL', pageId: state.activePageId, panel });
 
     if (!page || !currentProjectId || page.pageIndex === undefined) return;
 
-    const nextPanels = normalizePanels([...page.panels, panel]);
     try {
       await replaceMangaPanels(
         currentProjectId,
@@ -1525,7 +1531,7 @@ export function useImageSplitter() {
     } catch (error) {
       console.error('[ImageSplitter] Failed to persist added panel:', error);
     }
-  }, [currentProjectId, state.activePageId]);
+  }, [currentProjectId, state.activePageId, isComic]);
 
   // Delete panel
   const deletePanel = useCallback(async (panelId: string) => {
@@ -1607,8 +1613,10 @@ export function useImageSplitter() {
   // Update panel
   const updatePanel = useCallback((panelId: string, updates: Partial<MangaPanel>) => {
     if (!state.activePageId) return;
-    dispatch({ type: 'UPDATE_PANEL', pageId: state.activePageId, panelId, panel: updates });
-  }, [state.activePageId]);
+    // A comic panel's words were read from its old box, so a changed one has to be read again (#1209).
+    const panel = isComic && updates.box_2d && !('storyboard' in updates) ? { ...updates, storyboard: undefined } : updates;
+    dispatch({ type: 'UPDATE_PANEL', pageId: state.activePageId, panelId, panel });
+  }, [state.activePageId, isComic]);
 
   // Re-crop a panel's imageUrl from source using its current box_2d,
   // upload the result to S3 (overwriting the old panel image) and persist
@@ -1653,17 +1661,30 @@ export function useImageSplitter() {
         notifySplitterCropSaved(page.pageIndex, panelIndex, s3Url);
 
         // Persist updated imageRef + box_2d to Firestore
-        await saveMangaPanel(currentProjectId, page.pageIndex, panelIndex, {
-          box_2d: panel.box_2d,
-          label: panel.label || '',
-          imageRef: s3Url,
-          storyboard: panel.storyboard,
-        });
+        if (isComic) {
+          // The whole list: saveMangaPanel merges, so the words of the old box would stay stored.
+          const latest = stateRef.current.pages.find((p) => p.id === page.id)?.panels ?? page.panels;
+          await replaceMangaPanels(currentProjectId, page.pageIndex, latest.map((p) => ({
+            box_2d: p.box_2d,
+            label: p.label || '',
+            // A crop still uploading is a data URL, too big to store; its own save follows.
+            imageRef: p.id === panelId ? s3Url : p.imageUrl?.startsWith('data:') ? '' : p.imageUrl || '',
+            storyboard: p.storyboard,
+            characterIds: p.characterIds,
+          })));
+        } else {
+          await saveMangaPanel(currentProjectId, page.pageIndex, panelIndex, {
+            box_2d: panel.box_2d,
+            label: panel.label || '',
+            imageRef: s3Url,
+            storyboard: panel.storyboard,
+          });
+        }
       }
     } catch (error) {
       console.error('[ImageSplitter] Failed to re-crop panel image:', error);
     }
-  }, [cropPanelFromSource, currentProjectId, notifySplitterCropSaved]);
+  }, [cropPanelFromSource, currentProjectId, notifySplitterCropSaved, isComic]);
 
   // Update panel storyboard
   const updatePanelStoryboard = useCallback((panelId: string, text: string) => {

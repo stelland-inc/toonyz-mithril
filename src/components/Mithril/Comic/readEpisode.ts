@@ -41,7 +41,9 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<ReadEpisodeR
   const { projectId, apiKey, redo = [] } = input;
   const [comic, saved] = await Promise.all([getComic(projectId), getComicPages(projectId)]);
 
-  const unread = input.pages.filter((p) => p.panels.some((panel) => !panel.storyboard?.text)).map((p) => p.id);
+  // A panel asked for again gets its words read again too, not only its speakers.
+  const again = (page: MangaPage) => page.panels.some((_, i) => redo.includes(`${page.id}:${i}`));
+  const unread = input.pages.filter((p) => again(p) || p.panels.some((panel) => !panel.storyboard?.text)).map((p) => p.id);
   const read = unread.length ? await input.transcribe(unread) : {};
   const failed: string[] = [];
   const language = comicLanguage([
@@ -55,7 +57,7 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<ReadEpisodeR
     const kept = matchPanels(saved[page.id] ?? [], panels.map((p) => p.box_2d));
     const wanted = panels.map((_, i) => i).filter((i) => !kept[i] || redo.includes(`${page.id}:${i}`));
     if (!wanted.length) return [];
-    if (!page.width || !page.height || panels.some((p) => !p.storyboard?.text)) {
+    if (!page.width || !page.height || panels.some((p) => !p.storyboard?.text) || (again(page) && !read[page.id])) {
       failed.push(page.id);
       return [];
     }
@@ -133,12 +135,14 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<ReadEpisodeR
 
       const next = panels.map((panel, i): ComicPanel => {
         if (!wanted.includes(i)) return kept[i]!;
-        const reply = result.panels[i] as { action: string; lines: Array<{ kind: LineKind; speakerId?: string; text: string }> };
+        const reply = result.panels[i] as { action: string; missing: boolean; lines: Array<{ kind: LineKind; speakerId?: string; text: string }> };
+        const { lines, missedWords } = checkAgainstReading(reply.lines, panel.storyboard!.text);
         return {
           box: panel.box_2d,
           characterIds: assigned.get(`${page.id}:${i}`) ?? [],
           action: reply.action,
-          ...checkAgainstReading(reply.lines, panel.storyboard!.text),
+          lines,
+          missedWords: missedWords || reply.missing,
           edited: false,
           leftOut: false,
         };

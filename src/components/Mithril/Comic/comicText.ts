@@ -20,7 +20,7 @@ export interface ComicPanel {
   lines: ComicLine[];
   edited: boolean;
   leftOut: boolean;
-  missedWords?: boolean; // the reading has words no line contains (D7), or the box changed under an edited text
+  missedWords?: boolean; // the reading has words no line contains (D7), the box changed under an edited text, or the model skipped the panel
 }
 
 export interface RosterEntry {
@@ -137,6 +137,15 @@ export function markChecked(panel: ComicPanel): ComicPanel {
     missedWords: false,
     lines: panel.lines.map((line) => ({ ...line, check: lineNeedsSpeakerOrText(line) })),
   };
+}
+
+/** D15: episodes used as a story, in the order of Story setup's files; the others follow. */
+export function inStoryOrder<T extends { chapterId?: string }>(episodes: T[], chapterIds: string[]): T[] {
+  const place = (e: T) => {
+    const at = e.chapterId ? chapterIds.indexOf(e.chapterId) : -1;
+    return at < 0 ? chapterIds.length : at;
+  };
+  return [...episodes].sort((a, b) => place(a) - place(b));
 }
 
 /** Which words the story frames are in. shortcut: Korean or English only; add a choice if other comics arrive. */
