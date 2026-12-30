@@ -169,15 +169,19 @@ def camera_in_doorway(record: dict[str, Any], camera: dict[str, Any] | None, doo
 
 
 def block(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
-          camera: dict[str, Any] | None, clip_sec: float | None = None) -> str | None:
-    """The DOORS block of a clip text, or None when the shot has no door of the approved place."""
+          camera: dict[str, Any] | None, clip_sec: float | None = None, in_picture_only: bool = False) -> str | None:
+    """The DOORS block of a clip text, or None when the shot has no door of the approved place. ``in_picture_only``: a door
+    that does not move and whose doorway the camera stands in is behind it, so it is not described (3-4, 2026-12-30: it was
+    drawn in the room); that its frame is around the camera is still said."""
     if not record:
         return None
     doors = rc4_clip_story.door_facts(direction_doc, shot_id, record, camera)
     if not doors:
         return None
-    lines = [door_line(d) for d in doors]
-    lines += camera_in_doorway(record, camera, doors) + pull_lines(direction_doc, shot_id, record, doors)
+    around = camera_in_doorway(record, camera, doors)
+    behind = in_picture_only and around  # said of the one door here whose width is known
+    lines = [door_line(d) for d in doors if not (behind and d.get("width") and not d.get("way") and not d.get("held"))]
+    lines += around + pull_lines(direction_doc, shot_id, record, doors)
     lines += held_lines(direction_doc, shot_id, doors, clip_sec)
     return "\n".join([HEAD, *lines])
 

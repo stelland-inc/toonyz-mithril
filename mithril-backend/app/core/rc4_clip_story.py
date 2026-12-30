@@ -925,10 +925,30 @@ STAYS = ("PLACE (the walls, floor, doors, windows, furniture and light stay exac
 BUT_THE_STORY = "Only a door or a thing that somebody moves in the STORY moves, as it says."
 
 
+# Research of the clip text 2026-12-30 (``rc4_clip_out_of_picture_enabled``): the clip was told by name of things its first
+# picture does not show (the furniture deeper in the room, the door behind the camera), so the video model drew them: in 3-4
+# a grey door stood behind Eunho for 2.3 s that is in no plan. For a camera that stays or comes closer nothing of the place
+# is ever uncovered but more of the same, so those names are left out and that is said. A camera that turns, moves back or
+# goes along does uncover them, so its clip is told of them as before.
+CAMERA_KEEPS_IN = frozenset({"static", "dolly_in"})
+UNCOVERED = ("- When people move or the camera comes closer, what comes into view behind and beside them is only more of this "
+             "same place, as it looks right next to it, with nothing new in it.")
+
+
+def camera_keeps_in(direction_doc: dict[str, Any] | None, shot_id: str) -> bool:
+    """Whether the staged camera of this shot stays where it is or comes closer. A shot whose move is not known does not."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return False
+    shot = next(s for s in sg._scene(graph).get("shots") or [] if s.get("shot_id") == shot_id)
+    return (shot.get("camera") or {}).get("move") in CAMERA_KEEPS_IN
+
+
 def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
-                camera: dict[str, Any] | None) -> str | None:
+                camera: dict[str, Any] | None, in_picture_only: bool = False) -> str | None:
     """The place for the video model, which was told nothing of it and papered the corridor like the room behind the door:
-    all stays as the first picture shows it, and what each side of a door that stands open in this clip is made of."""
+    all stays as the first picture shows it, and what each side of a door that stands open in this clip is made of.
+    ``in_picture_only``: without the list of what would stand beyond a door should more of it show."""
     if not record or not camera or not camera.get("room"):
         return None
     rooms, here = rc3_world_model._rooms(record), str(camera["room"])
@@ -951,7 +971,7 @@ def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict
             if not o or not far or here not in o["rooms"] or o.get("kind") == "window" or (was == "closed" and end.get(key, was) == "closed"):
                 continue
             more = was != "open" and end.get(key, was) == "open" or ((shots[index].get("camera") or {}).get("move") or "static") != "static"
-            things = [str(x.get("label")) for x in record.get("objects") or [] if more and x.get("room") == far
+            things = [str(x.get("label")) for x in record.get("objects") or [] if more and not in_picture_only and x.get("room") == far
                       and not x.get("doorOf") and x.get("label")]
             out.append(f"- Beyond {_the(str(o.get('label') or 'door'))} is {said(far)}" + (
                 f"; should more of it come into view, what stands there is: {', '.join(things)}" if things else "")
@@ -972,16 +992,22 @@ DRAWN_FROM = ("THE PLACE AS THE FIRST PICTURE SHOWS IT (the words the first pict
 _PLACE_HEAD = "PLACE: "
 
 
-def place_drawn(picture_request: str | None) -> str | None:
+def place_drawn(picture_request: str | None, in_picture_only: bool = False) -> str | None:
     """The PLACE paragraph of the first picture's own request (``rc3_frame_prompt``), word for word, under ``DRAWN_FROM``;
-    None where that request has none. Without the numbers of that request's pictures: the clip is sent others."""
+    None where that request has none. Without the numbers of that request's pictures: the clip is sent others.
+    ``in_picture_only``: without the line of what the picture does not show, and with ``UNCOVERED`` at its end."""
     text = rc3_input_images.uncited(str(picture_request or ""))
     at = 0 if text.startswith(_PLACE_HEAD) else text.find("\n\n" + _PLACE_HEAD) + 2
     if at == 1:  # not found
         return None
     end = text.find("\n\n", at)
     block = text[at:end if end >= 0 else len(text)].strip()
-    return f"{DRAWN_FROM}\n{block[len(_PLACE_HEAD):]}" if len(block) > len(_PLACE_HEAD) else None
+    if len(block) <= len(_PLACE_HEAD):
+        return None
+    lines = block[len(_PLACE_HEAD):].split("\n")
+    if in_picture_only:
+        lines = [*(line for line in lines if not line.startswith(rc3_frame_prompt.NOT_DRAWN)), UNCOVERED]
+    return "\n".join([DRAWN_FROM, *lines])
 
 
 def stopped_doors(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str]:

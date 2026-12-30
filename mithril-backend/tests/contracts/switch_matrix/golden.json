@@ -135065,6 +135065,16 @@
    },
    "with": {}
   },
+  "rc4_clip_out_of_picture_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc4_clip_out_of_picture_enabled": true
+   },
+   "with": {
+    "rc4_clip_place_drawn_enabled": true
+   }
+  },
   "rc4_clip_place_drawn_enabled": {
    "changed": {},
    "refused": null,

@@ -248,6 +248,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_episode_state.py::_typed": (STRUCTURAL, None, "whether the last eligible graph is stamped (QFC-11)"),
     C + "rc3_visual_qa.py::_locate": (STRUCTURAL, None, "finds the shot's current graph"),
     C + "rc3_vocal_state.py::_locate": (STRUCTURAL, None, "finds the shot's current graph"),
+    C + "rc4_clip_story.py::camera_keeps_in": (STRUCTURAL, None, "the shot's planned camera move (2026-12-30)"),
     C + "story_position.py::_opens_with": (STRUCTURAL, None, "the first shot's transition"),
     C + "story_position.py::_opens_with_dream_exit": (STRUCTURAL, None, "the first shot's transition"),
     C + "story_position.py::scene_timelines": (STRUCTURAL, None, "W1 timelines from transitions"),
