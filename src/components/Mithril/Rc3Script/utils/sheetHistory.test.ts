@@ -498,3 +498,12 @@ describe('#1200: imageModel stays with its own picture', () => {
     expect(replacingDraw(own, { ...draw(), imageModel: 'seedream-4-5-251128' })).toBe(own);
   });
 });
+
+describe('#1209: panels stay with their own picture', () => {
+  it('a picture drawn from the text names the replaced one\'s panels as null', () => {
+    const plain = draw();
+    expect(replacingDraw(plain, { ...draw(), panels: ['old'] })).toEqual({ ...plain, panels: null });
+    const own = { ...plain, panels: ['new'] };
+    expect(replacingDraw(own, { ...draw(), panels: ['old'] })).toBe(own);
+  });
+});

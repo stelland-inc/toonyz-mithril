@@ -9,6 +9,8 @@ export interface UseRc3StyleProfile {
   profile: StyleProfile | null;
   /** Save the anchors and rules, stamp the style text as `styleKeyword`, then re-read (#1002). */
   save: (anchors: string[], styleRules: string, styleKeyword: string) => Promise<void>;
+  /** #1209: read again after a write made elsewhere. */
+  reload: () => Promise<void>;
 }
 
 /**
@@ -43,5 +45,9 @@ export function useRc3StyleProfile(projectId: string | null): UseRc3StyleProfile
     [projectId]
   );
 
-  return { profile, save };
+  const reload = useCallback(async () => {
+    if (projectId) setProfile(await getStyleProfile(projectId));
+  }, [projectId]);
+
+  return { profile, save, reload };
 }

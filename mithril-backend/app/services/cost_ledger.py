@@ -63,6 +63,7 @@ from app.services.credits import (
     CACHED_INPUT_PRICING,
     DEFAULT_COST_USD,
     IMAGE_COST_TABLE,
+    IMAGE_INPUT_PICTURE_USD,
     IMAGE_MODEL_PRICING,
     IMAGE_MODEL_THINKING_PRICE,
     LONG_CONTEXT_PRICING,
@@ -477,6 +478,11 @@ def image_quote(model: str | None, call: dict[str, Any] | None, images: int = 1)
         notes.append(f"no price for image model {model!r}: estimated at the dearest known list price per image")
         return Quote(ceiling, UNKNOWN, version, False, tuple(notes))
     input_price, output_price, per_image = pricing
+    inputs = call.get("inputImages")
+    if model in IMAGE_INPUT_PICTURE_USD and isinstance(inputs, int):
+        notes.append(f"{inputs} input pictures billed by count")
+        return Quote(round(per_image * max(images, 1) + inputs * IMAGE_INPUT_PICTURE_USD[model], 6), PRICE_TABLE, version,
+                     True, tuple(notes))
     if out_tokens and (input_price or output_price):
         thinking = (call.get("thoughtTokens") or 0) * IMAGE_MODEL_THINKING_PRICE.get(model or "", 0.0)
         cost = ((in_tokens or 0) * input_price + out_tokens * output_price + thinking) / 1_000_000
@@ -515,6 +521,9 @@ def image_call_from_usage(usage: Any, model: str | None = None) -> dict[str, Any
         call["inputTokens"] = in_tokens
     if out_tokens is not None:
         call["outputTokens"] = out_tokens
+    pictures = count("inputImages", "input_images")
+    if pictures is not None:
+        call["inputImages"] = pictures
     image = count("inputImageTokens", "input_image_tokens")
     image = image if image is not None else (details.get("image_tokens") if isinstance(details.get("image_tokens"), int)
                                              else None)

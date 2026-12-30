@@ -57,6 +57,13 @@ describe('createProject RC3 mapping (#991 D2)', () => {
     },
   );
 
+  it('both flags ON: a manga project is an RC3 comic that opens on Comic (#1209)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', 'true');
+    vi.stubEnv('NEXT_PUBLIC_RC3_COMIC_ENABLED', 'true');
+    expect(await create('manga-to-video')).toBe('manga-to-video-rc3');
+    expect(mockAddDoc.mock.calls[0][1].currentStage).toBe(46);
+  });
+
   it('flag ON: a text-to-video series still accepts the RC3 project', async () => {
     vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', 'true');
     mockGetDoc.mockResolvedValue({

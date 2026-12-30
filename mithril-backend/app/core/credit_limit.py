@@ -26,11 +26,14 @@ OPENAI_FRAME_USD = 0.10
 
 # #1200: $0.04 a drawing, its check included on the high side.
 SEEDREAM_FRAME_USD = 0.07
+# 5.5 also bills its input pictures: $0.02 + 10 x $0.008 (the most it takes), its check included as above.
+SEEDREAM_5_5_FRAME_USD = 0.13
 
 
 def picture_usd(provider: str = "gemini") -> float:
     """The estimate of one picture, by who draws it (the caller reads the route: ``picture_price``)."""
-    return {"openai": OPENAI_FRAME_USD, "seedream": SEEDREAM_FRAME_USD}.get(provider, FRAME_USD)
+    return {"openai": OPENAI_FRAME_USD, "seedream": SEEDREAM_FRAME_USD,
+            "seedream_5_5": SEEDREAM_5_5_FRAME_USD}.get(provider, FRAME_USD)
 
 
 # p90 actual USD per job from scripts/audit_rc3_job_cost.py on sandbox, 2026-11-23

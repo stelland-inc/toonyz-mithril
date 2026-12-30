@@ -91,6 +91,29 @@ describe('callSeedreamImage', () => {
   });
 });
 
+describe('Seedream 5.5', () => {
+  it('is drawn for the project that picks it, in its cheapest size tier, with its input pictures counted', async () => {
+    const fetch = await answer(200);
+    const picture = { inlineData: { data: 'eA==', mimeType: 'image/png' } };
+    const result = await callImage('location_image', {
+      params: { ...params, contents: { parts: [{ text: 'a house' }, picture, picture] } },
+      imageModel: 'seedream_5_5',
+    });
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      model: 'dola-seedream-5-5-261028', size: '2048x1152', background: 'opaque',
+    });
+    expect(result.attempts[0].usage).toMatchObject({ provider: 'seedream', input_images: 2 });
+  });
+
+  it('refuses an eleventh input picture without a call', async () => {
+    const fetch = await answer(200);
+    const parts = [{ text: 'x' }, ...Array(11).fill({ inlineData: { data: 'eA==', mimeType: 'image/png' } })];
+    await expect(callSeedreamImage({ contents: { parts } }, 'dola-seedream-5-5-261028')).rejects.toThrow('max 10');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('the project choice (#1200 D5)', () => {
   it('outranks the server setting, and the task setting outranks it', () => {
     vi.stubEnv('IMAGE_DRAW_PROVIDER', 'seedream');

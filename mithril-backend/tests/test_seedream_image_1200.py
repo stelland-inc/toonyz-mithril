@@ -107,3 +107,45 @@ def test_the_frontends_report_is_booked_at_four_cents():
                    "input_tokens": 0, "output_tokens": 0}])
     [record] = route._attempt_records(body, "u", "p", "", "background")
     assert (record.cost_usd, record.provider) == (0.04, "seedream")
+
+
+V55 = "dola-seedream-5-5-261028"
+PNG = b"\x89PNG\r\n\x1a\nx"
+
+
+@pytest.mark.parametrize("ratio, asked, kept", [("16:9", "2048x1152", (1376, 768)),
+                                                ("9:16", "1152x2048", (768, 1376)),
+                                                ("1:1", "1536x1536", (1024, 1024))])
+@pytest.mark.asyncio
+async def test_5_5_is_asked_in_its_cheapest_tier_and_booked_with_its_input_pictures(monkeypatch, ratio, asked, kept):
+    from app.workers.handlers.rc3_calls import image_call
+
+    width, height = (int(n) for n in asked.split("x"))
+    assert width * height <= 2_601_123
+    sent = _answer(monkeypatch, 200, {"data": [{"b64_json": _png((width, height))}]})
+    drawn = await seedream.SeedreamImageProvider(V55).generate_image(
+        ImageGenerateRequest(prompt="a house", aspect_ratio=ratio, reference_images=[PNG] * 4, anchor_images=[PNG]), "")
+    assert Image.open(io.BytesIO(drawn)).size == kept
+    assert (sent[0]["model"], sent[0]["size"], sent[0]["background"]) == (V55, asked, "opaque")
+    call = image_call()
+    assert (call["model"], call["inputImages"], call["costUsd"]) == (V55, 5, pytest.approx(0.06))
+    quote = cost_ledger.image_quote(V55, call)
+    assert quote.cost_usd == pytest.approx(0.06) and quote.actual
+
+
+def test_5_5_refuses_an_eleventh_picture_before_it_is_paid():
+    request = ImageGenerateRequest(prompt="x", reference_images=[PNG] * 10, anchor_images=[PNG])
+    assert "max 10" in seedream.SeedreamImageProvider(V55).validate_request(request)
+    assert seedream.SeedreamImageProvider().validate_request(request) is None
+
+
+def test_the_frontends_5_5_report_is_booked_with_its_input_pictures():
+    from app.api.routes import credits as route
+
+    body = route.RecordCreditRequest(
+        job_type="background", provider_id="seedream", provider="seedream", cost_kind="image", model=V55,
+        image_input_tokens_total=0, image_output_tokens=0,
+        attempts=[{"attempt": 1, "provider": "seedream", "model": V55, "status": "completed",
+                   "usage": {"input_tokens": 0, "output_tokens": 0, "input_images": 2}}])
+    [record] = route._attempt_records(body, "u", "p", "", "background")
+    assert record.cost_usd == pytest.approx(0.036)

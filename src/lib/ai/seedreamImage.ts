@@ -1,23 +1,30 @@
 /**
- * Seedream 4.5 (BytePlus ModelArk) drawing for the frontend picture tools (#1200). Server only (`sharp`).
+ * Seedream 4.5 and 5.5 (BytePlus ModelArk) drawing for the frontend picture tools (#1200). Server only (`sharp`).
  * Mirrors `mithril-backend/app/providers/image/seedream.py`.
  *
- * The request is laid out as for OpenAI (`layoutRequest`). Seedream needs at least 3,686,400 pixels, so it draws large
- * and the picture is shrunk and cropped to our usual size, saved as PNG. One attempt, no retry.
+ * The request is laid out as for OpenAI (`layoutRequest`). 4.5 needs at least 3,686,400 pixels, so it draws large
+ * and the picture is shrunk and cropped to our usual size, saved as PNG. 5.5 is asked at 2,359,296, inside
+ * its cheapest price tier (up to 2,601,123). One attempt, no retry.
  */
 import sharp from 'sharp';
 
-import { SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
+import { SEEDREAM_5_5_IMAGE_MODEL, SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
 import { layoutRequest, parseRatio, sizeFor, type GeminiShapedImageReply } from '@/lib/ai/openaiImage';
 
 const API = 'https://ark.ap-southeast.bytepluses.com/api/v3/images/generations';
-const MIN_PIXELS = 3_686_400;
-const MAX_INPUT_PICTURES = 14;
 
-/** The size asked of Seedream: the aspect ratio at the smallest size it accepts ("16:9" → 2560x1440). */
-export function seedreamSizeFor(aspectRatio?: string): string {
+/** Per model: the pixels asked for, the most input pictures, and extra request fields. */
+const SPECS: Record<string, { pixels: number; most: number; extra?: object }> = {
+  [SEEDREAM_IMAGE_MODEL]: { pixels: 3_686_400, most: 14 },
+  // its default background, "auto", can come back transparent
+  [SEEDREAM_5_5_IMAGE_MODEL]: { pixels: 2_359_296, most: 10, extra: { background: 'opaque' } },
+};
+const specOf = (model: string) => SPECS[model] ?? SPECS[SEEDREAM_IMAGE_MODEL];
+
+/** The size asked of Seedream: the aspect ratio at the model's pixel count ("16:9" → 2560x1440, or 2048x1152 for 5.5). */
+export function seedreamSizeFor(aspectRatio?: string, model: string = SEEDREAM_IMAGE_MODEL): string {
   const [w, h] = parseRatio(aspectRatio);
-  const scale = Math.sqrt(MIN_PIXELS / (w * h));
+  const scale = Math.sqrt(specOf(model).pixels / (w * h));
   // the small subtraction keeps a whole side whole against floating point
   return `${Math.ceil(w * scale - 1e-6)}x${Math.ceil(h * scale - 1e-6)}`;
 }
@@ -34,8 +41,9 @@ export async function callSeedreamImage(
   const key = process.env.ARK_API_KEY;
   if (!key) throw new Error('ARK_API_KEY is not set: Seedream cannot draw this picture.');
   const { prompt, images } = layoutRequest(params.contents, params.config?.systemInstruction);
-  if (images.length > MAX_INPUT_PICTURES) {
-    throw new Error(`Too many input pictures for Seedream (${images.length}, max ${MAX_INPUT_PICTURES})`);
+  const { most, extra } = specOf(model);
+  if (images.length > most) {
+    throw new Error(`Too many input pictures for ${model} (${images.length}, max ${most})`);
   }
   const aspectRatio = params.config?.imageConfig?.aspectRatio;
   const reply = await fetch(API, {
@@ -44,9 +52,10 @@ export async function callSeedreamImage(
     body: JSON.stringify({
       model,
       prompt,
-      size: seedreamSizeFor(aspectRatio),
+      size: seedreamSizeFor(aspectRatio, model),
       response_format: 'b64_json',
       watermark: false,
+      ...extra,
       ...(images.length
         ? { image: images.map((image) => `data:${image.mimeType.toLowerCase()};base64,${image.data}`) }
         : {}),
@@ -76,6 +85,7 @@ export async function callSeedreamImage(
       { content: { parts: [{ inlineData: { data: png.toString('base64'), mimeType: 'image/png' } }] }, finishReason: 'STOP' },
     ],
     usageMetadata: {},
+    inputImages: images.length,
     modelVersion: model,
     requestId: reply.headers?.get?.('x-request-id') ?? null,
   };

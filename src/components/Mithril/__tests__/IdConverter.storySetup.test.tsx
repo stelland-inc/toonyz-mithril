@@ -968,6 +968,39 @@ describe("Story setup: Single Chapter rows only for a story doc with chapters (m
   });
 });
 
+describe("Story setup: a comic (#1209 R14)", () => {
+  const chapter = (id: string) => ({ id, fileName: `${id}.txt`, key: `k/${id}`, url: `https://cdn/${id}.txt`, charCount: 3 });
+  const show = async (analyzedChapterIds: string[]) => {
+    project.type = "webtoon-to-video-rc3";
+    svc.getIdConverter.mockResolvedValue({
+      ...appliedDoc, chapters: [chapter("c1"), chapter("c2")], analyzedChapterIds, analyzedUploadType: "chapter",
+    });
+    const view = renderStage();
+    await screen.findByText("c1.txt");
+    return view;
+  };
+
+  it("shows the episodes' files with analysis and the link to Comic, and no other way to give a text", async () => {
+    const { container } = await show(["c1", "c2"]);
+    expect(screen.getByText("c2.txt")).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("id_converter_chapter_analyze") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("rc3_comic_back") })).toBeTruthy();
+    // The story card's hidden input stays, with nothing on the page to open it.
+    expect(container.querySelector('input[type="file"]:not([data-testid="story-file-input"])')).toBeNull();
+    expect(screen.queryByText(t("story_setup_change_story"))).toBeNull();
+    for (const key of ["id_converter_chapter_add_row", "id_converter_chapter_remove_row", "story_setup_reset"] as const) {
+      expect(screen.queryByRole("button", { name: t(key) })).toBeNull();
+    }
+    expect(screen.queryByText(t("upload_type_label"))).toBeNull();
+    expect(screen.queryByText(t("id_converter_chapter_stale"))).toBeNull();
+  });
+
+  it("says the analysis is old after an episode's file was replaced", async () => {
+    await show(["c1", "old"]);
+    expect(await screen.findByText(t("id_converter_chapter_stale"))).toBeTruthy();
+  });
+});
+
 describe("Story setup: cancelling a split (#1062)", () => {
   const cancelButton = () => screen.queryByRole("button", { name: t("id_converter_cancel_split") });
   const novel = (isLoading: boolean) => freshMithril({ uploadType: "novel", storySplitter: { isLoading, error: null, result: null } });

@@ -1641,8 +1641,6 @@ propdesigner_style_rules,화풍 규칙,,Style rules,,,,,,
 propdesigner_style_rules_placeholder,"예: 플랫 컬러, 두꺼운 검은 외곽선, 그라데이션 없음, 셀 셰이딩",,"e.g. flat fills, thick black outlines, no gradients, cel-shaded"
 propdesigner_save_failed,저장 실패,,Save failed
 propdesigner_upload_failed,업로드 실패,,Upload failed
-propdesigner_upload_failed_status_prefix,업로드 실패 (,,Upload failed (
-propdesigner_upload_failed_status_suffix,),,)
 propdesigner_template_images,템플릿 이미지,,Template Images
 propdesigner_close,닫기,,Close
 propdesigner_custom,커스텀,,Custom
@@ -7415,3 +7413,78 @@ rc4_clip_found_swapped,"{who}: 승인한 위치는 화면 {approved}인데, {tol
 rc4_clip_found_door,"{door}: 승인한 상태는 '{approved}'인데, '{told}'(으)로 되어 있습니다.",,"{door}: approved as ""{approved}"", but the text says ""{told}"".",,,,,,
 rc4_clip_text_warning,직접 고친 영상 설명이 승인한 위치와 다릅니다. 고친 내용은 그대로 두었으니 확인해 주세요.,,The text you edited says something different from the approved positions. Your words were kept; please check them.,,,,,,
 rc4_clip_text_warning_ai,AI가 쓴 영상 설명에 승인한 위치와 다른 내용이 있습니다. 영상에서 다르게 보이면 설명을 고친 뒤 다시 만들어 주세요.,,"The AI's text for this video says something different from the approved positions. If the video looks wrong, change the text and make it again.",,,,,,
+project_type_manga_to_video_rc3,만화 → 비디오 (RC3),,Manga to Video (RC3)
+project_type_manga_to_video_rc3_desc,RC3 대본·시트·연출로 만화를 영상으로 변환합니다.,,"Turn manga pages into a video with the RC3 script, sheets and direction."
+project_type_webtoon_to_video_rc3,웹툰 → 비디오 (RC3),,Webtoon to Video (RC3)
+project_type_webtoon_to_video_rc3_desc,RC3 대본·시트·연출로 웹툰을 영상으로 변환합니다.,,"Turn webtoon pages into a video with the RC3 script, sheets and direction."
+mithril_stage_rc3_comic,만화,,Comic
+mithril_stage_rc3_comic_desc,"페이지에서 컷을 나누고, 장면과 대사를 확인합니다.",,Split the pages into panels and check what happens and who says what.
+rc3_comic_loading,불러오는 중...,,Loading...
+rc3_comic_add_episode,회차 추가,,Add episode
+rc3_comic_remove_episode,회차 삭제,,Remove episode
+rc3_comic_episode_name,회차 이름,,Episode name
+rc3_comic_remove_confirm,{name} 회차와 그 페이지를 모두 삭제할까요?,,Delete episode {name} and all its pages?
+rc3_comic_view_pages,페이지,,Pages
+rc3_comic_view_check,확인,,Check
+rc3_comic_read,장면과 대사 읽기,,Read scenes and lines
+rc3_comic_reading,읽는 중...,,Reading...
+rc3_comic_use,스토리로 사용,,Use as story
+rc3_comic_applying,스토리로 저장하는 중...,,Saving as story...
+rc3_comic_removing,삭제하는 중...,,Removing...
+rc3_comic_block_unread,아직 읽지 않은 컷이 있습니다.,,Some panels have not been read yet.
+rc3_comic_block_check,확인이 필요한 컷이 있습니다.,,Some panels still need checking.
+rc3_comic_block_empty,스토리로 쓸 컷이 없습니다.,,No panel can be used as story.
+rc3_comic_stale,수정됨,,changed
+rc3_comic_stale_hint,"컷이 스토리보다 새롭습니다. 다시 ""스토리로 사용""을 눌러 주세요.",,The panels are newer than the story. Press Use as story again.
+rc3_comic_scripts_confirm,파일이 바뀌면 다음 작품분석 후 모든 회차의 대본이 이전 버전이 됩니다. 계속할까요?,,Changing a file makes the scripts of every episode out of date after the next analysis. Continue?
+rc3_comic_failed_pages,읽지 못한 페이지: {pages},,Pages that could not be read: {pages}
+rc3_comic_save_failed,수정한 내용을 저장하지 못했습니다.,,Your edits could not be saved.
+rc3_comic_panels_read_failed,웹툰 컷을 불러오지 못했습니다. 새로고침해 주세요.,,The webtoon panels could not be loaded. Reload the page.
+rc3_comic_retry,다시 시도,,Try again
+rc3_comic_unassigned,{name}: 어느 회차에도 없는 페이지,,{name}: this page is in no episode
+rc3_comic_add_to,{name} 회차에 넣기,,Add to episode {name}
+rc3_comic_to_check,확인할 컷 {n}개,,{n} panels to check
+rc3_comic_next_check,다음 확인할 컷,,Next to check
+rc3_comic_characters,등장인물,,Characters
+rc3_comic_unread_panel,{n}번 컷은 아직 읽지 않았습니다.,,Panel {n} has not been read yet.
+rc3_comic_leave_out,이 컷 제외,,Leave out this panel
+rc3_comic_action,장면,,Action
+rc3_comic_kind,종류,,Kind
+rc3_comic_kind_speech,대사,,Speech
+rc3_comic_kind_thought,생각,,Thought
+rc3_comic_kind_narration,내레이션,,Narration
+rc3_comic_kind_sfx,효과음,,Sound effect
+rc3_comic_speaker,화자,,Speaker
+rc3_comic_words,내용,,Words
+rc3_comic_move_up,위로,,Move up
+rc3_comic_move_down,아래로,,Move down
+rc3_comic_remove_line,대사 삭제,,Remove line
+rc3_comic_add_line,대사 추가,,Add line
+rc3_comic_read_again,다시 읽기,,Read again
+rc3_comic_looks_right,확인함,,Looks right
+rc3_comic_back,만화 단계에서 파일 만들기,,Make the files in the Comic step
+rc3_status_comic_none,회차를 하나 이상 스토리로 사용해 주세요.,,Use at least one episode as story.
+rc3_status_comic_stale,스토리보다 새로운 컷이 있습니다.,,Some panels are newer than the story.
+rc3_status_comic_complete,스토리를 만들었습니다.,,The story is made.
+rc3_prereq_comic,먼저 만화 단계에서 스토리를 만들어 주세요.,,Make the story in the Comic step first.
+rc3_comic_panels_title,웹툰 컷,,From the webtoon
+rc3_comic_panels_change,컷 바꾸기,,Change panels
+rc3_comic_panels_show_all,모든 컷 보기,,Show all panels
+rc3_comic_panels_use,이 컷 사용 ({n}/{max}),,Use these panels ({n}/{max})
+rc3_comic_panels_alt,웹툰 컷 {n},,Webtoon panel {n}
+rc3_comic_panels_others,다른 인물도 있음,,Others in this panel
+rc3_comic_panels_who,웹툰에서는 누구인가요?,,Who is this in the webtoon?
+rc3_comic_panels_nobody,웹툰에 없음,,Not in the webtoon
+rc3_comic_panels_none,웹툰 컷 없음: 설명 글로 그립니다,,Not from the webtoon: drawn from the text
+rc3_comic_panels_loading,웹툰 컷을 불러오는 중입니다.,,The webtoon panels are loading.
+rc3_comic_panels_unmatched,웹툰 컷을 이 대본과 맞출 수 없습니다.,,The webtoon panels could not be matched to this script.
+rc3_comic_panels_other_version,다른 나이나 복장의 모습일 수 있습니다.,,These may show another age or outfit.
+rc3_comic_panels_over_look,승인한 글 모습보다 웹툰 컷을 따릅니다.,,The panels are followed over the approved look.
+rc3_comic_panels_changed,지금 그림은 다른 컷으로 그렸습니다.,,This picture was made from other panels.
+rc3_comic_panels_people,인물이 있음,,People in this panel
+rc3_comic_panels_manga,컷을 이용해 그리는 기능은 지금은 웹툰에서만 됩니다.,,Panels are used for webtoons only for now.
+rc3_comic_style_not_used,"다른 그림체를 골라서, 웹툰 그림체는 쓰지 않습니다.",,"Another style is chosen, so the webtoon's style is not used."
+rc3_comic_style_use,웹툰 그림체 사용,,Use the webtoon's style
+rc3_comic_style_failed,웹툰 그림체를 저장하지 못했습니다. 다시 시도해 주세요.,,The webtoon's style could not be saved. Try again.
+rc3_comic_panels_save_failed,웹툰 컷을 저장하지 못해 그리지 않았습니다. 다시 시도해 주세요.,,The webtoon panels could not be saved. Try again.
+rc3_comic_panels_draw_all_text,웹툰 컷 없이 설명 글로 그립니다: {names},,"Drawn from the text, without webtoon panels: {names}"

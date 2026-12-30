@@ -2,7 +2,8 @@
 for $0.06 to $0.09). ``credit_limit`` is pure and holds the two prices; the route is read here."""
 
 from app.core import credit_limit
-from app.core.model_routing import IMAGE_ADULT, IMAGE_CHOICE, IMAGE_CHOICES
+from app.core.image_models import SEEDREAM_5_5_IMAGE_MODEL
+from app.core.model_routing import IMAGE_ADULT, IMAGE_CHOICE, IMAGE_CHOICES, route_for
 
 KEYFRAME = "keyframe_image"
 # The task a page's picture of a place is drawn as (``rc3_background_views``).
@@ -44,9 +45,14 @@ def page_models() -> dict:
 
 
 def drawn_by(task: str, text_to_video: bool = True) -> str:
+    """The provider, as ``credit_limit.picture_usd`` prices it: "seedream_5_5" apart from "seedream"."""
+    from app.config import get_settings
     from app.providers.image.openai import drawing_provider
 
-    return drawing_provider(text_to_video, task)
+    drawer = drawing_provider(text_to_video, task)
+    if drawer == "seedream" and route_for(task, settings=get_settings()).model == SEEDREAM_5_5_IMAGE_MODEL:
+        return "seedream_5_5"
+    return drawer
 
 
 def frame_usd() -> float:

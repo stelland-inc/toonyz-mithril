@@ -1,4 +1,6 @@
 import { variantAnchorDetails, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
+import { panelRef, samePictures, type PanelPick } from '../../Comic/comicPanels';
+import type { PanelPictures } from '../../PropDesigner/types';
 import { spellId } from './entityLabels';
 import { promptDescription, type Rc3SheetRow } from './sheets';
 
@@ -34,6 +36,9 @@ export interface Rc3NextDrawing {
    * `maxReferences` places, so with a full set of uploads the last ones are left out. Empty when every upload is sent.
    */
   notSent: string[];
+  /** #1209: the comic panels picked for the row, and the refs (`panelRef`) of those with room: they end `references`. */
+  panels: PanelPick[];
+  panelRefs: string[];
 }
 
 /** #1071: what an edit redraw changes: the current picture, and the text before and after the PD's change. */
@@ -58,7 +63,9 @@ export type Rc3IdentityLink =
 
 export interface Rc3NextDrawingContext {
   /** The row's default prompt; `true` adds the identity-anchor clause. */
-  defaultPrompt: (anchor: boolean) => string;
+  defaultPrompt: (anchor: boolean, fromPanels?: PanelPictures) => string;
+  /** #1209: the row's panel picks, given the places left beside its sheets and uploads (webtoon characters only). */
+  panels?: (room: number) => PanelPick[];
   /** The server's identity-assets switch, as the page has it now. */
   identityAssets: boolean;
   /** The project's identity list (variant links and crops), or null when it is not known. */
@@ -84,14 +91,15 @@ export interface Rc3NextDrawingContext {
  */
 export function rc3NextDrawing(row: Rc3SheetRow, ctx: Rc3NextDrawingContext): Rc3NextDrawing {
   const edited = Boolean(row.promptBasis && row.prompt);
-  const ownPrompt = edited ? (row.prompt as string) : ctx.defaultPrompt(false);
   const references = row.referenceImageRefs;
   const style = ctx.editRedraw && row.kind !== 'background' ? (ctx.style ?? '').trim() : '';
   /** The prompt, style sentence and edit of a drawing whose box holds `text` and whose unstyled prompt is `unstyled`. */
-  const sentAs = (text: string, unstyled: string) => {
+  const sentAs = (text: string, unstyled: string, panelRefs: string[]) => {
     const styleSentence = style && !text.includes(style) ? `Style: ${style}` : null;
     const prompt = styleSentence ? `${unstyled} ${styleSentence}` : unstyled;
-    return { prompt, styleSentence, edit: ctx.editRedraw ? editOf(row, edited, [unstyled, prompt]) : null };
+    // #1209: a picture drawn from other panels may show another person or outfit, so it is never edited.
+    const samePanels = samePictures(row.currentDraw?.panels ?? [], panelRefs);
+    return { prompt, styleSentence, edit: ctx.editRedraw && samePanels ? editOf(row, edited, [unstyled, prompt]) : null };
   };
   const own =
     ctx.identityAssets && row.kind === 'character' ? identityOf(row.id, ctx) : { anchor: null, link: NONE };
@@ -99,12 +107,19 @@ export function rc3NextDrawing(row: Rc3SheetRow, ctx: Rc3NextDrawingContext): Rc
   const fromSeries = row.kind === 'character' && !own.anchor ? (ctx.seriesAnchor ?? null) : null;
   const anchor = fromSeries ?? own.anchor;
   const link: Rc3IdentityLink = fromSeries && (own.link.status === 'none' || own.link.status === 'unknown') ? { status: 'used' } : own.link;
-  if (!anchor || references.includes(anchor.imageUrl)) {
-    return { promptText: ownPrompt, edited, ...sentAs(ownPrompt, ownPrompt), references, anchor: null, identity: anchor ? NONE : link, notSent: [] };
-  }
-  const promptText = edited ? ownPrompt : ctx.defaultPrompt(true);
-  const { sent, notSent } = sendOrder(anchor.imageUrl, references, ctx.maxReferences);
-  return { promptText, edited, ...sentAs(promptText, `${promptText} ${anchor.sentence}`), references: sent, anchor, identity: link, notSent };
+  // An anchor that is already one of the row's own references adds nothing.
+  const used = anchor && !references.includes(anchor.imageUrl) ? anchor : null;
+  const { sent, notSent } = used ? sendOrder(used.imageUrl, references, ctx.maxReferences) : { sent: references, notSent: [] };
+  // The panels take the places left by the base sheet and uploads.
+  const room = Math.max(0, ctx.maxReferences - sent.length);
+  const panels = (row.kind === 'character' && ctx.panels?.(room)) || [];
+  const panelRefs = panels.slice(0, room).map(panelRef);
+  const fromPanels = panelRefs.length > 0 ? { count: panelRefs.length, others: sent.length } : undefined;
+  const promptText = edited ? (row.prompt as string) : ctx.defaultPrompt(Boolean(used), fromPanels);
+  return {
+    promptText, edited, ...sentAs(promptText, used ? `${promptText} ${used.sentence}` : promptText, panelRefs),
+    references: [...sent, ...panelRefs], anchor: used, identity: anchor && !used ? NONE : link, notSent, panels, panelRefs,
+  };
 }
 
 /** What the worker appends to a fresh job's prompt on a style retry (`_build_corrective_prompt`). */

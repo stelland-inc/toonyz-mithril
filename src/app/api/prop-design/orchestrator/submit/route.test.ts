@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mockFetch = vi.fn();
+const mockStyle = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/mithrilAuth", () => ({ getCurrentSession: async () => ({ userId: "u1", email: "a@b.c" }) }));
 vi.mock("@/lib/observability/correlation", () => ({ correlationHeaders: () => ({}) }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
-vi.mock("@/components/Mithril/services/firestore/propDesigner", () => ({ getStyleProfile: async () => null }));
+vi.mock("@/components/Mithril/services/firestore/propDesigner", () => ({ getStyleProfile: mockStyle }));
 
 import { POST } from "./route";
 
@@ -19,6 +20,7 @@ const sent = () => mockFetch.mock.calls[0][1].body as string;
 
 beforeEach(() => {
   mockFetch.mockReset();
+  mockStyle.mockResolvedValue(null);
   mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ job_id: "j1" }) });
   vi.stubGlobal("fetch", mockFetch);
   vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-0000-0000-000000000000");
@@ -53,6 +55,19 @@ describe("prop design submit proxy (#1071)", () => {
   ])("a bad editBase (%s) is a 400 that never reaches the backend", async (_name, editBase) => {
     expect((await post({ ...BODY, editBase })).status).toBe(400);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends no style images with a sheet drawn from comic panels (#1209), and sends them otherwise", async () => {
+    mockStyle.mockResolvedValue({ anchors: ["https://s3/style.png"], styleRules: "" });
+    const panels = { ...BODY, identityAnchorImages: ["https://s3/panel.jpg"] };
+    await post({ ...panels, fromPanels: true });
+    expect(JSON.parse(sent())).toMatchObject({
+      from_panels: true, style_anchor_urls: [], reference_urls: ["https://s3/panel.jpg"], identity_anchor_urls: ["https://s3/panel.jpg"],
+    });
+    mockFetch.mockClear();
+    await post(panels);
+    expect(JSON.parse(sent()).style_anchor_urls).toEqual(["https://s3/style.png"]);
+    expect(JSON.parse(sent())).not.toHaveProperty("from_panels");
   });
 
   it("marks the text-to-video flow's sheets for OpenAI (12-17), and only those", async () => {

@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES, isRc3ProjectType } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES, isRc3ProjectType, isRc3ComicProjectType, panelStageId } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 import {
@@ -23,6 +23,7 @@ import { useVideoStoryboardProject } from "@/lib/rc3/rc3VideoStoryboard";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { followsSavedSettingsLive, settingsFromServer } from "./storySetup/settingsLive";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
+import { addComicPartDigests } from "./services/firestore/comic";
 import { useConversionOutputsRebuild } from "./storySetup/useConversionOutputsRebuild";
 import { canonicalJson, type SourceState } from "./Rc3Script/utils/sourceVersion";
 import { sha256Hex } from "@/lib/digest";
@@ -497,6 +498,8 @@ const MithrilContext = createContext<MithrilContextProps | undefined>(undefined)
 
 export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { currentProject, currentProjectId } = useProject();
+  const currentProjectRef = useRef(currentProject);
+  currentProjectRef.current = currentProject;
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -941,7 +944,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       // Apply image splitter result
       if (imageSplitterResult) {
         const completedPages = imageSplitterResult.pages.filter((p) => p.status === 'completed');
-        setStageResults(prev => ({ ...prev, 1: { pages: completedPages } }));
+        const stage = panelStageId(currentProjectRef.current?.projectType);
+        setStageResults(prev => ({ ...prev, [stage]: { pages: completedPages } }));
       }
 
       // Apply storyboard result — with inline active-job restoration for both paths
@@ -1397,6 +1401,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     loaded: storySetupSnapshot.loaded,
     step: storySetupSnapshot.status?.step ?? null,
     onRebuilt: refreshStorySplit,
+    savePartDigests: isRc3ComicProjectType(projectType) ? addComicPartDigests : undefined,
   });
 
   // The digest RC3 records for a run's source (sha256 of the part text), for every current part.
@@ -2943,6 +2948,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const isRc3Project = isRc3ProjectType(projectType);
   const videoStoryboardProject = useVideoStoryboardProject(currentProject);
   const rc3StepOverview = useRc3StepOverview({
+    comic: isRc3ComicProjectType(projectType),
     videoStoryboard: videoStoryboardProject,
     projectId: currentProjectId,
     enabled: isRc3Project && isRc3Enabled(),
@@ -2968,7 +2974,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     (stageId: number): Rc3Prerequisite => {
       const key = rc3StepKeyOf(stageId);
       if (!isRc3Project || !key || !rc3StepOverview) return { kind: "met" };
-      return rc3StepOverview.prerequisite[key];
+      return rc3StepOverview.prerequisite[key] ?? { kind: "met" };
     },
     [isRc3Project, rc3StepOverview]
   );

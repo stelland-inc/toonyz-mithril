@@ -27,7 +27,7 @@
  */
 
 import { ADULT_HEADER } from '@/lib/ai/adultRequest';
-import { GEMINI_IMAGE_PRO_MODEL, SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
+import { GEMINI_IMAGE_PRO_MODEL, SEEDREAM_5_5_IMAGE_MODEL, SEEDREAM_IMAGE_MODEL } from '@/lib/ai/imageModels';
 import { OPENAI_IMAGE_MODEL } from '@/lib/ai/openaiImage';
 
 export { OPENAI_IMAGE_MODEL };
@@ -298,6 +298,7 @@ export function resolveImageRoute(
   const explicit = explicitDrawProvider(envKey(task, 'PROVIDER'));
   if (!explicit && !envModel) {
     if (choice === 'seedream') return { task, provider: 'seedream', model: SEEDREAM_IMAGE_MODEL };
+    if (choice === 'seedream_5_5') return { task, provider: 'seedream', model: SEEDREAM_5_5_IMAGE_MODEL };
     if (choice === 'openai') return { task, provider: 'openai', model: OPENAI_IMAGE_MODEL };
     if (choice === 'nano_banana') return { task, provider: 'gemini', model: GEMINI_IMAGE_PRO_MODEL };
   }

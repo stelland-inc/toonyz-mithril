@@ -367,6 +367,8 @@ class JobDocument(BaseModel):
     negatives: str | None = None
     connected_places: list[str] = []
     home: dict | None = None  # {"url", "name", "relation"}
+    # #1209: an RC3 webtoon place also uses `panel_urls` (below): its comic panels
+    style_url: str | None = None  # #1209: drawing-style picture of an RC3 place without panels
 
     # Prop design sheet-specific fields (for type=PROP_DESIGN_SHEET)
     prop_id: str | None = None  # Prop ID
@@ -401,6 +403,8 @@ class JobDocument(BaseModel):
     # 12-17: "text_to_video" when the text-to-video flow (RC3 Steps 1-7) asked for this sheet; only then may OpenAI
     # draw it (``app.providers.image.openai.TEXT_TO_VIDEO``). Other pages leave it empty and keep Gemini.
     draw_flow: str | None = None
+    # #1209: the identity pictures include comic panels; the sheet is never drawn without all of them.
+    from_panels: bool = False
 
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
@@ -845,6 +849,9 @@ class BgJobSubmitRequest(BaseModel):
     negatives: str | None = None  # the "Do not include any of these" text (style + base negative)
     connected_places: list[str] = []  # names of the places this one opens onto
     home: BgHomeReference | None = None
+    # #1209: the project's own stored pictures of an RC3 webtoon place: its comic panels, or without any, a style image.
+    panel_urls: list[str] = Field(default_factory=list, max_length=4)
+    style_url: str | None = None
 
 
 class BgJobStatusResponse(BaseModel):
@@ -910,6 +917,8 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     style_text: str | None = None
     # 12-17: "text_to_video" from the text-to-video flow's sheets; only those may be drawn by OpenAI.
     draw_flow: Literal["text_to_video"] | None = None
+    # #1209: see ``JobDocument.from_panels``.
+    from_panels: bool = False
 
     @model_validator(mode="after")
     def _edit_fields_together(self) -> "PropDesignSheetJobSubmitRequest":

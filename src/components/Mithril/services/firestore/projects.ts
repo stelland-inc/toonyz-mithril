@@ -25,7 +25,7 @@ import {
   ProjectSeriesAssignment,
 } from './types';
 import { getSeries } from './characterMasters';
-import { fromRc3ProjectType, toRc3ProjectType } from '../../config/projectTypes';
+import { fromRc3ProjectType, getPipelineStages, isRc3ComicProjectType, toRc3ProjectType } from '../../config/projectTypes';
 import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 import { assertProjectDeletionAvailable } from '@/lib/projectDeletion';
 
@@ -158,7 +158,7 @@ export async function createProject(
     ...(input.ipPrompt !== undefined ? { ipPrompt: input.ipPrompt } : {}),
     createdAt: now,
     updatedAt: now,
-    currentStage: 1,
+    currentStage: getPipelineStages(projectType)[0].id, // a comic opens on Comic (46), everything else on 1
   };
 
   const docRef = await addDoc(collection(db, PROJECTS_COLLECTION), projectData);
@@ -359,18 +359,20 @@ export async function markStageVisited(
 /**
  * Per-stage copy behaviour. `keepJobIds` is for documents whose job ids are provenance rather
  * than live state (Stage 35: `reviewedJobId` must still match `jobId` for the approval to
- * hold). `overrides` stamps fields onto the copied document after the transform.
+ * hold). `keepPageIds` is for comic pages (#1209): their episodes and checked panels refer to `originalPageId`.
+ * `overrides` stamps fields onto the copied document after the transform.
  */
 interface CopyOptions {
   keepJobIds?: boolean;
+  keepPageIds?: boolean;
   overrides?: Record<string, unknown>;
 }
 
-function shouldResetCopyField(fieldName: string, keepJobIds = false): boolean {
+function shouldResetCopyField(fieldName: string, { keepJobIds, keepPageIds }: CopyOptions): boolean {
   const normalized = fieldName.toLowerCase();
   if (normalized.endsWith('jobid')) return !keepJobIds;
   if (normalized === 'sessionid') return true;
-  if (normalized === 'originalpageid') return true;
+  if (normalized === 'originalpageid') return !keepPageIds;
   return false;
 }
 
@@ -378,7 +380,7 @@ function transformCopiedValue(
   value: unknown,
   sourcePrefix: string,
   destinationPrefix: string,
-  keepJobIds = false
+  options: CopyOptions
 ): unknown {
   if (typeof value === 'string') {
     return value.includes(sourcePrefix)
@@ -387,7 +389,7 @@ function transformCopiedValue(
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => transformCopiedValue(item, sourcePrefix, destinationPrefix, keepJobIds));
+    return value.map((item) => transformCopiedValue(item, sourcePrefix, destinationPrefix, options));
   }
 
   if (!value || typeof value !== 'object') {
@@ -404,11 +406,11 @@ function transformCopiedValue(
   const transformed: Record<string, unknown> = {};
 
   for (const [key, nestedValue] of Object.entries(sourceObject)) {
-    if (shouldResetCopyField(key, keepJobIds)) {
+    if (shouldResetCopyField(key, options)) {
       continue;
     }
 
-    transformed[key] = transformCopiedValue(nestedValue, sourcePrefix, destinationPrefix, keepJobIds);
+    transformed[key] = transformCopiedValue(nestedValue, sourcePrefix, destinationPrefix, options);
   }
 
   return transformed;
@@ -434,7 +436,7 @@ async function copyDocumentIfExists(
     sourceData,
     sourcePrefix,
     destinationPrefix,
-    options.keepJobIds
+    options
   ) as Record<string, unknown>;
 
   await setDoc(destinationRef, { ...transformedData, ...options.overrides });
@@ -458,7 +460,7 @@ async function copyCollectionWithNested(
       sourceDoc.data(),
       sourcePrefix,
       destinationPrefix,
-      options.keepJobIds
+      options
     ) as Record<string, unknown>;
 
     await setDoc(destinationRef, { ...transformedData, ...options.overrides });
@@ -791,6 +793,24 @@ export async function copyProject(
         await copyCollectionWithNested(
           [...sourcePagePath, 'panels'],
           [...destinationPagePath, 'panels'],
+          sourcePrefix,
+          destinationPrefix
+        );
+      },
+      { keepPageIds: isRc3ComicProjectType(sourceProject.projectType) }
+    );
+
+    // #1209: a comic's episodes, checked panels and panel lists sit beside the splitter's `data`.
+    await copyCollectionWithNested(
+      ['projects', sourceProjectId, 'imageSplitter'],
+      ['projects', destinationProjectId, 'imageSplitter'],
+      sourcePrefix,
+      destinationPrefix,
+      async (sourceDocPath, destinationDocPath) => {
+        if (sourceDocPath.at(-1) !== 'comic') return;
+        await copyCollectionWithNested(
+          [...sourceDocPath, 'pages'],
+          [...destinationDocPath, 'pages'],
           sourcePrefix,
           destinationPrefix
         );

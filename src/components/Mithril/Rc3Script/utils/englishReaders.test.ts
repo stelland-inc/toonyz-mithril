@@ -12,7 +12,7 @@ describe('a hidden face', () => {
   const NAMES: Record<string, string> = { A: '백은호', B: '나린', C: 'Arthur Pendragon', D: 'Mira', E: 'Old Man Cole' };
   const who = (text: string, actors: string[]) => [
     ...hiddenFaces(
-      [{ scene_id: 'S', location_ref: '', time_context: '', purpose: '', beats: [{ beat_id: 'B', kind: 'action', delivery: 'visual', text, actor_refs: actors }] }],
+      [{ scene_id: 'S', location_ref: '', time_context: '', purpose: '', beats: [{ beat_id: 'B', kind: 'action', delivery: 'visual', text, actor_refs: actors, source_refs: [] }] }],
       (id) => NAMES[id]
     ).keys(),
   ];

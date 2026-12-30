@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { nanoid } from "nanoid";
 import type { StyleProfile } from "../services/firestore/types";
+import { uploadPropReferenceImage } from "../services/s3";
 import { Check, CloudOff, ImagePlus, Loader2, Palette, X } from "lucide-react";
 import { Button, Field, Textarea } from "@/ui";
 import { Disclosure } from "@/features/studio/Workspace";
@@ -118,17 +120,9 @@ export default function StyleProfilePanel({
       const uploaded: string[] = [];
       for (const file of toUpload) {
         const base64 = await toBase64(file);
-        const res = await fetch("/api/prop-design/style-anchors/upload", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId, image: base64 }),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || `${t("propdesigner_upload_failed_status_prefix")}${res.status}${t("propdesigner_upload_failed_status_suffix")}`);
-        }
-        const data = await res.json();
-        uploaded.push(data.url);
+        // Kept with the project's files: the drawing jobs can read the address, and a copied project gets its own.
+        const data = base64.split(",")[1];
+        uploaded.push(await uploadPropReferenceImage(projectId, "style-images", data, file.type, nanoid(10)));
       }
       const nextAnchors = [...anchors, ...uploaded];
       setAnchors(nextAnchors);

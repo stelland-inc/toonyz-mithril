@@ -6,6 +6,7 @@ import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { subscribeToRc3Clips, subscribeToRc3Cuts, subscribeToRc3VideoPlans } from '../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3Cut, Rc3VideoPlan } from '../services/firestore/types';
 import type { Rc3Selection } from '../hooks/useRc3Selection';
+import { subscribeToComicEpisodes, type ComicEpisode } from '../services/firestore/comic';
 import { useRc3FinalApproval } from '../Rc3Script/hooks/useRc3FinalApproval';
 import { useRc3Upstream } from '../Rc3Script/hooks/useRc3Upstream';
 import type { SourceState } from '../Rc3Script/utils/sourceVersion';
@@ -49,9 +50,14 @@ export function useRc3StepOverview(args: {
   setupBlock: StorySetupBlock | null;
   /** #1186: the last three steps are read from the direction's uploaded video. */
   videoStoryboard?: boolean;
+  /** #1209: the project starts with the Comic step. */
+  comic?: boolean;
 }): Rc3StepOverview | null {
-  const { projectId, enabled, selection, story, setupBlock, videoStoryboard } = args;
+  const { projectId, enabled, selection, story, setupBlock, videoStoryboard, comic } = args;
   const live = enabled && projectId !== null;
+  const episodes = useKeyedSubscription<ComicEpisode[]>(live && comic ? projectId : null, (onRead) =>
+    subscribeToComicEpisodes(projectId as string, onRead)
+  );
   // Stage 6 (the server's switch): the Video step opens with some pictures still open; the Final cut still needs every one.
   const up = useRc3Upstream(projectId, live, 3, selection, story, Boolean(useRc3Config()?.clipFromApproved));
   const picturesApproved = up.storyboardApproved !== false;
@@ -142,8 +148,12 @@ export function useRc3StepOverview(args: {
         });
     const finalCut = up.storyboard ? rc3FinalCutFacts({ parts: partStates, cuts: plan ? cuts : [] }) : null;
     const finishedVideo = videoStoryboard ? (up.direction?.finishedVideo ?? null) : undefined;
-    return rc3StepOverview({ setupBlock, script, sheets, direction, storyboard, video, finalCut, finishedVideo });
+    const used = (episodes ?? []).filter((e) => e.chapterId);
+    return rc3StepOverview({
+      setupBlock, script, sheets, direction, storyboard, video, finalCut, finishedVideo,
+      comic: comic ? (episodes && { used: used.length > 0, stale: used.some((e) => e.stale) }) : undefined,
+    });
     // `finals.ofPart` is rebuilt every render; its inputs are the ones listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, up, story, setupBlock, plans, plan, clips, cuts, finals.loading, finals.visible, finalLive, partCount, assetSources, videoStoryboard]);
+  }, [live, up, story, setupBlock, plans, plan, clips, cuts, finals.loading, finals.visible, finalLive, partCount, assetSources, videoStoryboard, comic, episodes]);
 }

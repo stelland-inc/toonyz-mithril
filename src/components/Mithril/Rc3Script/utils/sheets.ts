@@ -1,6 +1,7 @@
 import type {
   AgeCategory,
   BackgroundDocument,
+  ComicPick,
   IdConverterEntity,
   IdConverterEntityRole,
   PropDocument,
@@ -64,6 +65,9 @@ export interface Rc3SheetRow {
   lookSuggestionKept?: string | null;
   /** Uploaded reference images (characters and items only; backgrounds always `[]`). */
   referenceImageRefs: string[];
+  /** #1209: the saved panel picks (absent: not decided) and the roster entry a person chose. */
+  comicPanels?: ComicPick[];
+  comicRosterId?: string;
   /** Epoch ms of the last RC3 draw (D7), or null. */
   sheetDrawnAt: number | null;
   /** Existing prop / background doc id, or null when the entry is not created yet. */
@@ -212,6 +216,9 @@ function propSheetFields(prop: PropDocument | undefined) {
   return {
     ...(kept ? { lookSuggestionKept: kept } : {}),
     ...descriptionEnFields(prop),
+    // #1209: only when the doc has them, so a row is otherwise exactly as before.
+    ...(Array.isArray(prop?.comicPanels) ? { comicPanels: prop.comicPanels } : {}),
+    ...(typeof prop?.comicRosterId === 'string' ? { comicRosterId: prop.comicRosterId } : {}),
     // S3-005 review R-6: an edit of a linked character stored before that fix can end with the same-person sentence the
     // draw adds itself; it is neither shown as the PD's words nor sent again (the stored document is not rewritten).
     prompt: (text(prop?.designSheetPromptBasis) ? withoutVariantSentence(text(prop?.designSheetPrompt)) : text(prop?.designSheetPrompt)) || null,
@@ -465,6 +472,7 @@ export function buildRc3SheetRows(args: {
       ...pickDescription(background?.description, glossary.get(id)?.description || places.get(id)?.facts || ''),
       docId: background?.id ?? null,
       ...(Array.isArray(background?.connectedTo) && { connectedTo: background.connectedTo.filter((v) => typeof v === 'string') }),
+      ...(Array.isArray(background?.comicPanels) && { comicPanels: background.comicPanels }),
       ...descriptionEnFields(background),
       imageRef: background ? firstAngleImage(background) : null,
       prompt: text(medium?.prompt) || null,

@@ -74,13 +74,16 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
   it('prices pictures by the model the project draws with (#1200)', () => {
     const frames = () => matchPaidRequest('/api/rc3-frame/orchestrator/start', 'POST', JSON.stringify({ shotIds: ['a', 'b'] }));
     const sheet = () => matchPaidRequest('/api/prop-design/orchestrator/submit', 'POST', JSON.stringify({ propId: 'A', category: 'character' }));
-    const config = { frameUsd: 0.07, imageModels: { default: 'seedream', seedream: true, frameUsd: { seedream: 0.07, openai: 0.1, nano_banana: 0.17 } } };
+    const config = { frameUsd: 0.07, imageModels: { default: 'seedream', seedream: true, frameUsd: { seedream: 0.07, seedream_5_5: 0.13, openai: 0.1, nano_banana: 0.17 } } };
     try {
       setPicturePrices(config, 'openai');
       expect(frames()?.estimateUsd).toBe(0.2);
       expect(sheet()).toMatchObject({ estimateUsd: 0.08, estimateMaxUsd: 0.16 });
       setPicturePrices(config, 'nano_banana');
       expect(sheet()).toMatchObject({ estimateUsd: 0.34, estimateMaxUsd: 0.4 });
+      setPicturePrices(config, 'seedream_5_5');
+      expect(frames()?.estimateUsd).toBe(0.26);
+      expect(sheet()).toMatchObject({ estimateUsd: 0.1, estimateMaxUsd: 0.2 });
       // No choice saved: the server's own model. Seedream has one fixed price, so no "at most".
       setPicturePrices(config);
       expect(frames()?.estimateUsd).toBe(0.14);

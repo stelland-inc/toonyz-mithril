@@ -76,6 +76,9 @@ function appendOutgoing(
   return withOutgoing(rawHistory(data), outgoing, incomingImageRef);
 }
 
+/** Keys a record names as `null` so a merge write removes them (`replacingDraw`). */
+const CLEARED_BY_NULL = ['fromRecord', 'descriptionEn', 'imageModel', 'panels', 'styleImage'] as const;
+
 /**
  * C-12 review C12-R-M2: `sheetDraw` as a merge write stores it. A `fromRecord: null` in the record (`replacingDraw`: the
  * stored picture had one, the new one has none) removes the stored key (`deleteField()`); a record that never names
@@ -83,26 +86,15 @@ function appendOutgoing(
  * leaves none of the replaced one's.
  */
 function sheetDrawForMerge(draw: Rc3SheetDraw): Rc3SheetDraw | Record<string, unknown> {
-  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null) return draw;
-  return {
-    ...draw,
-    ...(draw.fromRecord === null && { fromRecord: deleteField() }),
-    // #1097 D12: the same rule for the English copy (`replacingDraw`).
-    ...(draw.descriptionEn === null && { descriptionEn: deleteField() }),
-    ...(draw.imageModel === null && { imageModel: deleteField() }),
-  };
+  const cleared = CLEARED_BY_NULL.filter((key) => draw[key] === null);
+  return cleared.length > 0 ? { ...draw, ...Object.fromEntries(cleared.map((key) => [key, deleteField()])) } : draw;
 }
 
-/** The record as the page holds it: no `fromRecord: null`, `descriptionEn: null` or `imageModel: null` (only a write's instruction). */
+/** The record as the page holds it: without those nulls (only a write's instruction). */
 function held(draw: Rc3SheetDraw): Rc3SheetDraw {
-  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null) return draw;
-  const { fromRecord, descriptionEn, imageModel, ...rest } = draw;
-  return {
-    ...rest,
-    ...(fromRecord !== null && fromRecord !== undefined && { fromRecord }),
-    ...(descriptionEn !== null && descriptionEn !== undefined && { descriptionEn }),
-    ...(imageModel !== null && imageModel !== undefined && { imageModel }),
-  };
+  const kept = { ...draw };
+  for (const key of CLEARED_BY_NULL) if (kept[key] === null) delete kept[key];
+  return kept;
 }
 
 function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[]): Rc3SheetWriteResult {
@@ -134,6 +126,7 @@ export async function markPropSheetDrawPending(
     description: pending.description,
     ...(pending.descriptionEn && { descriptionEn: pending.descriptionEn }),
     references: [...pending.references],
+    ...(pending.panels?.length && { panels: [...pending.panels] }),
     // C-12 (S3-202): only a draw made with sheets from records on carries it, so a draw with it off writes as before.
     ...(pending.fromRecord && { fromRecord: pending.fromRecord }),
   };
@@ -181,6 +174,7 @@ export async function applyPropSheetDraw(
       promptBasis: text(data.designSheetPromptBasis) || null,
       drawnAt,
       references: started.references,
+      ...(started.panels?.length && { panels: started.panels }),
       description: started.description,
       // #1097 D12: only when the prompt used an English copy, so a record without one is written as before.
       ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
@@ -218,7 +212,7 @@ export async function applyPropSheetDraw(
 export async function markBackgroundSheetDrawPending(
   projectId: string,
   bgId: string,
-  pending: { jobId: string; description: string; descriptionEn?: string; prompt: string }
+  pending: { jobId: string; description: string; descriptionEn?: string; prompt: string; panels?: string[]; styleImage?: string }
 ): Promise<void> {
   const value: Rc3SheetDrawPending = {
     jobId: pending.jobId,
@@ -226,6 +220,8 @@ export async function markBackgroundSheetDrawPending(
     ...(pending.descriptionEn && { descriptionEn: pending.descriptionEn }),
     references: [],
     prompt: pending.prompt,
+    ...(pending.panels?.length && { panels: [...pending.panels] }),
+    ...(pending.styleImage && { styleImage: pending.styleImage }),
   };
   await updateDoc(backgroundRef(projectId, bgId), { sheetDrawPending: value });
 }
@@ -280,6 +276,9 @@ export async function applyBackgroundSheetDraw(
       references: [],
       description: started.description,
       ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
+      // #1209 P8: the comic panels, or the style image, the place was drawn with.
+      ...(started.panels?.length && { panels: started.panels }),
+      ...(started.styleImage && { styleImage: started.styleImage }),
       ...(job.image_model && { imageModel: job.image_model }),
     };
     const sheetHistory = appendOutgoing('background', data, imageRef);

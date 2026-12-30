@@ -12,7 +12,7 @@ describe("screenplay helpers (#1070)", () => {
     const [scene] = scenesOf({ scenes: [null, { scene_id: "S01", estimated_duration_sec: 14.4, beats: [null, { beat_id: "B1", text: "a" }] }] });
     expect(scene.scene_id).toBe("S01");
     expect(scene.estimated_duration_sec).toBe(14.4);
-    expect(scene.beats).toEqual([{ beat_id: "B1", kind: "", text: "a", actor_refs: [], delivery: "" }]);
+    expect(scene.beats).toEqual([{ beat_id: "B1", kind: "", text: "a", actor_refs: [], source_refs: [], delivery: "" }]);
   });
 
   it("names a place from the glossary, with the time when there is one", () => {

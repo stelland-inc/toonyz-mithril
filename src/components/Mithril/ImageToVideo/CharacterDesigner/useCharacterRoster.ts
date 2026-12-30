@@ -133,10 +133,13 @@ export async function cropPanelFromSource(
     img.onload = () => {
       try {
         const [ymin, xmin, ymax, xmax] = box_2d;
-        const cropX = (xmin / 1000) * width;
-        const cropY = (ymin / 1000) * height;
-        const cropWidth = ((xmax - xmin) / 1000) * width;
-        const cropHeight = ((ymax - ymin) / 1000) * height;
+        // The stored page can be smaller than the uploaded one `width` and `height` describe.
+        const sourceWidth = img.naturalWidth || width;
+        const sourceHeight = img.naturalHeight || height;
+        const cropX = (xmin / 1000) * sourceWidth;
+        const cropY = (ymin / 1000) * sourceHeight;
+        const cropWidth = ((xmax - xmin) / 1000) * sourceWidth;
+        const cropHeight = ((ymax - ymin) / 1000) * sourceHeight;
 
         const canvas = document.createElement('canvas');
         canvas.width = cropWidth;

@@ -25,6 +25,9 @@ interface OrchestratorBgSubmitRequest {
   negatives?: string;
   connectedPlaces?: string[];
   home?: { url: string; name?: string; relation?: "home" | "connected" };
+  /** #1209: a webtoon place's comic panels, or without any, the project's first style image. */
+  panelUrls?: string[];
+  styleUrl?: string;
 }
 
 interface OrchestratorBgBatchSubmitRequest {
@@ -99,6 +102,8 @@ async function handleSingleSubmit(
             negatives: body.negatives,
             connected_places: body.connectedPlaces,
             home: body.home,
+            panel_urls: body.panelUrls,
+            style_url: body.styleUrl,
           }
         : {}),
     }),

@@ -1,7 +1,7 @@
 # Intent: Manga and webtoon projects cannot use RC3
 
 - **Author:** Rafi Isakh
-- **Issue:** none yet
+- **Issue:** #1209
 - **Type:** feature
 - **Status:** draft
 - **Date:** 2026-12-23
@@ -36,10 +36,13 @@ references for who, where, pose and framing, and never appear in the video thems
 It is built in parts, each useful alone:
 
 1. **Comic step.** A comic can go through all of RC3, as text. [spec.md](spec.md) covers this part only.
-2. **Characters and places from panels**, with colours. For black-and-white manga a person picks the colours, as
-   Character Designer does today. For a colour webtoon they come from the panels.
+2. **Characters and places from panels**, with colours. **Webtoons first:** their colours come from the panels.
+   [spec-part-2.md](spec-part-2.md) and [plan-part-2.md](plan-part-2.md) (drafts, 2026-12-30) cover this.
+   **Manga comes later**, with its own wording and trial: a person picks the colours, as Character Designer does today.
+   Until then RC3 draws a manga's characters and places from text.
 3. **Panels as references** in the storyboard, then in direction.
 4. **Switch over.** New manga-to-video and webtoon-to-video projects are RC3 projects. Existing ones keep their steps.
+   Manga should not switch before its share of part 2 is done, or it is decided that text is enough.
 
 Parts 2 to 4 each get their own spec, after part 1 has been tried on real episodes.
 
@@ -82,6 +85,7 @@ After part 1, on one manga and one webtoon episode, a person counts:
 - **D1.** All pipelines move to RC3 over time, so #1186 is not built into the old comic steps.
 - **D2.** The video is redrawn. Panels are references only.
 - **D3.** Colours are chosen in Characters and places, and every later picture takes them from the sheets.
+- **D4 (2026-12-30).** Part 2 covers webtoons only for now; manga follows later.
 
 ## Open questions
 

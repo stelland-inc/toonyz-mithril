@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { fetchNoStore } from "../IdConverter/fetchNoStore";
+import type { ChapterSyncDeps } from "../IdConverter/chapterSync";
 import type { IdConverterStep } from "../services/firestore/types";
 import { rebuildConversionOutputs, type ConversionRebuildMode } from "./conversionOutputs";
 
@@ -28,6 +29,7 @@ export function useConversionOutputsRebuild({
   loaded,
   step,
   onRebuilt,
+  savePartDigests,
 }: {
   projectId: string | null;
   enabled: boolean;
@@ -36,10 +38,14 @@ export function useConversionOutputsRebuild({
   step: IdConverterStep | null;
   /** Called after a rebuild wrote (the split may have changed under the studio). */
   onRebuilt?: () => void | Promise<void>;
+  /** Comic projects only (#1209 D18). */
+  savePartDigests?: ChapterSyncDeps["savePartDigests"];
 }): void {
   const seen = useRef<{ projectId: string | null; step: SeenStep }>({ projectId: null, step: undefined });
   const onRebuiltRef = useRef(onRebuilt);
   onRebuiltRef.current = onRebuilt;
+  const savePartDigestsRef = useRef(savePartDigests);
+  savePartDigestsRef.current = savePartDigests;
   // What the studio shows now: a rebuild started for another project or step (another story applied meanwhile, the
   // project switched) writes nothing. A ref, not an effect cleanup, so a re-run of the effect (React's development
   // double run included) never cancels a rebuild that is still current.
@@ -59,7 +65,11 @@ export function useConversionOutputsRebuild({
       latest.current.projectId === projectId && latest.current.enabled && latest.current.step === "completed";
     void (async () => {
       try {
-        const wrote = await rebuildConversionOutputs(projectId, mode, { fetchImpl: fetchNoStore, isCurrent });
+        const wrote = await rebuildConversionOutputs(projectId, mode, {
+          fetchImpl: fetchNoStore,
+          isCurrent,
+          savePartDigests: savePartDigestsRef.current,
+        });
         if (wrote && isCurrent()) await onRebuiltRef.current?.();
       } catch (err) {
         console.error("[Story setup] Could not rebuild the chapter text from the prepared story:", err);

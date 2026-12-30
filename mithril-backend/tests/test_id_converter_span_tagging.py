@@ -164,9 +164,20 @@ async def test_with_the_switch_off_an_rc3_project_runs_exactly_as_before(monkeyp
     env = _wire(monkeypatch, _job(), enabled=False)
     await h.process_batch_conversion("job1")
 
-    env.runs.get_project.assert_not_awaited()  # nothing is even read
+    env.runs.get_project.assert_awaited_once()  # read only to tell a comic (#1209) from a novel
     assert env.span.prompts == [] and env.convert.calls > 0
     assert _job_update(env, "tagging_mode") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_type", ["manga-to-video-rc3", "webtoon-to-video-rc3"])
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_a_comic_tags_by_reference_whatever_the_switch_says(monkeypatch, project_type, enabled):
+    env = _wire(monkeypatch, _job(), project_type=project_type, enabled=enabled)
+    await h.process_batch_conversion("job1")
+
+    assert env.span.prompts and env.convert.calls == 0
+    assert _job_update(env, "tagging_mode") == ["span"]
 
 
 @pytest.mark.asyncio

@@ -14,13 +14,14 @@ from tests.test_rc3_inflight import _db
 from tests.test_rc3_spend_gate import _credits, _settings
 
 
-@pytest.fixture(params=["openai", "seedream", "gemini"])
+@pytest.fixture(params=["openai", "seedream", "seedream_5_5", "gemini"])
 def price(request, monkeypatch):
     """Who draws, as the route says it; the price that must follow."""
     from app.providers.image import openai
 
     monkeypatch.setattr(openai, "drawing_provider", lambda text_to_video=True, task="": request.param)
     return {"openai": credit_limit.OPENAI_FRAME_USD, "seedream": credit_limit.SEEDREAM_FRAME_USD,
+            "seedream_5_5": credit_limit.SEEDREAM_5_5_FRAME_USD,
             "gemini": credit_limit.FRAME_USD}[request.param]
 
 

@@ -218,7 +218,11 @@ async def _stage_prepare(
     # Fetch reference images if provided
     reference_images: list[bytes] = []
     if _is_rc3(job):
-        # An RC3 place has one reference: the picture of the home it is part of, or the place it opens onto.
+        # #1209: the comic panels first, then the home, then the style picture. A panel or style picture that cannot
+        # be loaded fails the job (P2).
+        for url in job.panel_urls:
+            reference_images.append(await _comic_picture(job, url))
+        # The home: the picture of the home the place is part of, or the place it opens onto.
         url = (job.home or {}).get("url")
         if url:
             try:
@@ -226,6 +230,8 @@ async def _stage_prepare(
             except Exception as e:
                 # Drawn without it, as the page route did.
                 logger.warning(f"[BG-GEN] {job.id} - home picture not used ({url}): {e}")
+        if job.style_url:
+            reference_images.append(await _comic_picture(job, job.style_url))
     elif job.reference_urls:
         logger.info(f"[BG-GEN] {job.id} - Fetching {len(job.reference_urls)} reference images from S3")
         for i, url in enumerate(job.reference_urls):
@@ -243,6 +249,14 @@ async def _stage_prepare(
     await job_queue_service.update_job(job.id, progress=0.2)
     logger.info(f"[BG-GEN] {job.id} - Stage 1 complete: validation passed, {len(reference_images)} references loaded")
     return reference_images
+
+
+async def _comic_picture(job: JobDocument, url: str) -> bytes:
+    try:
+        return await download_image(url)
+    except Exception as e:
+        logger.error(f"[BG-GEN] {job.id} - comic picture not loaded ({url}): {e}")
+        raise VideoJobError.invalid_request("A comic panel or style picture could not be loaded. Nothing was drawn.")
 
 
 async def _stage_generate(
@@ -275,7 +289,9 @@ async def _stage_generate(
     if rc3:
         # The page route's text (place_text.py): connected places, "Do not include", then the home line.
         # The home picture follows the text bare, as the route sent it: the home line already names it.
-        prompt = place_text(job.prompt, job.negatives, job.connected_places, job.home, home_used=bool(reference_images))
+        panels, style = len(job.panel_urls), bool(job.style_url)
+        prompt = place_text(job.prompt, job.negatives, job.connected_places, job.home,
+                            home_used=len(reference_images) > panels + style, panels=panels, style=style)
     else:
         prompt = job.prompt
     request = ImageGenerateRequest(

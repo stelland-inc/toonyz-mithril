@@ -1,4 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
+import type { FieldValue } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
@@ -146,7 +147,7 @@ export interface Rc3BriefLogEntry {
 }
 
 /** #1200: who draws the project's pictures. Missing: the server's default. */
-export type ImageModelChoice = 'seedream' | 'nano_banana' | 'openai';
+export type ImageModelChoice = 'seedream' | 'seedream_5_5' | 'nano_banana' | 'openai';
 
 export interface PipelineSettings {
   targetDuration?: string;
@@ -1260,6 +1261,10 @@ export interface Rc3SheetDraw {
   drawnAt: number | null;
   /** PD reference uploads sent with the draw; always `[]` for backgrounds and D6 entries. */
   references: string[];
+  /** #1209: the comic crops sent with the draw; absent when none went. `null` only in a patch, as `fromRecord`. */
+  panels?: string[] | null;
+  /** #1209: the style image sent with a webtoon place drawn without panels; `null` only in a patch, as `fromRecord`. */
+  styleImage?: string | null;
   /** Description the draw started from; null only if unknown. */
   description: string | null;
   /** #1097 D12: the English copy the prompt used (made from `description`); absent when the prompt used the description. */
@@ -1298,6 +1303,9 @@ export interface Rc3SheetDrawPending {
   /** #1097 D12: see `Rc3SheetDraw.descriptionEn`; written only when there is one. */
   descriptionEn?: string;
   references: string[];
+  /** #1209: see `Rc3SheetDraw.panels` and `styleImage`. */
+  panels?: string[];
+  styleImage?: string;
   /** C-12 (S3-202): written only with sheets from records on. */
   fromRecord?: Rc3SheetFromRecord;
   /** #1161: a place's pending record also holds the prompt that was sent (a person-free retry changes it). */
@@ -1314,7 +1322,16 @@ export interface BackgroundReferenceAnalysis {
   topRightObject: string;
 }
 
+/** A comic panel picked for a character or place: its own stored crop, and where it was cut from (#1209). */
+export interface ComicPick {
+  pageId: string;
+  box: number[];
+  url: string;
+}
+
 export interface BackgroundDocument {
+  /** #1209: missing means not decided yet; an empty list means none. */
+  comicPanels?: ComicPick[];
   /** The script IDs of the places this one opens onto (see `UpdateBackgroundInput.connectedTo`). */
   connectedTo?: string[];
   id: string;
@@ -1371,6 +1388,8 @@ export interface StyleProfile {
 }
 
 export interface PropDesignerDocument {
+  /** #1209 E10: the webtoon's style was saved, or deliberately not, once; it is never done again by itself. */
+  comicStyleSet?: boolean;
   styleKeyword: string;
   propBasePrompt: string;
   genre: string;
@@ -1387,6 +1406,10 @@ export interface PropContextDocument {
 }
 
 export interface PropDocument {
+  /** #1209: see `BackgroundDocument.comicPanels`. */
+  comicPanels?: ComicPick[];
+  /** #1209: the comic roster entry a person chose for this character; '' means not in the comic. */
+  comicRosterId?: string;
   id: string;
   name: string;
   /** Batch 12: earlier script IDs this sheet also stands for (linked by the PD). */
@@ -1537,6 +1560,8 @@ export interface SavePropInput {
 }
 
 export interface UpdatePropInput {
+  comicPanels?: ComicPick[] | FieldValue; // `deleteField()` puts it back to not decided
+  comicRosterId?: string;
   name?: string;
   category?: 'character' | 'object';
   description?: string;
@@ -2212,6 +2237,7 @@ export interface SaveBackgroundInput {
 }
 
 export interface UpdateBackgroundInput {
+  comicPanels?: ComicPick[];
   name?: string;
   /** The script IDs of the places this one opens onto, as the producer left them (absent: read from the script IDs). */
   connectedTo?: string[];

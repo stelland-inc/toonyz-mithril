@@ -73,7 +73,8 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # rc3_room_check_enabled, off, in runConfig; re-recorded on a git archive of 484b124d9 with only app/config.py's new field,
 # and the tree with every change gives the same three storyboard 'writes' digests), and for the picture model choice (2026-12-29,
 # #1200: the two page configs gain the 'imageModels' key, and without it equal the digests recorded before; the same day
-# 'imageModels' gained OpenAI's key flag and price, and only the two page config digests were re-recorded)
+# 'imageModels' gained OpenAI's key flag and price, and only the two page config digests were re-recorded; 2026-12-30: it
+# gained Seedream 5.5's price, and without it equals the digests recorded before)
 
 
 def _sha(value: Any) -> str:

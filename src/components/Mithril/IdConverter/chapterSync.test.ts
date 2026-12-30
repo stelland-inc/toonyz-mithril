@@ -153,3 +153,23 @@ describe("syncChapterOutputs", () => {
     expect(d.saveStorySplits).not.toHaveBeenCalled();
   });
 });
+
+describe("part digests of a comic (#1209 D18)", () => {
+  const doc = { chapters: [file("b"), file("a")], convertedChapters: [conv("a"), conv("b")] };
+
+  it("are saved also when the parts are already right", async () => {
+    const savePartDigests = vi.fn(async () => {});
+    const d = deps({
+      savePartDigests,
+      getChapter: async () => ({ content: "B text\n\nA text", uploadType: "chapter" }),
+      getStorySplits: async () => ({ parts: [{ text: "B text", cliffhangers: [] }, { text: "A text", cliffhangers: [] }] }),
+    });
+    expect(await syncChapterOutputs("p", doc, d)).toBe(false);
+    expect(savePartDigests).toHaveBeenCalledWith("p", [{ id: "b", text: "B text" }, { id: "a", text: "A text" }]);
+  });
+
+  it("never fail the sync", async () => {
+    const d = deps({ savePartDigests: async () => { throw new Error("offline"); } });
+    expect(await syncChapterOutputs("p", doc, d)).toBe(true);
+  });
+});

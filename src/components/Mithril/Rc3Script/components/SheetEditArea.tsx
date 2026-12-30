@@ -8,6 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { isFaceHidden, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
 import type { Rc3IdentityListState } from '../hooks/useRc3Identity';
+import { samePictures } from '../../Comic/comicPanels';
 import { MAX_REFERENCES, type Rc3IdentityNotice, type UseRc3Sheets } from '../hooks/useRc3Sheets';
 import { spellId } from '../utils/entityLabels';
 import { drawActionKey, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
@@ -173,8 +174,6 @@ export function SheetEditArea({
   // selection, so a removed or re-added upload changes it at once.
   const notSent = next?.notSent ?? [];
 
-  const sameUploads = (a: string[], b: string[]) => a.length === b.length && a.every((url) => b.includes(url));
-
   function noticeText(n: Rc3IdentityNotice): string {
     switch (n.kind) {
       case 'used':
@@ -267,7 +266,7 @@ export function SheetEditArea({
         data-kind={identityNotice.kind}
       >
         {noticeText(identityNotice)}
-        {identityNotice.kind === 'used' && identityNotice.notSent.length > 0 && !sameUploads(identityNotice.notSent, notSent) && (
+        {identityNotice.kind === 'used' && identityNotice.notSent.length > 0 && !samePictures(identityNotice.notSent, notSent) && (
           // How many uploads that request left out, as a fact about it: what to do now is said (if anything) by the
           // next drawing's own line, from the uploads as they are now. Not repeated while the next drawing leaves out
           // exactly the same ones (that line already says so).

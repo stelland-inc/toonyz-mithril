@@ -63,7 +63,7 @@ def no_project_image_model(monkeypatch):
     CI's prompt-guard job has no Google packages, so the module cannot be imported there; nothing that job runs draws."""
     try:
         from app.services import picture_price
-    except ModuleNotFoundError:
+    except ImportError:
         return
 
     monkeypatch.setattr(picture_price, "use_project_model", AsyncMock())
