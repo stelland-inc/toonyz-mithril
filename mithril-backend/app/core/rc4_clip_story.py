@@ -927,21 +927,18 @@ BUT_THE_STORY = "Only a door or a thing that somebody moves in the STORY moves, 
 
 # Research of the clip text 2026-12-30 (``rc4_clip_out_of_picture_enabled``): the clip was told by name of things its first
 # picture does not show (the furniture deeper in the room, the door behind the camera), so the video model drew them: in 3-4
-# a grey door stood behind Eunho for 2.3 s that is in no plan. For a camera that stays or comes closer nothing of the place
-# is ever uncovered but more of the same, so those names are left out and that is said. A camera that turns, moves back or
-# goes along does uncover them, so its clip is told of them as before; so is the clip of a shot without a door (the handler).
-CAMERA_KEEPS_IN = frozenset({"static", "dolly_in"})
+# a grey door stood behind Eunho for 2.3 s that is in no plan. Where nothing of the place is uncovered in the shot but more of
+# the same (``rc4_clip_review_words.nothing_new_in_view`` says where), those names are left out and that is said.
 UNCOVERED = ("- When people move or the camera comes closer, what comes into view behind and beside them is only more of this "
              "same place, as it looks right next to it, with nothing new in it.")
 
 
-def camera_keeps_in(direction_doc: dict[str, Any] | None, shot_id: str) -> bool:
-    """Whether the staged camera of this shot stays where it is or comes closer. A shot whose move is not known does not."""
+def staged_move(direction_doc: dict[str, Any] | None, shot_id: str) -> tuple[str | None, bool]:
+    """How staging moves this shot's camera, and whether anybody opens a door in it (one opened and shut again in the shot
+    stands at its end as at its start). (None, False) without a staging."""
     graph = sg._current_graph_with(direction_doc, shot_id)
-    if graph is None:
-        return False
-    shot = next(s for s in sg._scene(graph).get("shots") or [] if s.get("shot_id") == shot_id)
-    return (shot.get("camera") or {}).get("move") in CAMERA_KEEPS_IN
+    shot = next((s for s in sg._scene(graph).get("shots") or [] if s.get("shot_id") == shot_id), {}) if graph else {}
+    return (shot.get("camera") or {}).get("move"), any(e.get("verb") == "open" for e in shot.get("events") or [])
 
 
 def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
@@ -995,7 +992,9 @@ _PLACE_HEAD = "PLACE: "
 def place_drawn(picture_request: str | None, in_picture_only: bool = False) -> str | None:
     """The PLACE paragraph of the first picture's own request (``rc3_frame_prompt``), word for word, under ``DRAWN_FROM``;
     None where that request has none. Without the numbers of that request's pictures: the clip is sent others.
-    ``in_picture_only``: without the line of what the picture does not show, and with ``UNCOVERED`` at its end."""
+    ``in_picture_only``: without the line of what the picture does not show, and with ``UNCOVERED`` at its end. What is only
+    behind somebody stays named (it shows when they move), and so does a door out of the camera's view: the clip's DOORS
+    describe it, and this line alone says that it is not in the picture."""
     text = rc3_input_images.uncited(str(picture_request or ""))
     at = 0 if text.startswith(_PLACE_HEAD) else text.find("\n\n" + _PLACE_HEAD) + 2
     if at == 1:  # not found

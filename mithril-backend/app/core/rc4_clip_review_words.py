@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core import rc3_step4_words, rc4_clip_story
+from app.core import rc3_step4_words, rc4_clip_story, rc4_end_picture
 from app.core import rc3_world_model as wm
 
 VERSION = "rc4.clipreview.v1"
@@ -166,6 +166,24 @@ def camera_in_doorway(record: dict[str, Any], camera: dict[str, Any] | None, doo
     return [f"- The camera stands in the doorway of the {d['name']}: its frame is right around the camera, so at most "
             f"one edge of it shows at a side of the picture, and what lies beyond is seen through that one "
             f"{d['width']:.1f} m opening, never a wider one."]
+
+
+def nothing_new_in_view(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
+                        camera: dict[str, Any] | None) -> bool:
+    """Whether a shot with a door shows nothing of its place that its first picture does not (``rc4_clip_out_of_picture_enabled``):
+    the camera's room has a door, no door is opened in the shot, and the camera stays, or comes closer from within the
+    doorway (from further off it sees more of the room beyond as it comes). The staged move and the approved camera words must
+    both say so: the words are what the clip is sent, and a person can edit them. A staging, place or camera that is not known:
+    False. Known limits (review 2026-12-30): a door only the acting words open is not noticed, and an outdoor room with a door
+    counts, though no such shot was tested."""
+    doors = rc4_clip_story.door_facts(direction_doc, shot_id, record, camera)
+    move, opened = rc4_clip_story.staged_move(direction_doc, shot_id)
+    ends = rc4_end_picture.camera_ends(rc3_step4_words.shot_of(direction_doc, shot_id).get("camera_movement"))
+    if move not in ("static", "dolly_in") or ends == rc4_end_picture.ELSEWHERE:
+        return False
+    if opened or any(d["way"] == "opens" for d in doors) or not any((camera or {}).get("room") in d["rooms"] for d in doors):
+        return False
+    return (move == "static" and ends == rc4_end_picture.STAYS) or bool(camera_in_doorway(record, camera, doors))
 
 
 def block(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
