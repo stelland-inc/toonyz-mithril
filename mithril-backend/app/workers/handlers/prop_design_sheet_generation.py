@@ -330,6 +330,9 @@ async def _stage_prepare(
 
     identity_results = await asyncio.gather(*[_fetch(u, "identity-anchor") for u in identity_image_urls])
     identity_anchor_images = [b for b in identity_results if b is not None]
+    # #1209: a sheet of a comic character is never drawn without one of its panels.
+    if job.from_panels is True and len(identity_anchor_images) < len(identity_image_urls):
+        raise VideoJobError.invalid_request("a panel picture could not be read")
 
     prop_results = await asyncio.gather(*[_fetch(u, "prop-ref") for u in prop_reference_urls])
     reference_images = [b for b in prop_results if b is not None]

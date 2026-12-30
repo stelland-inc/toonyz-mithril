@@ -7417,3 +7417,19 @@ rc3_status_comic_none,회차를 하나 이상 스토리로 사용해 주세요.,
 rc3_status_comic_stale,스토리보다 새로운 컷이 있습니다.,,Some panels are newer than the story.
 rc3_status_comic_complete,스토리를 만들었습니다.,,The story is made.
 rc3_prereq_comic,먼저 만화 단계에서 스토리를 만들어 주세요.,,Make the story in the Comic step first.
+rc3_comic_panels_title,웹툰 컷,,From the webtoon
+rc3_comic_panels_change,컷 바꾸기,,Change panels
+rc3_comic_panels_show_all,모든 컷 보기,,Show all panels
+rc3_comic_panels_use,이 컷 사용 ({n}/{max}),,Use these panels ({n}/{max})
+rc3_comic_panels_alt,웹툰 컷 {n},,Webtoon panel {n}
+rc3_comic_panels_others,다른 인물도 있음,,Others in this panel
+rc3_comic_panels_who,웹툰에서는 누구인가요?,,Who is this in the webtoon?
+rc3_comic_panels_nobody,웹툰에 없음,,Not in the webtoon
+rc3_comic_panels_none,웹툰 컷 없음: 설명 글로 그립니다,,Not from the webtoon: drawn from the text
+rc3_comic_panels_loading,웹툰 컷을 불러오는 중입니다.,,The webtoon panels are loading.
+rc3_comic_panels_unmatched,웹툰 컷을 이 대본과 맞출 수 없습니다.,,The webtoon panels could not be matched to this script.
+rc3_comic_panels_other_version,다른 나이나 복장의 모습일 수 있습니다.,,These may show another age or outfit.
+rc3_comic_panels_over_look,승인한 글 모습보다 웹툰 컷을 따릅니다.,,The panels are followed over the approved look.
+rc3_comic_panels_changed,지금 그림은 다른 컷으로 그렸습니다.,,This picture was made from other panels.
+rc3_comic_panels_save_failed,웹툰 컷을 저장하지 못해 그리지 않았습니다. 다시 시도해 주세요.,,The webtoon panels could not be saved. Try again.
+rc3_comic_panels_draw_all_text,웹툰 컷 없이 설명 글로 그립니다: {names},,"Drawn from the text, without webtoon panels: {names}"

@@ -63,6 +63,7 @@ import ArtStyleField from '../components/ArtStyleField';
 import ImageModelField, { SwitchToNanoBanana } from '../components/ImageModelField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
+import { ComicPanels } from '../components/ComicPanels';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
 import { VoiceSettings } from '../components/VoiceSettings';
 import { CharacterVoice } from '../components/CharacterVoice';
@@ -91,8 +92,9 @@ export default function Rc3SheetsStep() {
   const step = useRc3Step();
   // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
-  const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const comicPanels = useComicPanels(step.enabled ? step.projectId : null, up.run, step.projectType);
+  const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run, comicPanels);
+  const scenes = useMemo(() => scenesOf(up.run?.script), [up.run?.script]);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
@@ -579,7 +581,7 @@ export default function Rc3SheetsStep() {
               ) : (
                 // #1158: one clear action at a time, so not before every entry is prepared.
                 !sheets.loading && !sheets.creating && unprepared === 0 && drawAllCount > 0 && (
-                  <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking}>
+                  <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking || comicPanels.status === 'loading'}>
                     {drawAll.checking && <Loader2 className="h-4 w-4 animate-spin" />}
                     {interpolate(t('rc3_sheets_draw_all'), { count: drawAllCount })}
                   </UiButton>
@@ -665,6 +667,17 @@ export default function Rc3SheetsStep() {
                         })}
                       </span>
                       <span className="block">{t('rc3_sheets_draw_all_cost')}</span>
+                      {(() => {
+                        // #1209: said before it starts, so a person can pick panels first.
+                        const fromText = comicPanels.status === 'off' ? [] : paid.filter(
+                          (row) => row.kind === 'character' && sheets.nextDrawing(row, shownIdentity).panels.length === 0
+                        );
+                        return fromText.length > 0 && (
+                          <span className="block text-status-draft">
+                            {interpolate(t('rc3_comic_panels_draw_all_text'), { names: fromText.map(nameOf).join(', ') })}
+                          </span>
+                        );
+                      })()}
                       {!sheets.styleText && !hasStyleImages && (
                         <span className="block text-status-draft">{t('rc3_sheets_draw_all_no_style')}</span>
                       )}
@@ -927,6 +940,18 @@ export default function Rc3SheetsStep() {
                   );
                   const promptTools = (
                     <>
+                          {row.kind === 'character' && comicPanels.status !== 'off' && (
+                            <ComicPanels
+                              key={`comic:${key}`}
+                              row={row}
+                              comic={comicPanels}
+                              scenes={scenes}
+                              next={sheets.nextDrawing(row, shownIdentity)}
+                              fromRecord={Boolean(sheets.recordLook?.(row))}
+                              disabled={generating}
+                              actions={sheets}
+                            />
+                          )}
                           <SheetEditArea
                             row={row}
                             actions={sheets}
@@ -1058,7 +1083,7 @@ export default function Rc3SheetsStep() {
                           )}
                           {!planned && !planFirst && <Button
                             className="gap-2"
-                            disabled={!row.docId || generating || locked}
+                            disabled={!row.docId || generating || locked || (row.kind === 'character' && comicPanels.status === 'loading')}
                             title={locked ? t('rc3_card_draw_locked') : undefined}
                             onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
                           >

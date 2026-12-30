@@ -401,6 +401,8 @@ class JobDocument(BaseModel):
     # 12-17: "text_to_video" when the text-to-video flow (RC3 Steps 1-7) asked for this sheet; only then may OpenAI
     # draw it (``app.providers.image.openai.TEXT_TO_VIDEO``). Other pages leave it empty and keep Gemini.
     draw_flow: str | None = None
+    # #1209: the identity pictures include comic panels; the sheet is never drawn without all of them.
+    from_panels: bool = False
 
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
@@ -910,6 +912,8 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     style_text: str | None = None
     # 12-17: "text_to_video" from the text-to-video flow's sheets; only those may be drawn by OpenAI.
     draw_flow: Literal["text_to_video"] | None = None
+    # #1209: see ``JobDocument.from_panels``.
+    from_panels: bool = False
 
     @model_validator(mode="after")
     def _edit_fields_together(self) -> "PropDesignSheetJobSubmitRequest":

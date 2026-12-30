@@ -48,6 +48,8 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
     references: Array.isArray(entry.references)
       ? entry.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
       : [],
+    // #1209: the comic crops the picture was drawn from; absent for every other picture.
+    ...(Array.isArray(entry.panels) && { panels: entry.panels.filter((u): u is string => typeof u === 'string') }),
     description: typeof entry.description === 'string' ? entry.description : null,
     // #1097 D12: the English copy the picture's prompt used; absent on records made before it.
     ...(text(entry.descriptionEn) && { descriptionEn: text(entry.descriptionEn) }),
@@ -65,18 +67,21 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
  * #1097 D12: the same for `descriptionEn`, or a picture drawn from the description itself would keep the English of the
  * picture it replaced, and the next edit-redraw would compare with words that picture was never drawn from.
  * #1200: and for `imageModel`, or a picture would be named after the model that drew the one it replaced.
+ * #1209: and for `panels`, or a picture drawn from the text would keep the comic panels of the one it replaced.
  */
 export function replacingDraw(draw: Rc3SheetDraw, stored: unknown): Rc3SheetDraw {
   const had = (key: string) => typeof stored === 'object' && stored !== null && key in stored;
   const clearFrom = had('fromRecord') && !isFromRecord(draw.fromRecord);
   const clearEn = had('descriptionEn') && !text(draw.descriptionEn);
   const clearModel = had('imageModel') && !text(draw.imageModel);
-  if (!clearFrom && !clearEn && !clearModel) return draw;
+  const clearPanels = had('panels') && !draw.panels;
+  if (!clearFrom && !clearEn && !clearModel && !clearPanels) return draw;
   return {
     ...draw,
     ...(clearFrom && { fromRecord: null }),
     ...(clearEn && { descriptionEn: null }),
     ...(clearModel && { imageModel: null }),
+    ...(clearPanels && { panels: null }),
   };
 }
 
@@ -312,7 +317,7 @@ export function drawFromPending(
   pending: Rc3SheetDrawPending | null | undefined,
   jobId: string,
   fallback: { description: string | null; descriptionEn?: string | null; references: string[] }
-): { description: string | null; descriptionEn?: string; references: string[]; fromRecord?: Rc3SheetFromRecord } {
+): { description: string | null; descriptionEn?: string; references: string[]; panels?: string[]; fromRecord?: Rc3SheetFromRecord } {
   if (pending && typeof pending === 'object' && pending.jobId === jobId) {
     const fromRecord = pending.fromRecord;
     return {
@@ -325,6 +330,7 @@ export function drawFromPending(
       references: Array.isArray(pending.references)
         ? pending.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
         : [...fallback.references],
+      ...(Array.isArray(pending.panels) && { panels: pending.panels }),
       // C-12 (S3-202): carried only when this job's pending record has it (a draw made with sheets from records on).
       ...(isFromRecord(fromRecord) && { fromRecord }),
     };

@@ -1,6 +1,6 @@
 'use client';
 
-import { arrayUnion } from 'firebase/firestore';
+import { arrayUnion, deleteField } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { fetchRc3Identity, isFaceHidden, seriesSheetAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import {
@@ -57,6 +57,10 @@ import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/us
 import { subscribeToProjectBgJobs, subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
+import { matchRoster, panelRef, type PanelPick } from '../../Comic/comicPanels';
+import type { PanelPictures } from '../../PropDesigner/types';
+import { characterPanelPicks, cutComicPicks, type ComicPanelsState } from './useComicPanels';
+import { scenesOf } from '../utils/screenplay';
 import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
 import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
 import {
@@ -298,7 +302,13 @@ export interface UseRc3Sheets {
    * face-hidden constraint. Never sets it: only the PD does, in the identity panel.
    */
   faceHiddenInStory?: (row: Rc3SheetRow) => boolean;
+  /** #1209: cut and save a character's panel picks (an empty list means none). Optional: page mocks may leave it out. */
+  saveComicPicks?: (row: Rc3SheetRow, picks: PanelPick[]) => Promise<void>;
+  /** #1209 E4: who the character is in the webtoon ('' is nobody). The earlier match's picks go with it. */
+  saveComicMatch?: (row: Rc3SheetRow, rosterId: string) => Promise<void>;
 }
+
+const NO_COMIC: ComicPanelsState = { status: 'off' };
 
 export interface Rc3DrawOptions {
   /** #1071: "Draw new": never edit the current picture. */
@@ -345,7 +355,14 @@ function message(err: unknown, fallbackKey: TranslationKey): string {
   return translate(fallbackKey, readStoredLanguage());
 }
 
-export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseRc3Sheets {
+export function useRc3Sheets(
+  projectId: string | null,
+  run: Rc3Run | null,
+  /** #1209: the panels of a webtoon run (`useComicPanels`). */
+  comic: ComicPanelsState = NO_COMIC
+): UseRc3Sheets {
+  const comicRef = useRef(comic);
+  comicRef.current = comic;
   const { currentProject } = useProject();
   const { customApiKey, pipelineSettings } = useMithril();
 
@@ -378,6 +395,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const script = run?.script ?? null;
   const storyPack = run?.storyPack ?? null;
   const sourceItemRefs = run?.sourceItemRefs;
+  const scenes = useMemo(() => scenesOf(script ?? undefined), [script]);
+  /** The project whose rows are on the page. */
+  const rowsProjectRef = useRef<string | null>(null);
 
   // Background medium-angle image per doc id, as last loaded or written (#1020). A restore checks
   // the doc still shows it. The row's `imageRef` is the first angle with an image, which on a
@@ -466,6 +486,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     try {
       const next = await load();
       if (aliveRef.current && projectRef.current === projectId) {
+        rowsProjectRef.current = projectId;
         setRows(next);
         setError(null);
       }
@@ -898,6 +919,62 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [track, removeReferenceImpl]
   );
 
+  // #1209 E13: a matched character's empty or untouched description starts from the roster's. Untouched is the
+  // glossary's text, or a roster entry's from an earlier match.
+  const describedRef = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!projectId || comic.status !== 'ready' || loading || rowsProjectRef.current !== projectId) return;
+    for (const row of rows) {
+      if (row.kind !== 'character' || !row.docId) continue;
+      const source = rc3CharacterSourceText(row.id, glossaryRef.current, storyPack);
+      const current = row.description.trim();
+      const untouched = !current || current === source || comic.roster.some((r) => r.description.trim() === current);
+      const target = matchRoster(row.label, comic.roster, row.comicRosterId)?.description.trim() || source;
+      const key = projectKey(row);
+      if (!untouched || !target || target === current || describedRef.current.get(key) === target) continue;
+      describedRef.current.set(key, target);
+      patchRow(row, { description: target, glossaryDescription: source && source !== target ? source : null });
+      void track(
+        updateProp(projectId, row.docId, { description: target }).catch((err) =>
+          setState(rowKey(row), { status: 'failed', error: message(err, 'rc3_sheet_err_save_description') })
+        )
+      );
+    }
+  }, [projectId, comic, loading, rows, storyPack, projectKey, patchRow, setState, track]);
+
+  const saveComicPicksImpl = useCallback(
+    async (row: Rc3SheetRow, picks: PanelPick[]) => {
+      if (!projectId || !row.docId) return;
+      try {
+        const saved = await cutComicPicks(projectId, row.docId, picks);
+        await updateProp(projectId, row.docId, { comicPanels: saved });
+        patchRow(row, { comicPanels: saved });
+      } catch (err) {
+        setState(rowKey(row), { status: 'failed', error: message(err, 'rc3_comic_panels_save_failed') });
+      }
+    },
+    [projectId, patchRow, setState]
+  );
+  const saveComicPicks = useCallback(
+    (row: Rc3SheetRow, picks: PanelPick[]) => track(saveComicPicksImpl(row, picks)),
+    [track, saveComicPicksImpl]
+  );
+  const saveComicMatch = useCallback(
+    (row: Rc3SheetRow, rosterId: string) =>
+      track(
+        (async () => {
+          if (!projectId || !row.docId) return;
+          try {
+            await updateProp(projectId, row.docId, { comicRosterId: rosterId, comicPanels: deleteField() });
+            patchRow(row, { comicRosterId: rosterId, comicPanels: undefined });
+          } catch (err) {
+            setState(rowKey(row), { status: 'failed', error: message(err, 'rc3_comic_panels_save_failed') });
+          }
+        })()
+      ),
+    [projectId, patchRow, setState, track]
+  );
+
   const stylePrompt = (): string => {
     // #1156: the drawing style set on this step wins, as it does for new storyboards (`resolve_image_settings`).
     const set = pipelineSettingsRef.current?.rc3ArtStyle?.trim();
@@ -916,7 +993,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     row: Rc3SheetRow,
     anchor = false,
     looks: Rc3SheetLooks | null = pageLooksRef.current,
-    identityList: Rc3IdentityList | null = null
+    identityList: Rc3IdentityList | null = null,
+    fromPanels?: PanelPictures
   ): string => {
     const style = stylePrompt();
     if (row.kind === 'background') {
@@ -929,6 +1007,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       // #1097 D10: the saved face-hidden constraint of the list the draw uses; no list is not hidden.
       faceHidden: row.kind === 'character' && isFaceHidden(identityList?.records?.[row.id] ?? null),
       // S3-004b CP4.2 (O-11): the prompt guard never changes the request; the description is sent as it stands.
+      ...(fromPanels && { fromPanels }),
     };
     const look = recordLookOf(row, looks);
     return look ? rc3RecordSheetPrompt(row, anchor, ctx, look.text) : rc3PropSheetPrompt(row, anchor, ctx);
@@ -1018,7 +1097,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   ): Rc3NextDrawing =>
     // C-12 (S3-202): a row with an approved look is drawn fresh from it, never from the PD's edit or a #1071 edit.
     rc3NextDrawing(recordLookOf(row, looks) ? rc3RecordRow(row) : row, {
-      defaultPrompt: (anchor) => defaultPrompt(row, anchor, looks, identityList),
+      defaultPrompt: (anchor, fromPanels) => defaultPrompt(row, anchor, looks, identityList, fromPanels),
+      panels: (room) => characterPanelPicks(row, comicRef.current, scenes, room),
       identityAssets: Boolean(configRef.current?.identityAssets),
       identityList,
       baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
@@ -1094,8 +1174,31 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const drawLooks = fromRecordOn ? await readLooksAtPress(pid) : null;
     const looks = drawLooks !== null && typeof drawLooks === 'object' ? drawLooks : null;
     const drawnLook = recordLookOf(row, looks);
+    // #1209 E9, P2: the picks are cut and saved before the first draw from them; a failure draws nothing.
+    let drawRow = row;
+    if (row.kind === 'character' && !row.comicPanels) {
+      const { status } = comicRef.current;
+      if (status === 'loading' || status === 'failed') {
+        const key = status === 'loading' ? 'rc3_comic_panels_loading' : 'rc3_comic_panels_read_failed';
+        throw new PlainError(translate(key, readStoredLanguage()));
+      }
+      const { panels } = nextDrawing(row, identityList, looks, options.seriesAnchor);
+      if (panels.length > 0) {
+        try {
+          const comicPanels = await cutComicPicks(pid, docId, panels);
+          await updateProp(pid, docId, { comicPanels });
+          patchRow(row, { comicPanels });
+          drawRow = { ...row, comicPanels };
+        } catch (err) {
+          console.warn('[rc3-sheets] could not keep the panel picks', err);
+          throw new PlainError(translate('rc3_comic_panels_save_failed', readStoredLanguage()));
+        }
+      }
+    }
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
-    const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList, looks, options.seriesAnchor);
+    const next = nextDrawing(drawRow, identityList, looks, options.seriesAnchor);
+    const { prompt, references: refs, identity, anchor, notSent, edit } = next;
+    const panelRefs = next.panels.map(panelRef).filter((url) => refs.includes(url));
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
@@ -1114,6 +1217,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         ...(edit && !options.fresh && { editBase: { url: edit.baseUrl, before: edit.before, after: edit.after } }),
         // Character references are the PD's picture of who this is: identity anchors, not pose guides (D2).
         ...(refs.length > 0 && (row.kind === 'item' ? { referenceUrls: refs } : { identityAnchorImages: refs })),
+        // #1209 E19, P2: no style images, and the worker stops when a picture cannot be loaded.
+        ...(panelRefs.length > 0 && { fromPanels: true }),
       }),
     });
     const data = (await res.json()) as { error?: string; jobId?: string };
@@ -1141,7 +1246,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           // later #1071 edit compares with what the picture was drawn from).
           description: drawnLook ? drawnLook.text : row.description,
           ...(!drawnLook && copyUsed(row) && { descriptionEn: copyUsed(row) as string }),
-          references: refs,
+          references: refs.filter((url) => !panelRefs.includes(url)),
+          ...(panelRefs.length > 0 && { panels: panelRefs }),
           ...(fromRecordOn && { fromRecord: fromRecordOf(drawLooks ?? READ_FAILED, row.id) }),
         });
       } catch (err) {
@@ -1624,7 +1730,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), backgroundSetText: Boolean(configRef.current?.backgroundSetText), outputLanguage: projectOutputLanguage(currentProject), refresh, createEntries, draw, defaultPrompt,
     nextDrawing, saveDescription, saveConnections, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
-    restoreError, linkOrphan, cardPicture, ...(step3 ? { sameEntity } : {}),
+    restoreError, linkOrphan, cardPicture, saveComicPicks, saveComicMatch, ...(step3 ? { sameEntity } : {}),
     // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
     ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),
     ...(guardOn ? { lookSuggestion, acceptLookSuggestion, keepLookSuggestion, lookSuggestionAccepting, faceHiddenInStory } : {}),

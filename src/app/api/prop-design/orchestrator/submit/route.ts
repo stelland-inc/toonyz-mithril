@@ -46,6 +46,8 @@ interface PropDesignSubmitRequest {
   editBase?: { url: string; before: string; after: string };
   /** #1071: the project style an edit names. */
   styleText?: string;
+  /** #1209: the identity pictures include comic panels. */
+  fromPanels?: boolean;
 }
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
@@ -128,7 +130,8 @@ export async function POST(request: NextRequest) {
     }
 
     const styleProfile = await getStyleProfile(body.projectId);
-    const anchorUrls: string[] = styleProfile?.anchors ?? [];
+    // #1209 E19: the panels already show the style, and style images show other characters.
+    const anchorUrls: string[] = body.fromPanels === true ? [] : (styleProfile?.anchors ?? []);
     const styleRules: string = styleProfile?.styleRules ?? "";
 
     // Upload base64 reference images to S3 if provided
@@ -221,6 +224,7 @@ export async function POST(request: NextRequest) {
           edit_after: body.editBase.after,
         }),
         ...(body.styleText && { style_text: body.styleText }),
+        ...(body.fromPanels === true && { from_panels: true }),
         // 12-17: the text-to-video flow's sheets (its page sends the X-Mithril-Flow header) may be drawn by OpenAI.
         ...(request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && { draw_flow: TEXT_TO_VIDEO }),
       }),

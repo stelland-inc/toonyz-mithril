@@ -1,4 +1,5 @@
 /** Pure rules for which panels of a comic show a character or a place (#1209 part 2). */
+import type { ComicPick } from '../services/firestore/types';
 import type { ScreenplayScene } from '../Rc3Script/utils/screenplay';
 import type { ComicSourcePanel, RosterEntry } from './comicText';
 
@@ -63,3 +64,10 @@ export const characterPicks = (candidates: ComicSourcePanel[], rosterId: string,
 /** Picked without asking: only panels with no listed character. */
 export const placePicks = (candidates: ComicSourcePanel[], room = MAX_PICKS) =>
   candidates.filter(empty).slice(0, Math.max(0, Math.min(room, MAX_PICKS)));
+
+/** A picture a card sends from the comic: a saved pick (with its own file), or a panel still to be cut. */
+export type PanelPick = ComicPick | (ComicSourcePanel & { url?: undefined });
+
+export const panelKey = (panel: { pageId: string; box: number[] }) => `${panel.pageId}:${panel.box.join(',')}`;
+/** What stands for a pick in a list of pictures: its file, or before the cut, its place on the page. */
+export const panelRef = (pick: PanelPick) => pick.url ?? panelKey(pick);

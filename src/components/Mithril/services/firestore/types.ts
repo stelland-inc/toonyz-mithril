@@ -1,4 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
+import type { FieldValue } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
@@ -1260,6 +1261,8 @@ export interface Rc3SheetDraw {
   drawnAt: number | null;
   /** PD reference uploads sent with the draw; always `[]` for backgrounds and D6 entries. */
   references: string[];
+  /** #1209: the comic crops sent with the draw; absent when none went. `null` only in a patch, as `fromRecord`. */
+  panels?: string[] | null;
   /** Description the draw started from; null only if unknown. */
   description: string | null;
   /** #1097 D12: the English copy the prompt used (made from `description`); absent when the prompt used the description. */
@@ -1298,6 +1301,8 @@ export interface Rc3SheetDrawPending {
   /** #1097 D12: see `Rc3SheetDraw.descriptionEn`; written only when there is one. */
   descriptionEn?: string;
   references: string[];
+  /** #1209: see `Rc3SheetDraw.panels`. */
+  panels?: string[];
   /** C-12 (S3-202): written only with sheets from records on. */
   fromRecord?: Rc3SheetFromRecord;
   /** #1161: a place's pending record also holds the prompt that was sent (a person-free retry changes it). */
@@ -1550,7 +1555,7 @@ export interface SavePropInput {
 }
 
 export interface UpdatePropInput {
-  comicPanels?: ComicPick[];
+  comicPanels?: ComicPick[] | FieldValue; // `deleteField()` puts it back to not decided
   comicRosterId?: string;
   name?: string;
   category?: 'character' | 'object';

@@ -5,10 +5,12 @@ import { useEffect, useState } from 'react';
 import { nanoid } from 'nanoid';
 
 import { panelsOfRun, type RosterEntry } from '../../Comic/comicText';
-import type { RunPanels } from '../../Comic/comicPanels';
+import { characterCandidates, characterPicks, matchRoster, type PanelPick, type RunPanels } from '../../Comic/comicPanels';
+import type { ScreenplayScene } from '../utils/screenplay';
+import type { Rc3SheetRow } from '../utils/sheets';
 import { getComicSources } from '../../services/firestore/comic';
 import { getMangaPages } from '../../services/firestore/imageSplitter';
-import type { Rc3Run } from '../../services/firestore/types';
+import type { ComicPick, Rc3Run } from '../../services/firestore/types';
 import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
 
 export type ComicPanelsState =
@@ -61,4 +63,30 @@ export function storeComicCrop(projectId: string, kind: 'character' | 'backgroun
   return kind === 'background'
     ? uploadBackgroundImage(projectId, docId, name, base64, mimeType)
     : uploadPropReferenceImage(projectId, docId, base64, mimeType, name);
+}
+
+/** A character's saved picks, else the automatic ones. None until the panels are read; the draw refuses then. */
+export function characterPanelPicks(
+  row: Rc3SheetRow,
+  comic: ComicPanelsState,
+  scenes: ScreenplayScene[],
+  room: number,
+): PanelPick[] {
+  if (row.comicPanels) return row.comicPanels;
+  if (comic.status !== 'ready') return [];
+  const match = matchRoster(row.label, comic.roster, row.comicRosterId);
+  return match ? characterPicks(characterCandidates(comic.panels, scenes, row.id, match.id).panels, match.id, room) : [];
+}
+
+/** Cuts and stores the picks that have no file yet, and returns them as saved on the card. Throws on any failure. */
+export async function cutComicPicks(projectId: string, docId: string, picks: PanelPick[]): Promise<ComicPick[]> {
+  const { cropPanelFromSource } = await import('../../ImageToVideo/CharacterDesigner/useCharacterRoster');
+  return Promise.all(
+    picks.map(async (pick) => {
+      if (pick.url !== undefined) return { pageId: pick.pageId, box: pick.box, url: pick.url };
+      // The sizes are only a fallback for an image that reports none.
+      const crop = await cropPanelFromSource(pick.pageImageUrl, pick.box, 0, 0);
+      return { pageId: pick.pageId, box: pick.box, url: await storeComicCrop(projectId, 'character', docId, crop) };
+    }),
+  );
 }

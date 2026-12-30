@@ -7401,6 +7401,22 @@ export const TRANSLATIONS = {
   rc3_status_comic_stale: { ko: "스토리보다 새로운 컷이 있습니다.", en: "Some panels are newer than the story." },
   rc3_status_comic_complete: { ko: "스토리를 만들었습니다.", en: "The story is made." },
   rc3_prereq_comic: { ko: "먼저 만화 단계에서 스토리를 만들어 주세요.", en: "Make the story in the Comic step first." },
+  rc3_comic_panels_title: { ko: "웹툰 컷", en: "From the webtoon" },
+  rc3_comic_panels_change: { ko: "컷 바꾸기", en: "Change panels" },
+  rc3_comic_panels_show_all: { ko: "모든 컷 보기", en: "Show all panels" },
+  rc3_comic_panels_use: { ko: "이 컷 사용 ({n}/{max})", en: "Use these panels ({n}/{max})" },
+  rc3_comic_panels_alt: { ko: "웹툰 컷 {n}", en: "Webtoon panel {n}" },
+  rc3_comic_panels_others: { ko: "다른 인물도 있음", en: "Others in this panel" },
+  rc3_comic_panels_who: { ko: "웹툰에서는 누구인가요?", en: "Who is this in the webtoon?" },
+  rc3_comic_panels_nobody: { ko: "웹툰에 없음", en: "Not in the webtoon" },
+  rc3_comic_panels_none: { ko: "웹툰 컷 없음: 설명 글로 그립니다", en: "Not from the webtoon: drawn from the text" },
+  rc3_comic_panels_loading: { ko: "웹툰 컷을 불러오는 중입니다.", en: "The webtoon panels are loading." },
+  rc3_comic_panels_unmatched: { ko: "웹툰 컷을 이 대본과 맞출 수 없습니다.", en: "The webtoon panels could not be matched to this script." },
+  rc3_comic_panels_other_version: { ko: "다른 나이나 복장의 모습일 수 있습니다.", en: "These may show another age or outfit." },
+  rc3_comic_panels_over_look: { ko: "승인한 글 모습보다 웹툰 컷을 따릅니다.", en: "The panels are followed over the approved look." },
+  rc3_comic_panels_changed: { ko: "지금 그림은 다른 컷으로 그렸습니다.", en: "This picture was made from other panels." },
+  rc3_comic_panels_save_failed: { ko: "웹툰 컷을 저장하지 못해 그리지 않았습니다. 다시 시도해 주세요.", en: "The webtoon panels could not be saved. Try again." },
+  rc3_comic_panels_draw_all_text: { ko: "웹툰 컷 없이 설명 글로 그립니다: {names}", en: "Drawn from the text, without webtoon panels: {names}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

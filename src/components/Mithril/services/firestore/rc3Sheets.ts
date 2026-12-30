@@ -83,10 +83,11 @@ function appendOutgoing(
  * leaves none of the replaced one's.
  */
 function sheetDrawForMerge(draw: Rc3SheetDraw): Rc3SheetDraw | Record<string, unknown> {
-  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null) return draw;
+  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null && draw.panels !== null) return draw;
   return {
     ...draw,
     ...(draw.fromRecord === null && { fromRecord: deleteField() }),
+    ...(draw.panels === null && { panels: deleteField() }),
     // #1097 D12: the same rule for the English copy (`replacingDraw`).
     ...(draw.descriptionEn === null && { descriptionEn: deleteField() }),
     ...(draw.imageModel === null && { imageModel: deleteField() }),
@@ -95,11 +96,12 @@ function sheetDrawForMerge(draw: Rc3SheetDraw): Rc3SheetDraw | Record<string, un
 
 /** The record as the page holds it: no `fromRecord: null`, `descriptionEn: null` or `imageModel: null` (only a write's instruction). */
 function held(draw: Rc3SheetDraw): Rc3SheetDraw {
-  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null) return draw;
-  const { fromRecord, descriptionEn, imageModel, ...rest } = draw;
+  if (draw.fromRecord !== null && draw.descriptionEn !== null && draw.imageModel !== null && draw.panels !== null) return draw;
+  const { fromRecord, descriptionEn, imageModel, panels, ...rest } = draw;
   return {
     ...rest,
     ...(fromRecord !== null && fromRecord !== undefined && { fromRecord }),
+    ...(panels && { panels }),
     ...(descriptionEn !== null && descriptionEn !== undefined && { descriptionEn }),
     ...(imageModel !== null && imageModel !== undefined && { imageModel }),
   };
@@ -134,6 +136,7 @@ export async function markPropSheetDrawPending(
     description: pending.description,
     ...(pending.descriptionEn && { descriptionEn: pending.descriptionEn }),
     references: [...pending.references],
+    ...(pending.panels?.length && { panels: [...pending.panels] }),
     // C-12 (S3-202): only a draw made with sheets from records on carries it, so a draw with it off writes as before.
     ...(pending.fromRecord && { fromRecord: pending.fromRecord }),
   };
@@ -181,6 +184,7 @@ export async function applyPropSheetDraw(
       promptBasis: text(data.designSheetPromptBasis) || null,
       drawnAt,
       references: started.references,
+      ...(started.panels?.length && { panels: started.panels }),
       description: started.description,
       // #1097 D12: only when the prompt used an English copy, so a record without one is written as before.
       ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
