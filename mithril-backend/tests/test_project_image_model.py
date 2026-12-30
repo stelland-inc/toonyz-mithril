@@ -34,6 +34,9 @@ def test_the_choice_outranks_the_server_for_every_picture_task(task):
     IMAGE_CHOICE.set("seedream")
     route = route_for(task, settings=_settings(image_draw_provider="gemini"))
     assert (route.provider, route.model) == ("seedream", model_routing.SEEDREAM_IMAGE_MODEL)
+    IMAGE_CHOICE.set("seedream_5_5")
+    route = route_for(task, settings=_settings(image_draw_provider="gemini"))
+    assert (route.provider, route.model) == ("seedream", "dola-seedream-5-5-261028")
     IMAGE_CHOICE.set("openai")
     route = route_for(task, settings=_settings())
     assert (route.provider, route.model) == ("openai", model_routing.OPENAI_IMAGE_MODEL)
@@ -43,7 +46,7 @@ def test_the_choice_outranks_the_server_for_every_picture_task(task):
 
 def test_the_page_offers_openai_with_its_key_and_price(monkeypatch):
     from app import config
-    from app.core.credit_limit import OPENAI_FRAME_USD
+    from app.core.credit_limit import OPENAI_FRAME_USD, SEEDREAM_5_5_FRAME_USD, SEEDREAM_FRAME_USD
     from app.providers.image import openai
 
     for key in ("", "k"):
@@ -52,6 +55,8 @@ def test_the_page_offers_openai_with_its_key_and_price(monkeypatch):
         monkeypatch.setattr(openai, "get_settings", lambda: settings)
         models = picture_price.page_models()
         assert models["openai"] is bool(key) and models["frameUsd"]["openai"] == OPENAI_FRAME_USD
+        assert models["frameUsd"]["seedream"] == SEEDREAM_FRAME_USD
+        assert models["frameUsd"]["seedream_5_5"] == SEEDREAM_5_5_FRAME_USD
 
 
 def test_an_unknown_value_is_no_choice():
@@ -155,6 +160,8 @@ def test_the_bible_names_and_prices_the_model_that_draws(monkeypatch):
     monkeypatch.setattr(rc3_bible, "get_settings", _settings)
     seedream = rc3_bible._view_models()
     assert seedream["image"] == model_routing.SEEDREAM_IMAGE_MODEL and seedream["drawUsd"] == 0.04
+    IMAGE_CHOICE.set("seedream_5_5")
+    assert rc3_bible._view_models()["drawUsd"] == 0.028  # one reference picture
     IMAGE_CHOICE.set("nano_banana")
     assert rc3_bible._view_models()["image"] == "gemini-3-pro-image"
 

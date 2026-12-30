@@ -22,3 +22,6 @@ OPENAI_IMAGE_MODEL = "gpt-image-2.6-sunburst"
 
 # #1200: BytePlus Seedream 4.5, drawn when a picture task routes to "seedream". $0.04 per output picture.
 SEEDREAM_IMAGE_MODEL = "seedream-4-5-251128"
+
+# Seedream 5.5, drawn when the project picks it. $0.02 per output picture at the size we ask, $0.008 per input picture.
+SEEDREAM_5_5_IMAGE_MODEL = "dola-seedream-5-5-261028"

@@ -15,7 +15,7 @@ import { headers } from 'next/headers';
 import { GenerateContentResponse, type GenerateContentParameters } from '@google/genai';
 
 import { callGeminiImage, normalizeGeminiError, type GeminiCallMeta } from '@/lib/ai/gemini';
-import { callOpenAIImage, type OpenAIImageUsage } from '@/lib/ai/openaiImage';
+import { callOpenAIImage, type GeminiShapedImageReply, type OpenAIImageUsage } from '@/lib/ai/openaiImage';
 import { generateCorrelationId, logAICall } from '@/lib/ai/logger';
 import { callSeedreamImage } from '@/lib/ai/seedreamImage';
 import { isAdultRequest, keyEnvName, providerApiKey, resolveImageRoute, type ImageRoute, type ImageTask } from '@/lib/ai/routing';
@@ -146,15 +146,19 @@ export async function callImage(task: ImageTask, request: ImageRequest): Promise
         ...fields,
       });
     try {
-      const draw = route.provider === 'seedream' ? callSeedreamImage : callOpenAIImage;
+      const draw: (...args: Parameters<typeof callOpenAIImage>) => Promise<GeminiShapedImageReply & { inputImages?: number }> =
+        route.provider === 'seedream' ? callSeedreamImage : callOpenAIImage;
       const reply = await draw(request.params as Parameters<typeof callOpenAIImage>[0], route.model);
       response = new GenerateContentResponse();
       response.candidates = reply.candidates as GenerateContentResponse['candidates'];
       response.usageMetadata = reply.usageMetadata;
       response.modelVersion = reply.modelVersion;
       usage = openaiImageUsage(reply.openaiUsage, route.model, reply.requestId ?? null);
-      // Seedream reports no tokens: it is priced per picture.
-      if (route.provider === 'seedream') usage.provider = 'seedream';
+      // Seedream reports no tokens: it is priced per picture (5.5: input pictures too).
+      if (route.provider === 'seedream') {
+        usage.provider = 'seedream';
+        usage.input_images = reply.inputImages;
+      }
       log({ status: 'success', inputTokens: usage.input_tokens, outputTokens: usage.output_tokens });
     } catch (error) {
       const message = String((error as Error)?.message ?? error);

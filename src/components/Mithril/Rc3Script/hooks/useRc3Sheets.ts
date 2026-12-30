@@ -1495,7 +1495,7 @@ export function useRc3Sheets(
                   buildPromptProvenance(
                     bgGenerateImageNegativeV1,
                     job.provider_id === 'seedream'
-                      ? SEEDREAM_IMAGE_MODEL
+                      ? job.image_model ?? SEEDREAM_IMAGE_MODEL
                       : job.provider_id === 'openai' ? OPENAI_IMAGE_MODEL : GEMINI_IMAGE_PRO_MODEL,
                     'bg-generate-image'
                   )

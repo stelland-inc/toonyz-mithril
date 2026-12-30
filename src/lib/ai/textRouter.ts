@@ -36,6 +36,8 @@ export interface AiUsage {
   input_image_tokens: number | null;
   /** Images only: the text part of `input_tokens`, when the provider gave the breakdown. */
   input_text_tokens?: number | null;
+  /** Images only: how many pictures were sent, for a model that bills them by count. */
+  input_images?: number;
   provider: DrawProvider;
   model: string;
   request_id: string | null;

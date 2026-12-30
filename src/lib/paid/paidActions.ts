@@ -71,6 +71,8 @@ export const PAID_ESTIMATE_USD = {
 /** #1200: one sheet picture by who draws it, and the most (credit records of 12-10 to 12-29; GPT Image's most is its flat price). */
 const SHEET_USD: Record<ImageModelChoice, { sheet: number; sheetMax: number }> = {
   seedream: { sheet: 0.04, sheetMax: 0.04 },
+  // $0.02 and $0.008 per input picture: four of them, and the ten it takes at most
+  seedream_5_5: { sheet: 0.05, sheetMax: 0.1 },
   openai: { sheet: 0.04, sheetMax: 0.08 },
   nano_banana: { sheet: 0.17, sheetMax: 0.2 },
 };

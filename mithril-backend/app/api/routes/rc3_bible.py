@@ -293,6 +293,8 @@ def _view_models() -> dict[str, Any]:
         image = route.model
     draw = bible_views.draw_estimate(credits.IMAGE_MODEL_PRICING.get(image),
                                      credits.IMAGE_MODEL_THINKING_PRICE.get(image)) if image else None
+    if draw is not None:  # a view is drawn from one reference picture
+        draw = round(draw + credits.IMAGE_INPUT_PICTURE_USD.get(image, 0.0), 6)
     check = bible_views.check_estimate(credits.TOKEN_PRICING.get(vision)) if vision else None
     read = bible_read.read_estimate(credits.TOKEN_PRICING.get(vision)) if vision else None  # RC4 E2-4b (D-1)
     return {"image": image or None, "vision": vision or None, "drawUsd": draw, "checkUsd": check, "readUsd": read}

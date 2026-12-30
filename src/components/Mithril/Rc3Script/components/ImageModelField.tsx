@@ -37,6 +37,9 @@ export default function ImageModelField({ saved, models, onSave }: Props) {
       <Field label={t('rc3_image_model')} className="max-w-xs">
         <NativeSelect value={value} onChange={(event) => void pick(event.target.value as ImageModelChoice)}>
           {(models.seedream || value === 'seedream') && <option value="seedream">{IMAGE_MODEL_NAMES.seedream}</option>}
+          {(models.seedream || value === 'seedream_5_5') && (
+            <option value="seedream_5_5">{IMAGE_MODEL_NAMES.seedream_5_5}</option>
+          )}
           <option value="nano_banana">{IMAGE_MODEL_NAMES.nano_banana}</option>
           {(models.openai || value === 'openai') && <option value="openai">{IMAGE_MODEL_NAMES.openai}</option>}
         </NativeSelect>
@@ -54,7 +57,7 @@ export default function ImageModelField({ saved, models, onSave }: Props) {
 /** #1200 D4: offered beside a failed Seedream or GPT Image draw. It saves the choice only; the person draws again. */
 export function SwitchToNanoBanana({ current, onSave }: { current?: string; onSave: Props['onSave'] }) {
   const { t } = useLanguage();
-  if (current !== 'seedream' && current !== 'openai') return null;
+  if (current !== 'seedream' && current !== 'seedream_5_5' && current !== 'openai') return null;
   return (
     <Button
       variant="secondary"

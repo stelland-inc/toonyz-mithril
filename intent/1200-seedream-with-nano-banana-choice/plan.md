@@ -10,7 +10,7 @@ Part 1 adds the Seedream engine and is tried on sandbox. Part 2 adds the picker.
 
 | | Decision |
 |---|---|
-| D1 | Model: `seedream-4-5-251128`. 5.5 is untested and not planned here. |
+| D1 | Model: `seedream-4-5-251128`. 5.5 (`dola-seedream-5-5-261028`) is a choice in the picker beside 4.5, never a default (owner, 2026-12-30). It takes 10 input pictures and bills them: $0.02 + $0.008 each. |
 | D2 | Seedream draws all seven routed picture tasks (`IMAGE_TASKS`). |
 | D3 | Alternative: Nano Banana Pro (`gemini-3-pro-image`), picked in the app, one choice per project. GPT Image 2.6 (`gpt-image-2.6-sunburst`) is offered too where the server has `OPENAI_API_KEY` (owner, 2026-12-29). The picker is on the Sheets step and the Storyboard step; both set the same choice. |
 | D4 | No automatic fallback. A failed draw offers a switch, and the person decides. |

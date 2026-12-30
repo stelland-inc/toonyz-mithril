@@ -74,6 +74,7 @@ class AttemptUsage(BaseModel):
     reasoning_tokens: int | None = _COUNT
     input_image_tokens: int | None = _COUNT
     input_text_tokens: int | None = _COUNT
+    input_images: int | None = Field(default=None, ge=0, le=100)  # pictures sent, for a model billed by their count
     provider: str | None = Field(default=None, pattern=_LABEL)
     model: str | None = Field(default=None, max_length=128)
     request_id: str | None = Field(default=None, max_length=200)
