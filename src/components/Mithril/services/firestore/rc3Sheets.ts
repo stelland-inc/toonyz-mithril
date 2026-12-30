@@ -77,7 +77,7 @@ function appendOutgoing(
 }
 
 /** Keys a record names as `null` so a merge write removes them (`replacingDraw`). */
-const CLEARED_BY_NULL = ['fromRecord', 'descriptionEn', 'imageModel', 'panels'] as const;
+const CLEARED_BY_NULL = ['fromRecord', 'descriptionEn', 'imageModel', 'panels', 'styleImage'] as const;
 
 /**
  * C-12 review C12-R-M2: `sheetDraw` as a merge write stores it. A `fromRecord: null` in the record (`replacingDraw`: the
@@ -212,7 +212,7 @@ export async function applyPropSheetDraw(
 export async function markBackgroundSheetDrawPending(
   projectId: string,
   bgId: string,
-  pending: { jobId: string; description: string; descriptionEn?: string; prompt: string }
+  pending: { jobId: string; description: string; descriptionEn?: string; prompt: string; panels?: string[]; styleImage?: string }
 ): Promise<void> {
   const value: Rc3SheetDrawPending = {
     jobId: pending.jobId,
@@ -220,6 +220,8 @@ export async function markBackgroundSheetDrawPending(
     ...(pending.descriptionEn && { descriptionEn: pending.descriptionEn }),
     references: [],
     prompt: pending.prompt,
+    ...(pending.panels?.length && { panels: [...pending.panels] }),
+    ...(pending.styleImage && { styleImage: pending.styleImage }),
   };
   await updateDoc(backgroundRef(projectId, bgId), { sheetDrawPending: value });
 }
@@ -274,6 +276,9 @@ export async function applyBackgroundSheetDraw(
       references: [],
       description: started.description,
       ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
+      // #1209 P8: the comic panels, or the style image, the place was drawn with.
+      ...(started.panels?.length && { panels: started.panels }),
+      ...(started.styleImage && { styleImage: started.styleImage }),
       ...(job.image_model && { imageModel: job.image_model }),
     };
     const sheetHistory = appendOutgoing('background', data, imageRef);

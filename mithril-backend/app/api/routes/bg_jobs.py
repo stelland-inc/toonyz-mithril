@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access
 from app.api.rc3_spend import enforce_spend
+from app.api.video_job_access import may_use_key
 from app.core.bg_sheet_qa import (
     build_bg_sheet_qa_report,
     repair_novel_view_clause,
@@ -29,6 +30,7 @@ from app.models.job import (
 from app.services import picture_price
 from app.services.firestore import get_bg_angle_service, get_job_queue_service
 from app.services.rc3_running_guard import create_once, refuse_if_running
+from app.services.s3 import stored_key
 from app.workers.tasks import process_bg_job
 
 logger = logging.getLogger(__name__)
@@ -52,6 +54,14 @@ async def _create_rc3_place_job(request: BgJobSubmitRequest, user: Authenticated
     request.connected_places = [name for name in request.connected_places if not find_person_assoc(name)]
 
     await require_project_access(request.project_id, user)
+    if request.panel_urls:
+        request.style_url = None  # #1209 E19: the panels already show the style
+    for url in [*request.panel_urls, *([request.style_url] if request.style_url else [])]:
+        if not await may_use_key(user, request.project_id, stored_key(url)):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "picture_not_allowed", "message": "A picture is not one of this project's files."},
+            )
     target = {"bg_id": request.bg_id, "bg_angle": request.bg_angle}
     await refuse_if_running(request.project_id, "background", target)
     if not request.api_key:  # a draw on the user's own key bills nothing to the app
@@ -187,6 +197,8 @@ async def submit_bg_batch(
 
         # Override project_id from batch request
         job_request.project_id = request.project_id
+        # #1209: pictures go with a single RC3 place drawing only, which checks them; a batch checks nothing.
+        job_request.panel_urls, job_request.style_url = [], None
 
         # Create job in Firestore
         job = await job_queue_service.create_bg_job(job_request, user.uid, batch_id)

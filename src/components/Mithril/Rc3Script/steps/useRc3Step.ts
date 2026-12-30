@@ -8,12 +8,13 @@ import { useMithrilAuth } from '../../auth/MithrilAuthContext';
 import { getStageIdByKey } from '../../config/projectTypes';
 import { useMithril } from '../../MithrilContext';
 import type { ImageModelChoice } from '../../services/firestore/types';
+import { getProjectStylePrompt } from '../../Studio/styleConfig';
 
 /** What every RC3 stepper step needs from the app (#991 D4–D6). */
 export function useRc3Step() {
   const {
     projectType, setCurrentStage, rc3Selection, setRc3Selection, storySourceDigests, storySourceState,
-    pipelineSettings, setPipelineSettings,
+    pipelineSettings, setPipelineSettings, pipelineSettingsLoaded,
   } = useMithril();
   const { currentProjectId, currentProject } = useProject();
   const { user } = useMithrilAuth();
@@ -38,6 +39,10 @@ export function useRc3Step() {
     /** #1156: the saved drawing style, "" when not set. */
     artStyle: pipelineSettings?.rc3ArtStyle ?? '',
     saveArtStyle,
+    /** The saved style is read, so an empty `artStyle` means none. */
+    artStyleLoaded: pipelineSettingsLoaded,
+    /** The style text of the style pack picked at creation, "" when none. */
+    packStyle: getProjectStylePrompt(currentProject),
     projectType,
     projectId: currentProjectId,
     /** Batch 11: the project's series, for series-wide data such as the voice cast. */

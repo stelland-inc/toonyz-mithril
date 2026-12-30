@@ -1,12 +1,20 @@
 'use client';
 
-/** #1209 section 6: what a character's card shows of the webtoon it is drawn from. */
+/** #1209 section 6: what a character's or a place's card shows of the webtoon it is drawn from. */
 import { useState } from 'react';
 
 import { Button, Checkbox } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
-import { characterCandidates, matchRoster, panelKey, panelRef, samePictures, type PanelPick } from '../../Comic/comicPanels';
+import {
+  characterCandidates,
+  matchRoster,
+  panelKey,
+  panelRef,
+  placeCandidates,
+  samePictures,
+  type PanelPick,
+} from '../../Comic/comicPanels';
 import type { RosterEntry } from '../../Comic/comicText';
 import { MAX_REFERENCES, type UseRc3Sheets } from '../hooks/useRc3Sheets';
 import type { ComicPanelsState } from '../hooks/useComicPanels';
@@ -73,9 +81,17 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
   const [choosing, setChoosing] = useState(false);
   if (comic.status === 'off') return null;
 
+  // A place has no one to match: its panels are those of its scenes.
+  const place = row.kind === 'background';
   const ready = comic.status === 'ready' ? comic : null;
-  const match = ready ? matchRoster(row.label, ready.roster, row.comicRosterId) : null;
-  const candidates = ready && match ? characterCandidates(ready.panels, scenes, row.id, match.id) : null;
+  const match = ready && !place ? matchRoster(row.label, ready.roster, row.comicRosterId) : null;
+  const candidates = !ready
+    ? null
+    : place
+      ? { panels: placeCandidates(ready.panels, scenes, row.id), otherVersion: false }
+      : match
+        ? characterCandidates(ready.panels, scenes, row.id, match.id)
+        : null;
   const all = ready ? ready.panels.flatMap((panel) => panel ?? []) : [];
   const byKey = ticked && new Map(all.map((panel) => [panelKey(panel), panel]));
   const picks = next.panels;
@@ -87,7 +103,7 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
   const changed =
     Boolean(row.imageRef && (row.comicPanels || (ready && drawnFrom.length > 0))) &&
     !samePictures(drawnFrom, sent);
-  const asking = Boolean(ready) && (choosing || (!match && row.comicRosterId === undefined));
+  const asking = Boolean(ready) && !place && (choosing || (!match && row.comicRosterId === undefined));
 
   const listed = (): PanelPick[] => {
     const found: PanelPick[] = showAll || !candidates ? all : candidates.panels;
@@ -128,12 +144,12 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-small font-semibold text-ink">{t('rc3_comic_panels_title')}</h4>
         <div className="flex gap-2">
-          {ready && !asking && (
+          {ready && !place && !asking && (
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setChoosing(true)}>
               {match ? match.name : t('rc3_comic_panels_nobody')}
             </Button>
           )}
-          {ready && match && (
+          {candidates && (
             <Button variant="secondary" size="sm" disabled={busy} aria-expanded={ticked !== null} onClick={ticked ? () => setTicked(null) : open}>
               {t(ticked ? 'cancel' : 'rc3_comic_panels_change')}
             </Button>
@@ -184,7 +200,7 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
       {fromRecord && picks.length > 0 && <p>{t('rc3_comic_panels_over_look')}</p>}
       {changed && <p className="text-status-draft">{t('rc3_comic_panels_changed')}</p>}
 
-      {ticked && match && (
+      {ticked && candidates && (
         <div className="space-y-2 border-t border-line pt-3">
           {candidates?.otherVersion && <p className="text-status-draft">{t('rc3_comic_panels_other_version')}</p>}
           <label className="flex items-center gap-2">
@@ -195,13 +211,13 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
             {listed().map((pick, i) => {
               const key = panelKey(pick);
               const checked = ticked.has(key);
-              const others = byKey?.get(key)?.characterIds.some((id) => id !== match.id);
+              const others = byKey?.get(key)?.characterIds.some((id) => id !== match?.id);
               return (
                 <li key={key} className="w-24">
                   <label className="flex flex-col gap-1">
                     <Checkbox checked={checked} disabled={!checked && ticked.size >= room} onChange={() => toggle(pick)} />
                     {thumbOf(pick, interpolate(t('rc3_comic_panels_alt'), { n: i + 1 }))}
-                    {others && <span className="text-status-draft">{t('rc3_comic_panels_others')}</span>}
+                    {others && <span className="text-status-draft">{t(place ? 'rc3_comic_panels_people' : 'rc3_comic_panels_others')}</span>}
                   </label>
                 </li>
               );

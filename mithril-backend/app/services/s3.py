@@ -5,7 +5,7 @@ import ipaddress
 import logging
 import socket
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urlparse, unquote
 import json
 
 import boto3
@@ -59,6 +59,15 @@ def _get_trusted_hostnames() -> set[str]:
         hosts.add(f"{bucket}.s3.amazonaws.com")
 
     return hosts
+
+
+def stored_key(url: str) -> str | None:
+    """The key of a picture in the app's own buckets or CDN, or None. Whose it is, ``may_use_key`` says."""
+    parsed = urlparse(url)
+    own = _get_trusted_hostnames() - _STATIC_ALLOWED_HOSTNAMES
+    if parsed.scheme != "https" or parsed.netloc.lower() not in own or parsed.query or parsed.fragment:
+        return None
+    return unquote(parsed.path[1:]) or None
 
 
 def assert_allowed_url(url: str) -> str:

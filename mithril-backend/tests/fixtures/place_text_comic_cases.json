@@ -1,0 +1,58 @@
+[
+  {
+    "name": "comic panels",
+    "input": {
+      "prompt": "The bedroom.",
+      "panels": 3,
+      "negatives": "text"
+    },
+    "expected": "The bedroom.\n\nDo not include any of these: text\n\nThe first 3 attached pictures are panels of the original webtoon showing this place. Draw this same place: the same architecture, layout, furniture, materials, colours and light. Where the description differs from the panels, follow the panels. Leave out every person, speech bubble, lettering and effect, and complete what they cover. Do not copy the panels' framing."
+  },
+  {
+    "name": "one comic panel and the home",
+    "input": {
+      "prompt": "The bedroom.",
+      "panels": 1,
+      "home": {
+        "name": "Maple House",
+        "relation": "home"
+      },
+      "home_used": true
+    },
+    "expected": "The bedroom.\n\nThe first attached picture is a panel of the original webtoon showing this place. Draw this same place: the same architecture, layout, furniture, materials, colours and light. Where the description differs from the panels, follow the panels. Leave out every person, speech bubble, lettering and effect, and complete what they cover. Do not copy the panels' framing.\n\nAttached picture 2 is Maple House. The place to draw is part of that same home: keep exactly the same wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, as if the camera turned to look at this part of that home. Do not copy that picture's framing or what it shows; show the place described above."
+  },
+  {
+    "name": "comic panels and a connected place",
+    "input": {
+      "prompt": "The bedroom.",
+      "panels": 2,
+      "home": {
+        "name": "Maple House",
+        "relation": "connected"
+      },
+      "home_used": true
+    },
+    "expected": "The bedroom.\n\nThe first 2 attached pictures are panels of the original webtoon showing this place. Draw this same place: the same architecture, layout, furniture, materials, colours and light. Where the description differs from the panels, follow the panels. Leave out every person, speech bubble, lettering and effect, and complete what they cover. Do not copy the panels' framing.\n\nAttached picture 3 is Maple House, a different place that the place to draw opens directly onto. Keep the two consistent where they meet: the same doors and door frames, matching wall and floor finish, colours and light. Do not copy that picture's framing or what it shows; show the place described above."
+  },
+  {
+    "name": "the home and a style picture",
+    "input": {
+      "prompt": "The bedroom.",
+      "home": {
+        "name": "Maple House",
+        "relation": "home"
+      },
+      "home_used": true,
+      "style": true
+    },
+    "expected": "The bedroom.\n\nAttached picture 1 is Maple House. The place to draw is part of that same home: keep exactly the same wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, as if the camera turned to look at this part of that home. Do not copy that picture's framing or what it shows; show the place described above.\n\nThe last attached picture shows the drawing style only: match its line, colouring and shading, not what it shows."
+  },
+  {
+    "name": "a style picture alone",
+    "input": {
+      "prompt": "The bedroom.",
+      "style": true
+    },
+    "expected": "The bedroom.\n\nThe last attached picture shows the drawing style only: match its line, colouring and shading, not what it shows."
+  }
+]

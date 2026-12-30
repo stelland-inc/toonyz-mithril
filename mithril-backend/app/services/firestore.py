@@ -976,6 +976,8 @@ class JobQueueService:
             negatives=request.negatives,
             connected_places=request.connected_places,
             home=request.home.model_dump() if request.home else None,
+            panel_urls=request.panel_urls,
+            style_url=request.style_url,
             max_retries=2,  # Fewer retries for backgrounds
             correlation_id=current_correlation_id(),
         )

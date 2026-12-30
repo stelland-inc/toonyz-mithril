@@ -7415,6 +7415,11 @@ export const TRANSLATIONS = {
   rc3_comic_panels_other_version: { ko: "다른 나이나 복장의 모습일 수 있습니다.", en: "These may show another age or outfit." },
   rc3_comic_panels_over_look: { ko: "승인한 글 모습보다 웹툰 컷을 따릅니다.", en: "The panels are followed over the approved look." },
   rc3_comic_panels_changed: { ko: "지금 그림은 다른 컷으로 그렸습니다.", en: "This picture was made from other panels." },
+  rc3_comic_panels_people: { ko: "인물이 있음", en: "People in this panel" },
+  rc3_comic_panels_manga: { ko: "컷을 이용해 그리는 기능은 지금은 웹툰에서만 됩니다.", en: "Panels are used for webtoons only for now." },
+  rc3_comic_style_not_used: { ko: "다른 그림체를 골라서, 웹툰 그림체는 쓰지 않습니다.", en: "Another style is chosen, so the webtoon's style is not used." },
+  rc3_comic_style_use: { ko: "웹툰 그림체 사용", en: "Use the webtoon's style" },
+  rc3_comic_style_failed: { ko: "웹툰 그림체를 저장하지 못했습니다. 다시 시도해 주세요.", en: "The webtoon's style could not be saved. Try again." },
   rc3_comic_panels_save_failed: { ko: "웹툰 컷을 저장하지 못해 그리지 않았습니다. 다시 시도해 주세요.", en: "The webtoon panels could not be saved. Try again." },
   rc3_comic_panels_draw_all_text: { ko: "웹툰 컷 없이 설명 글로 그립니다: {names}", en: "Drawn from the text, without webtoon panels: {names}" },
 } as const;

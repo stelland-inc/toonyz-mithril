@@ -367,6 +367,8 @@ class JobDocument(BaseModel):
     negatives: str | None = None
     connected_places: list[str] = []
     home: dict | None = None  # {"url", "name", "relation"}
+    # #1209: an RC3 webtoon place also uses `panel_urls` (below): its comic panels
+    style_url: str | None = None  # #1209: drawing-style picture of an RC3 place without panels
 
     # Prop design sheet-specific fields (for type=PROP_DESIGN_SHEET)
     prop_id: str | None = None  # Prop ID
@@ -847,6 +849,9 @@ class BgJobSubmitRequest(BaseModel):
     negatives: str | None = None  # the "Do not include any of these" text (style + base negative)
     connected_places: list[str] = []  # names of the places this one opens onto
     home: BgHomeReference | None = None
+    # #1209: the project's own stored pictures of an RC3 webtoon place: its comic panels, or without any, a style image.
+    panel_urls: list[str] = Field(default_factory=list, max_length=4)
+    style_url: str | None = None
 
 
 class BgJobStatusResponse(BaseModel):

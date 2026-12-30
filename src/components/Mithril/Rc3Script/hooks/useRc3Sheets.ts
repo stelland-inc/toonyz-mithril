@@ -36,6 +36,7 @@ import {
 import { getIdConverter } from '../../services/firestore/idConverter';
 import {
   getProps,
+  getStyleProfile,
   saveProp,
   updateProp,
 } from '../../services/firestore/propDesigner';
@@ -59,7 +60,7 @@ import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
 import { matchRoster, type PanelPick } from '../../Comic/comicPanels';
 import type { PanelPictures } from '../../PropDesigner/types';
-import { characterPanelPicks, cutComicPicks, type ComicPanelsState } from './useComicPanels';
+import { characterPanelPicks, cutComicPicks, placePanelPicks, type ComicPanelsState } from './useComicPanels';
 import { scenesOf } from '../utils/screenplay';
 import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
 import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
@@ -302,7 +303,7 @@ export interface UseRc3Sheets {
    * face-hidden constraint. Never sets it: only the PD does, in the identity panel.
    */
   faceHiddenInStory?: (row: Rc3SheetRow) => boolean;
-  /** #1209: cut and save a character's panel picks (an empty list means none). Optional: page mocks may leave it out. */
+  /** #1209: cut and save a character's or a place's panel picks (an empty list means none). Optional: page mocks may leave it out. */
   saveComicPicks?: (row: Rc3SheetRow, picks: PanelPick[]) => Promise<void>;
   /** #1209 E4: who the character is in the webtoon ('' is nobody). The earlier match's picks go with it. */
   saveComicMatch?: (row: Rc3SheetRow, rosterId: string) => Promise<void>;
@@ -945,8 +946,10 @@ export function useRc3Sheets(
   /** Cuts, stores and saves the picks, and shows them on the row. Throws when any of it fails. */
   const keepComicPicks = useCallback(
     async (pid: string, row: Rc3SheetRow, docId: string, picks: PanelPick[]) => {
-      const comicPanels = await cutComicPicks(pid, docId, picks);
-      await updateProp(pid, docId, { comicPanels });
+      const place = row.kind === 'background';
+      const comicPanels = await cutComicPicks(pid, place ? 'background' : 'character', docId, picks);
+      if (place) await updateBackground(pid, docId, { comicPanels });
+      else await updateProp(pid, docId, { comicPanels });
       patchRow(row, { comicPanels });
       return comicPanels;
     },
@@ -1158,6 +1161,27 @@ export function useRc3Sheets(
   };
 
   /**
+   * #1209 E9, P2: the row with its panel picks cut and saved, which happens before the first draw from them. Throws,
+   * so nothing is drawn, when the panels are not known yet or a pick cannot be kept.
+   */
+  const withSavedPicks = async (pid: string, row: Rc3SheetRow, docId: string, picksOf: () => PanelPick[]): Promise<Rc3SheetRow> => {
+    if (row.comicPanels) return row;
+    const { status } = comicRef.current;
+    if (status === 'loading' || status === 'failed') {
+      const key = status === 'loading' ? 'rc3_comic_panels_loading' : 'rc3_comic_panels_read_failed';
+      throw new PlainError(translate(key, readStoredLanguage()));
+    }
+    const picks = picksOf();
+    if (picks.length === 0) return row;
+    try {
+      return { ...row, comicPanels: await keepComicPicks(pid, row, docId, picks) };
+    } catch (err) {
+      console.warn('[rc3-sheets] could not keep the panel picks', err);
+      throw new PlainError(translate('rc3_comic_panels_save_failed', readStoredLanguage()));
+    }
+  };
+
+  /**
    * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
@@ -1182,24 +1206,10 @@ export function useRc3Sheets(
     const drawLooks = fromRecordOn ? await readLooksAtPress(pid) : null;
     const looks = drawLooks !== null && typeof drawLooks === 'object' ? drawLooks : null;
     const drawnLook = recordLookOf(row, looks);
-    // #1209 E9, P2: the picks are cut and saved before the first draw from them; a failure draws nothing.
-    let drawRow = row;
-    if (row.kind === 'character' && !row.comicPanels) {
-      const { status } = comicRef.current;
-      if (status === 'loading' || status === 'failed') {
-        const key = status === 'loading' ? 'rc3_comic_panels_loading' : 'rc3_comic_panels_read_failed';
-        throw new PlainError(translate(key, readStoredLanguage()));
-      }
-      const { panels } = nextDrawing(row, identityList, looks, options.seriesAnchor);
-      if (panels.length > 0) {
-        try {
-          drawRow = { ...row, comicPanels: await keepComicPicks(pid, row, docId, panels) };
-        } catch (err) {
-          console.warn('[rc3-sheets] could not keep the panel picks', err);
-          throw new PlainError(translate('rc3_comic_panels_save_failed', readStoredLanguage()));
-        }
-      }
-    }
+    const drawRow =
+      row.kind === 'character'
+        ? await withSavedPicks(pid, row, docId, () => nextDrawing(row, identityList, looks, options.seriesAnchor).panels)
+        : row;
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
     const { prompt, references: refs, panelRefs, identity, anchor, notSent, edit } = nextDrawing(drawRow, identityList, looks, options.seriesAnchor);
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
@@ -1281,6 +1291,11 @@ export function useRc3Sheets(
       }),
       ...(connected.length > 0 && { connectedPlaces: connected.map((r) => r.label) }),
     };
+    // #1209: a webtoon place is drawn from its panels; without any, with the project's first style image (E14, E19).
+    const drawRow = await withSavedPicks(pid, row, docId, () => placePanelPicks(row, comicRef.current, scenes));
+    const panelUrls = (drawRow.comicPanels ?? []).slice(0, MAX_REFERENCES).map((pick) => pick.url);
+    const styleUrl =
+      comicRef.current.status !== 'off' && panelUrls.length === 0 ? (await getStyleProfile(pid))?.anchors?.[0] : undefined;
     const request = async (prompt: string) => {
       const response = await fetch('/api/bg/orchestrator/submit', {
         method: 'POST',
@@ -1300,6 +1315,8 @@ export function useRc3Sheets(
           task: 'location_image',
           negatives,
           ...homeReference,
+          ...(panelUrls.length > 0 && { panelUrls }),
+          ...(styleUrl && { styleUrl }),
         }),
       });
       const body = (await response.json()) as { error?: string; jobId?: string };
@@ -1350,6 +1367,8 @@ export function useRc3Sheets(
         description: row.description,
         ...(copyUsed(row) && { descriptionEn: copyUsed(row) as string }),
         prompt: used,
+        ...(panelUrls.length > 0 && { panels: panelUrls }),
+        ...(styleUrl && { styleImage: styleUrl }),
       });
     } catch (err) {
       console.warn('[rc3-sheets] could not record the pending place draw', err);

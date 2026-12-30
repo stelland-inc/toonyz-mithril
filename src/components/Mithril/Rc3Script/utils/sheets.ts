@@ -472,6 +472,7 @@ export function buildRc3SheetRows(args: {
       ...pickDescription(background?.description, glossary.get(id)?.description || places.get(id)?.facts || ''),
       docId: background?.id ?? null,
       ...(Array.isArray(background?.connectedTo) && { connectedTo: background.connectedTo.filter((v) => typeof v === 'string') }),
+      ...(Array.isArray(background?.comicPanels) && { comicPanels: background.comicPanels }),
       ...descriptionEnFields(background),
       imageRef: background ? firstAngleImage(background) : null,
       prompt: text(medium?.prompt) || null,
