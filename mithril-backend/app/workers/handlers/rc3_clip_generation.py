@@ -91,7 +91,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
-from app.core import rc4_approved_clip, rc4_auto_remake, rc4_compact_prompt, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
+from app.core import rc4_approved_clip, rc4_auto_remake, rc4_clip_sleeves, rc4_compact_prompt, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -1893,12 +1893,17 @@ async def _generate_in(
         staging = f"{staging}\n{rc3_door_hands_off.wins_line(staging, rc3_handoff_carry.STAGING_WINS)}"
     if staging and story:
         staging = f"{staging}\n{rc4_clip_story.WINS_AS_APPROVED if approved_clip else rc4_clip_story.WINS}"
+    staging_said, look_said = staging, clip_look
+    if settings.rc4_clip_sleeve_words_enabled:
+        # Research 2026-12-30: only what Seedance is told; the last picture and the records keep the approved words.
+        told = f"{sent_prompt}\n{staging or ''}\n{clip_look or ''}"
+        staging_said, look_said = rc4_clip_sleeves.clothes(staging, told), rc4_clip_sleeves.clothes(clip_look, told)
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
-        sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
-    if clip_look:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging_said}"
+    if look_said:
         # C-06: the approved look lines, as the keyframe's LOOK block words them.
-        sent_prompt = f"{sent_prompt.rstrip()}\n\n{clip_look}"
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{look_said}"
     unseen = rc4_unseen_face.clip_block({w: f for w, f in unseen_faces.items() if w in (
         rc3_scene_graph.in_frame_of(direction_doc, shot_id) or [])}) if story and not close_up else None
     if unseen:

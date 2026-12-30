@@ -654,6 +654,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_clip_out_of_picture_enabled", "C", "Research 2026-12-30: in a shot with a door that uncovers nothing new, a clip is not told "
       "by name of what its first picture does not show, only that more of the same place comes into view",
       needs=("rc4_clip_place_drawn_enabled",)),
+    S("rc4_clip_sleeve_words_enabled", "C", "Research 2026-12-30: a short sleeve worn under a garment with sleeves is not named in a "
+      "clip's clothes, so it is not drawn over the outer sleeve"),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
       "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
     S("rc4_auto_remake_enabled", "C", "Owner decision 2026-12-20: a finished clip that cuts to another view partway through, or "
@@ -916,6 +918,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_clip_place_drawn_enabled",
     # Research 2026-12-30: acts only on that list. Off and on: tests/test_rc4_clip_out_of_picture.py.
     "rc4_clip_out_of_picture_enabled",
+    # Research 2026-12-30: nobody in the driven episode wears a short sleeve under a garment with sleeves. Off and on:
+    # tests/test_rc4_clip_sleeves.py.
+    "rc4_clip_sleeve_words_enabled",
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20: acts only with rc4_end_picture_enabled, which the episode does not
     # reach (above). Off and on: tests/test_rc4_end_picture_long.py.
     "rc4_end_picture_long_enabled",
