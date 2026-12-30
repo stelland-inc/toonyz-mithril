@@ -802,7 +802,7 @@ async def test_the_last_picture_is_told_and_asked_of_its_doors_only_for_a_clip_o
         return {"record": {"rooms": [], "openings": []}, "camera": {"room": "R", "x": 0.0, "y": 0.0}}
 
     async def make(job, **kw):
-        made.append((kw["text"](None), [q["kind"] for q in kw["questions"]]))
+        made.append((kw["text"](None), [q["kind"] for q in kw["questions"]], kw))
         return {"imageUrl": "https://cdn/end.png", "imageKey": "end", "wrong": [], "spentUsd": 0.0, "tries": []}
 
     monkeypatch.setattr(handler, "_place_of_the_picture", place)
@@ -810,9 +810,33 @@ async def test_the_last_picture_is_told_and_asked_of_its_doors_only_for_a_clip_o
     monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
     await handler.process_rc3_clip("clip-SH2")
     assert state.runs.clips["SH1"]["status"] == "done", state.runs.clips["SH1"].get("error")
-    ((told, asked),) = made
+    ((told, asked, kw),) = made
     assert seen == ([("R", 1.78)] if on else [])
-    assert ("Barn door stands open by now" in told) is on and ("end_hinge" in asked) is on and ("end_doorway" in asked) is on
+    assert ("Barn door already stands open" in told) is on and ("end_hinge" in asked) is on and ("end_doorway" in asked) is on
+    assert ("does not vanish" in told) is on and ("end_held" in asked) is on and bool(kw["mend_words"]) is on
+    assert ("WHERE EACH PERSON IS" in told) is on and ("end_where" in asked) is on and ("end_leaves" in asked) is on
+    assert not on or "Barn door stands open by now" in kw["mend_words"](["x"], [])
+    assert bool(kw["door_first"]) is on  # test 6D-2: the door is opened alone, before anybody is drawn into the picture
+    assert not on or "Barn door stands open by now" in kw["door_first"]["text"](None) and "end_hinge" in [q["kind"] for q in kw["door_first"]["questions"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_last_picture_that_failed_after_something_was_paid_keeps_that_on_the_clip(monkeypatch):
+    state = _job(monkeypatch, _ending((MINA, True), (JUN, True)), True)
+    monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_end_picture_enabled", True)
+    monkeypatch.setattr(handler.rc4_end_picture, "needed", lambda *a, **k: True)
+    paid = {"imageUrl": None, "opened": {"imageKey": "door"}, "spentUsd": 0.05}
+
+    async def make(job, **kw):
+        raise handler.rc4_end_picture_draw.UnfinishedError("refused", paid)
+
+    monkeypatch.setattr(handler.rc4_end_picture_draw, "make", make)
+    await handler.process_rc3_clip("clip-SH2")
+    clip = state.runs.clips["SH1"]
+    assert clip["status"] == "failed" and clip["error"]["code"] == handler.rc4_end_picture.NOT_DRAWN and "refused" in clip["error"]["message"]
+    assert clip["endPicture"] == paid
 
 
 @pytest.mark.asyncio

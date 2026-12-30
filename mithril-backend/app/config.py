@@ -676,6 +676,8 @@ class Settings(BaseSettings):
     # Step 4 is told by the same record: who is there when it opens, who only comes in later, how the doors are, and one short line on how
     # it ends. The clip is held before anything is paid where its text would open otherwise than its picture, and one picture that is not
     # ready holds its own clip (and the one that goes straight on from it), not every clip; the final video still waits for all of them.
+    # A last picture (``rc4_end_picture_enabled``) whose door the shot opens is then made in two steps, the door alone first, and a nearly
+    # right one is put right in itself: at most four images and four checks more (test 6D-2, 2026-12-30).
     # Works only with ``rc4_picture_from_approved_enabled`` and all that needs, ``rc4_staging_versions_enabled``,
     # ``rc3_scene_graph_enabled`` and ``rc4_story_in_clips_enabled``. A shot whose picture was drawn the older way is told as before. It
     # changes what a paid model is asked: turning it on anywhere needs the owner's paid check first. OFF everywhere and in no quality

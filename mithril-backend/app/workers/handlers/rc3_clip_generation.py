@@ -2049,10 +2049,18 @@ async def _generate_in(
         shown = [t["name"] for t in things]
         nearer = rc4_end_picture.closer(direction_doc, shot_id) if settings.rc4_end_picture_closer_enabled else None
         doors_then: list[dict[str, Any]] = []
+        holds: list[dict[str, str]] | None = None
+        whose: list[dict[str, str]] | None = None
+        door_first: dict[str, Any] | None = None
         if approved_clip is not None:
+            holds = rc4_end_picture.held(direction_doc, shot_id, staged_names, coming)
+            whose = rc4_end_picture.placed(direction_doc, shot_id, staged_names, said_names)
             if settings.rc4_end_picture_closer_enabled:
                 nearer = rc4_end_picture.moves_nearer(direction_doc, shot_id)
             doors_then = rc4_end_picture.doors_at_end(direction_doc, shot_id, **place_now, aspect=rc4_render_contract_service.aspect_of(aspect))
+            if rc4_end_picture.opened(doors_then):  # test 6D-2: a door is opened alone first, and the people are drawn into that picture
+                door_first = {"text": lambda wrong: provider_text.clean(rc4_end_picture.open_prompt(direction_doc, shot_id, doors_then, wrong), names),
+                              "questions": rc4_end_picture.open_questions(doors_then)}
         try:
             end_picture = await rc4_end_picture_draw.make(
                 job, project_id=project_id, run_id=run_id, aspect=aspect, first_url=start_url,
@@ -2063,17 +2071,20 @@ async def _generate_in(
                 text=lambda wrong: provider_text.clean(rc4_end_picture.prompt(
                     direction_doc, shot_id, names=staged_names, said=said_names, found=comes_later, beyond=beyond,
                     doors=door_lines, look="\n".join(x for x in (clip_look, unseen) if x) or None, wrong=wrong, objects=shown,
-                    hands=hands, places=doors_then), names),
+                    hands=hands, places=doors_then, holds=holds, whose=whose), names),
                 questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown, hands,
-                                                        close=settings.rc4_close_look_enabled, places=doors_then, closer=bool(nearer)),
+                                                        close=settings.rc4_close_look_enabled, places=doors_then, closer=bool(nearer), holds=holds, whose=whose),
                 before=previous.get("endPicture"), must=[*rc4_end_picture.must_be(direction_doc, shot_id, door_lines),
                                                          *rc4_close_look.hands_named(direction_doc, shot_id, last=True)],
                 # Owner review of 3-4 2026-12-20: an edit keeps the framing, so a camera that moves closer is cut closer.
-                moves_closer=nearer)
+                moves_closer=nearer, door_first=door_first,
+                mend_words=None if approved_clip is None else lambda wrong, must: provider_text.clean(rc4_end_picture.mend_prompt(
+                    wrong, [line for d in doors_then if (line := rc4_end_picture.stands(d, doors_then))], must), names))
         except Exception as exc:
             logger.exception(f"[RC3-CLIP] {job.id}: no last picture")
             raise ClipStopped(rc4_end_picture.NOT_DRAWN, rc4_end_picture.FAILED.format(
-                why=(str(exc) or type(exc).__name__)[:200])) from exc
+                why=(str(exc) or type(exc).__name__)[:200]),
+                fields={"endPicture": exc.record} if isinstance(exc, rc4_end_picture_draw.UnfinishedError) else None) from exc
         if end_picture["wrong"]:
             raise ClipStopped(rc4_end_picture.WRONG, rc4_end_picture.HELD.format(why="; ".join(end_picture["wrong"])),
                               fields={"endPicture": end_picture})

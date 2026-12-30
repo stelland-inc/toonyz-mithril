@@ -30,9 +30,18 @@ def test_a_door_that_is_a_sliding_one_slides(words):
     "Subway train doors", "옆으로 밀어 여는 나무문", "폴딩도어", "bifold door", "자바라 문", "pivot door", "Grand wooden doors of the throne room", "성문",
     "양개 유리문", "3연동 중문", "세 짝 중문", "레일 위로 움직이는 유리문", "벽 속으로 들어가는 문", "Glass door on rails", "Bookcase door on rollers",
     "위로 여는 문", "four-leaf glass door", "베란다 문", "Balcony door", "patio door", "Closet door", "수술실 문", "Supermarket entrance door", "boom gate",
-    "railway crossing gate", "톨게이트", "수문", "Torii gate", "Trap door", "비닐 커튼 문", "천으로 된 문", "Canvas door", "double doors", "쌍여닫이 나무문", "saloon doors", "대문의 두 짝 문", "garage door", "door that slides open"])
+    "railway crossing gate", "톨게이트", "수문", "Torii gate", "Trap door", "비닐 커튼 문", "천으로 된 문", "Canvas door", "double sliding doors", "double-glazed door", "두 짝 미닫이문", "double garage door", "double doors on rails", "saloon doors", "대문의 두 짝 문", "garage door", "door that slides open"])
 def test_a_door_that_may_move_another_way_is_never_told_as_hinged_or_sliding(words):
     assert kinds.kind(words) == "unsure"
+
+
+@pytest.mark.parametrize("words", [
+    "double doors", "Double oak doors with brass handles", "A pair of oak doors", "French doors to the garden", "twin steel doors", "two-leaf wooden door", "Double-leaf fire door",
+    "쌍여닫이 나무문", "양여닫이문", "쌍여닫이 유리문", "양문", "두 짝으로 된 나무문",
+    # ... and one leaf whose words speak of two of something: how many leaves there are, only the picture says
+    "office door, opposite the double doors", "twin bedroom door", "French oak door"])
+def test_the_leaves_of_a_door_of_two_hang_as_any_other(words):
+    assert kinds.kind(words) == "hinged"
 
 
 @pytest.mark.parametrize("words", [
