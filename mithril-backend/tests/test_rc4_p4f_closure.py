@@ -114,6 +114,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
     C + "rc4_clip_story.py::door_facts": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot (2026-12-20)"),
     C + "rc4_clip_review_words.py::block": (V2, "calls", "what door_facts gives (2026-12-20)"),
+    C + "rc4_clip_review_words.py::nothing_new_in_view": (V2, "calls", "what door_facts gives (2026-12-30)"),
     C + "rc4_clip_review_words.py::pull_lines": (V2, "calls", "what shot_inputs gives"),
     C + "rc4_clip_review_words.py::held_lines": (V2, "calls", "what who_stops and shot_inputs give"),
     C + "rc4_clip_story.py::_the_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
@@ -260,7 +261,6 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_episode_state.py::_typed": (STRUCTURAL, None, "whether the last eligible graph is stamped (QFC-11)"),
     C + "rc3_visual_qa.py::_locate": (STRUCTURAL, None, "finds the shot's current graph"),
     C + "rc3_vocal_state.py::_locate": (STRUCTURAL, None, "finds the shot's current graph"),
-    C + "rc4_clip_story.py::camera_keeps_in": (STRUCTURAL, None, "the shot's planned camera move (2026-12-30)"),
     C + "story_position.py::_opens_with": (STRUCTURAL, None, "the first shot's transition"),
     C + "story_position.py::_opens_with_dream_exit": (STRUCTURAL, None, "the first shot's transition"),
     C + "story_position.py::scene_timelines": (STRUCTURAL, None, "W1 timelines from transitions"),
@@ -480,6 +480,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_approved_picture.py::become": (AGREEMENT, None, "the staging's own notes on a thing and its walked condition, of the shots before; never stored"),
     C + "rc4_approved_picture.py::_conditions": (AGREEMENT, None, "the condition of each thing of a walked state, clause by clause"),
     C + "rc4_approved_picture.py::_resting": (AGREEMENT, None, "who of the walked state is not in this picture, with the contacts and acts of the shots before"),
+    C + "rc4_clip_story.py::staged_move": (AGREEMENT, None, "the shot's planned camera move; events only for whether a door is opened in it"),
     C + "rc4_clip_story.py::taken_later": (AGREEMENT, None, "what the walked start has in no hand of the picture, and the staged acts that take it later"),
     C + "rc4_approved_picture.py::differs": (CONSUMER, None, "the place plan against the approved picture"),
     C + "rc4_approved_picture.py::called": (CONSUMER, None, "the names of the people of a shot"),
@@ -1004,6 +1005,8 @@ EXERCISERS = {
         lambda e: [rc4_clip_story.door_facts(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
     C + "rc4_clip_review_words.py::block":
         lambda e: [rc4_clip_review_words.block(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_clip_review_words.py::nothing_new_in_view":
+        lambda e: [rc4_clip_review_words.nothing_new_in_view(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
     C + "rc4_clip_review_words.py::pull_lines":
         lambda e: [rc4_clip_review_words.pull_lines(_told(e), sid, {"rooms": [], "openings": []}, []) for sid in e.shots],
     C + "rc4_clip_review_words.py::held_lines":
@@ -1057,6 +1060,7 @@ EXPECTED = {
     C + "rc4_clip_story.py::staging": {"walk"},
     C + "rc4_clip_story.py::door_facts": {"walk"},
     C + "rc4_clip_review_words.py::block": {"walk"},
+    C + "rc4_clip_review_words.py::nothing_new_in_view": {"walk"},
     C + "rc4_clip_review_words.py::pull_lines": {"walk"},
     C + "rc4_clip_review_words.py::held_lines": {"walk"},
     C + "rc4_clip_story.py::doors_move": {"walk"},

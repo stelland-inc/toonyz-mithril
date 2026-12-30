@@ -651,7 +651,7 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc3_duration_planner_enabled",)),
     S("rc4_clip_place_drawn_enabled", "C", "Owner review of clips 3-3, 3-4 2026-12-20: a clip that starts from its first picture "
       "is also told the PLACE list that picture was drawn from, and that all of it stays while the camera moves"),
-    S("rc4_clip_out_of_picture_enabled", "C", "Research 2026-12-30: in a shot with a door whose camera stays or comes closer, a clip is not told "
+    S("rc4_clip_out_of_picture_enabled", "C", "Research 2026-12-30: in a shot with a door that uncovers nothing new, a clip is not told "
       "by name of what its first picture does not show, only that more of the same place comes into view",
       needs=("rc4_clip_place_drawn_enabled",)),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
