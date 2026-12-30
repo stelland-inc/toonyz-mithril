@@ -1911,18 +1911,26 @@ async def _generate_in(
                                                      (frame.get("renderContract") or {}).get("worldExtras"))
         if facts_block:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{facts_block}"
+    # Research 2026-12-30: a camera that stays or comes closer never uncovers what its first picture leaves out, so the clip is
+    # not told of it by name (it was drawn into the room: 3-4). Only where the picture's own place list is sent, and only a
+    # shot with a door of its approved place: in 1-2, outdoors, it helped nothing and the light was less steady (3 against 3).
+    in_picture_only = bool(
+        settings.rc4_clip_out_of_picture_enabled and settings.rc4_clip_place_drawn_enabled and first_frame and story
+        and rc4_clip_story.place_drawn(frame.get("sentPrompt")) and rc4_clip_story.camera_keeps_in(direction_doc, shot_id)
+        and place_now and rc4_clip_story.door_facts(direction_doc, shot_id, **place_now))
     place_text = None if clip_contract is not None and clip_contract.get("ok") else (
-        rc4_clip_story.place_stays(direction_doc, shot_id, **place_now) if place_now
+        rc4_clip_story.place_stays(direction_doc, shot_id, **place_now, in_picture_only=in_picture_only) if place_now
         else f"{rc4_clip_story.STAYS} {rc4_clip_story.BUT_THE_STORY}" if first_frame and story else None)
     if place_text:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{place_text}"
-    drawn_place = rc4_clip_story.place_drawn(frame.get("sentPrompt")) if (
+    drawn_place = rc4_clip_story.place_drawn(frame.get("sentPrompt"), in_picture_only) if (
         settings.rc4_clip_place_drawn_enabled and place_text and first_frame) else None
     if drawn_place:
         # Owner review of 3-3 and 3-4 2026-12-20: the room the first picture was drawn from, so a moving camera keeps it.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{drawn_place}"
     doors_text = rc4_clip_review_words.block(direction_doc, shot_id, **place_now,
-                                             clip_sec=float(request.get("durationSec") or 0.0) or None) if (
+                                             clip_sec=float(request.get("durationSec") or 0.0) or None,
+                                             in_picture_only=in_picture_only and bool(drawn_place)) if (
         settings.rc4_clip_review_words_enabled and place_now) else None
     if doors_text:
         # Owner review 2026-12-20 (3-3, 3-4, 3-5): every door by its look and size, once and one way, pulled where it is pulled.

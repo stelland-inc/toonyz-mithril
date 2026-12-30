@@ -2013,6 +2013,13 @@ class Settings(BaseSettings):
     # the PLACE list that picture was drawn from (what stands where), and that all of it stays while the camera moves.
     # Off: byte-identical.
     rc4_clip_place_drawn_enabled: bool = False
+    # Research of the clip text 2026-12-30 (app/core/rc4_clip_story.py, UNCOVERED): where the camera stays or comes closer,
+    # a clip told the PLACE list of its first picture is not told by name of what that picture does not show (furniture out
+    # of sight, the door behind the camera), which the video model drew into the room; it is told that only more of the same
+    # place comes into view. Only a shot with a door of its approved place. Tested on 3-4 (2 of 2 much better, neither
+    # faultless) and 3-5 (1 of 1 passed); 1-2, outdoors, is why a shot without a door is left alone. Needs
+    # rc4_clip_place_drawn_enabled. Off: byte-identical (tests/test_rc4_clip_out_of_picture.py).
+    rc4_clip_out_of_picture_enabled: bool = False
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
     # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
     # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:
