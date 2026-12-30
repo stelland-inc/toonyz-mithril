@@ -1,0 +1,64 @@
+'use client';
+
+/** The panels of the comic a run's script was written from (#1209 part 2), and storing the crops picked from them. */
+import { useEffect, useState } from 'react';
+import { nanoid } from 'nanoid';
+
+import { panelsOfRun, type RosterEntry } from '../../Comic/comicText';
+import type { RunPanels } from '../../Comic/comicPanels';
+import { getComicSources } from '../../services/firestore/comic';
+import { getMangaPages } from '../../services/firestore/imageSplitter';
+import type { Rc3Run } from '../../services/firestore/types';
+import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
+
+export type ComicPanelsState =
+  | { status: 'off' | 'loading' | 'failed' | 'unmatched' }
+  | { status: 'ready'; panels: RunPanels; roster: RosterEntry[] };
+
+/** Reads once per run, and only in a webtoon project. A failed read is `failed`, never an empty list. */
+export function useComicPanels(projectId: string | null, run: Rc3Run | null, projectType: string | undefined): ComicPanelsState {
+  const on = projectType === 'webtoon-to-video-rc3' && Boolean(projectId) && Boolean(run);
+  const digest = run?.source?.textDigest ?? '';
+  const paragraphs = run?.source?.paragraphCount ?? 0;
+  const key = on ? `${projectId}/${run!.id}/${digest}/${paragraphs}` : '';
+  const [read, setRead] = useState<{ key: string; state: ComicPanelsState } | null>(null);
+
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const done = (state: ComicPanelsState) => live && setRead({ key, state });
+    Promise.all([getComicSources(projectId!), getMangaPages(projectId!)]).then(
+      ([sources, pages]) => {
+        const pageIds = new Set(pages.map((page) => page.originalPageId || page.id));
+        const panels = panelsOfRun(sources, digest, paragraphs, pageIds);
+        const roster = sources.find((s) => s.partDigests.includes(digest))?.roster ?? [];
+        done(panels ? { status: 'ready', panels, roster } : { status: 'unmatched' });
+      },
+      (error) => {
+        console.error('[comic] could not read the panels:', error);
+        done({ status: 'failed' });
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // `key` holds everything else read here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (!key) return { status: 'off' };
+  return read?.key === key ? read.state : { status: 'loading' };
+}
+
+/**
+ * Stores one picked crop (a data URL) as a file of its own and returns its address. It sits with the sheet's files, not
+ * the comic's pages, so deleting a page leaves it. A place never uses `_reference`: that is one file per background.
+ */
+export function storeComicCrop(projectId: string, kind: 'character' | 'background', docId: string, dataUrl: string) {
+  const [head, base64] = dataUrl.split(',');
+  const mimeType = head.slice(head.indexOf(':') + 1, head.indexOf(';'));
+  const name = `panel-${nanoid(10)}`;
+  return kind === 'background'
+    ? uploadBackgroundImage(projectId, docId, name, base64, mimeType)
+    : uploadPropReferenceImage(projectId, docId, base64, mimeType, name);
+}

@@ -158,6 +158,17 @@ export interface ComicSourcePanel {
   characterIds: string[];
   camera?: unknown;
   sfx: string[];
+  words?: number; // letters in the panel's lines; absent on lists saved before it was kept
+  size?: number[]; // [width, height] in pixels; absent when the page's size is unknown
+}
+
+/** How much text a panel holds and how large it is, to rank the pictures of a character or place. */
+export function panelMeasures(panel: Pick<ComicPanel, 'box' | 'lines'>, width?: number, height?: number) {
+  const [ymin, xmin, ymax, xmax] = panel.box;
+  return {
+    words: panel.lines.reduce((sum, line) => sum + squash(line.text).length, 0),
+    size: width && height ? [Math.round(((xmax - xmin) / 1000) * width), Math.round(((ymax - ymin) / 1000) * height)] : undefined,
+  };
 }
 
 /** The panel list saved for one episode's text (D14), found again by a story part's text digest (D18). */

@@ -176,3 +176,20 @@ describe('copyProject comic pages (#1209)', () => {
     expect(writtenTo(`projects/${DEST}/imageSplitter/data/pages/page_0`)).toEqual(expected);
   });
 });
+
+describe('copyProject comic picks (#1209)', () => {
+  it("points a character's picked panels at the copy's own files", async () => {
+    const path = `projects/${SOURCE}/propDesigner/settings/props`;
+    const comicPanels = [{ pageId: 'page-1', box: [0, 0, 10, 10], url: `https://cdn/projects/${SOURCE}/props/c/panel.webp` }];
+    mockGetDocs.mockImplementation(async (ref: { path: string }) => ({
+      docs: ref.path === path ? [{ id: 'c', data: () => ({ comicPanels, comicRosterId: 'R1' }) }] : [],
+    }));
+
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(writtenTo(`projects/${DEST}/propDesigner/settings/props/c`)).toMatchObject({
+      comicRosterId: 'R1',
+      comicPanels: [{ pageId: 'page-1', box: [0, 0, 10, 10], url: `https://cdn/projects/${DEST}/props/c/panel.webp` }],
+    });
+  });
+});

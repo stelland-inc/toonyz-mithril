@@ -21,7 +21,7 @@ import { getComic, getComicPages, saveComic, saveComicPage, saveComicSource, typ
 import { hasDownstreamOutput } from '../services/firestore/downstream';
 import { getIdConverter } from '../services/firestore/idConverter';
 import { CheckPanels } from './CheckPanels';
-import { comicLanguage, episodeText, inStoryOrder, matchPanels, needsCheck, type ComicPanel } from './comicText';
+import { comicLanguage, episodeText, inStoryOrder, matchPanels, needsCheck, panelMeasures, type ComicPanel } from './comicText';
 import { readEpisode } from './readEpisode';
 
 type CheckedPages = Record<string, ComicPanel[]>;
@@ -213,6 +213,7 @@ export default function ComicStep() {
           characterIds: p.characterIds,
           camera: p.camera,
           sfx: p.lines.filter((l) => l.kind === 'sfx').map((l) => l.text),
+          ...panelMeasures(p, byId.get(p.pageId)?.width, byId.get(p.pageId)?.height),
         })),
       });
       const chapters = await setChapterInList(projectId, episode.chapterId, chapter);

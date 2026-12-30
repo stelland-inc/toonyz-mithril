@@ -6,7 +6,7 @@ const NAMES: Record<string, string> = { BOY: '백은호', GIRL: '나린', MAN: '
 const of = (text: string, actors: string[]) =>
   Object.fromEntries(
     hiddenFaces(
-      [{ scene_id: 'S', location_ref: '', time_context: '', purpose: '', beats: [{ beat_id: 'B', kind: 'action', delivery: 'visual', text, actor_refs: actors }] }],
+      [{ scene_id: 'S', location_ref: '', time_context: '', purpose: '', beats: [{ beat_id: 'B', kind: 'action', delivery: 'visual', text, actor_refs: actors, source_refs: [] }] }],
       (id) => NAMES[id]
     )
   );

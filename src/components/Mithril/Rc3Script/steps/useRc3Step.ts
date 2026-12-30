@@ -38,6 +38,7 @@ export function useRc3Step() {
     /** #1156: the saved drawing style, "" when not set. */
     artStyle: pipelineSettings?.rc3ArtStyle ?? '',
     saveArtStyle,
+    projectType,
     projectId: currentProjectId,
     /** Batch 11: the project's series, for series-wide data such as the voice cast. */
     seriesId: currentProject?.seriesId ?? null,

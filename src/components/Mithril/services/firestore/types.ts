@@ -1314,7 +1314,16 @@ export interface BackgroundReferenceAnalysis {
   topRightObject: string;
 }
 
+/** A comic panel picked for a character or place: its own stored crop, and where it was cut from (#1209). */
+export interface ComicPick {
+  pageId: string;
+  box: number[];
+  url: string;
+}
+
 export interface BackgroundDocument {
+  /** #1209: missing means not decided yet; an empty list means none. */
+  comicPanels?: ComicPick[];
   /** The script IDs of the places this one opens onto (see `UpdateBackgroundInput.connectedTo`). */
   connectedTo?: string[];
   id: string;
@@ -1387,6 +1396,10 @@ export interface PropContextDocument {
 }
 
 export interface PropDocument {
+  /** #1209: see `BackgroundDocument.comicPanels`. */
+  comicPanels?: ComicPick[];
+  /** #1209: the comic roster entry a person chose for this character; '' means not in the comic. */
+  comicRosterId?: string;
   id: string;
   name: string;
   /** Batch 12: earlier script IDs this sheet also stands for (linked by the PD). */
@@ -1537,6 +1550,8 @@ export interface SavePropInput {
 }
 
 export interface UpdatePropInput {
+  comicPanels?: ComicPick[];
+  comicRosterId?: string;
   name?: string;
   category?: 'character' | 'object';
   description?: string;
@@ -2212,6 +2227,7 @@ export interface SaveBackgroundInput {
 }
 
 export interface UpdateBackgroundInput {
+  comicPanels?: ComicPick[];
   name?: string;
   /** The script IDs of the places this one opens onto, as the producer left them (absent: read from the script IDs). */
   connectedTo?: string[];

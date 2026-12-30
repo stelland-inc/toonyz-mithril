@@ -7373,6 +7373,7 @@ export const TRANSLATIONS = {
   rc3_comic_scripts_confirm: { ko: "파일이 바뀌면 다음 작품분석 후 모든 회차의 대본이 이전 버전이 됩니다. 계속할까요?", en: "Changing a file makes the scripts of every episode out of date after the next analysis. Continue?" },
   rc3_comic_failed_pages: { ko: "읽지 못한 페이지: {pages}", en: "Pages that could not be read: {pages}" },
   rc3_comic_save_failed: { ko: "수정한 내용을 저장하지 못했습니다.", en: "Your edits could not be saved." },
+  rc3_comic_panels_read_failed: { ko: "웹툰 컷을 불러오지 못했습니다. 새로고침해 주세요.", en: "The webtoon panels could not be loaded. Reload the page." },
   rc3_comic_retry: { ko: "다시 시도", en: "Try again" },
   rc3_comic_unassigned: { ko: "{name}: 어느 회차에도 없는 페이지", en: "{name}: this page is in no episode" },
   rc3_comic_add_to: { ko: "{name} 회차에 넣기", en: "Add to episode {name}" },

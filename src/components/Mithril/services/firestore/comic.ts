@@ -60,6 +60,20 @@ export async function saveComicSource(projectId: string, chapterId: string, sour
   await setDoc(sourceRef(projectId, chapterId), JSON.parse(JSON.stringify(source)));
 }
 
+/**
+ * Every panel list, those of the current episodes first. Use as story leaves the earlier list behind, and with the same
+ * text both carry the run's digest, so the first match must be the current one.
+ */
+export async function getComicSources(projectId: string): Promise<ComicSource[]> {
+  const { docs } = await getDocs(collection(db, 'projects', projectId, 'imageSplitter'));
+  const comic = docs.find((d) => d.id === 'comic')?.data() as Partial<ComicDocument> | undefined;
+  const current = new Set((comic?.episodes ?? []).map((e) => `source_${e.chapterId}`));
+  return docs
+    .filter((d) => d.id.startsWith('source_'))
+    .sort((a, b) => Number(current.has(b.id)) - Number(current.has(a.id)))
+    .map((d) => d.data() as ComicSource);
+}
+
 /** D18: each story part's digest on the panel list of its file. */
 export async function addComicPartDigests(projectId: string, files: Array<{ id: string; text: string }>): Promise<void> {
   await Promise.all(

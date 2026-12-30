@@ -7389,6 +7389,7 @@ rc3_comic_stale_hint,"컷이 스토리보다 새롭습니다. 다시 ""스토리
 rc3_comic_scripts_confirm,파일이 바뀌면 다음 작품분석 후 모든 회차의 대본이 이전 버전이 됩니다. 계속할까요?,,Changing a file makes the scripts of every episode out of date after the next analysis. Continue?
 rc3_comic_failed_pages,읽지 못한 페이지: {pages},,Pages that could not be read: {pages}
 rc3_comic_save_failed,수정한 내용을 저장하지 못했습니다.,,Your edits could not be saved.
+rc3_comic_panels_read_failed,웹툰 컷을 불러오지 못했습니다. 새로고침해 주세요.,,The webtoon panels could not be loaded. Reload the page.
 rc3_comic_retry,다시 시도,,Try again
 rc3_comic_unassigned,{name}: 어느 회차에도 없는 페이지,,{name}: this page is in no episode
 rc3_comic_add_to,{name} 회차에 넣기,,Add to episode {name}

@@ -37,6 +37,7 @@ import { onFixReveal, requestFix } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import { useComicPanels } from '../hooks/useComicPanels';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { useCharacterFlow } from '../hooks/useCharacterFlow';
 import { CharacterCard, type HiddenFace } from '../components/CharacterCard';
@@ -91,6 +92,7 @@ export default function Rc3SheetsStep() {
   // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
+  const comicPanels = useComicPanels(step.enabled ? step.projectId : null, up.run, step.projectType);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
@@ -687,6 +689,9 @@ export default function Rc3SheetsStep() {
                 <p key={key} role="status">{interpolate(t(key), { names: rows.map(nameOf).join(', ') })}</p>
               ))}
             </div>
+          )}
+          {comicPanels.status === 'failed' && (
+            <p role="alert" className="px-1 text-sm text-status-failed">{t('rc3_comic_panels_read_failed')}</p>
           )}
           {drawAll.linksFailed && (
             <p role="status" className="px-1 text-sm text-status-failed">{t('rc3_sheets_draw_all_no_links')}</p>
