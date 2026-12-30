@@ -1644,8 +1644,6 @@ export const TRANSLATIONS = {
   propdesigner_style_rules_placeholder: { ko: "예: 플랫 컬러, 두꺼운 검은 외곽선, 그라데이션 없음, 셀 셰이딩", en: "e.g. flat fills, thick black outlines, no gradients, cel-shaded" },
   propdesigner_save_failed: { ko: "저장 실패", en: "Save failed" },
   propdesigner_upload_failed: { ko: "업로드 실패", en: "Upload failed" },
-  propdesigner_upload_failed_status_prefix: { ko: "업로드 실패 (", en: "Upload failed (" },
-  propdesigner_upload_failed_status_suffix: { ko: ")", en: ")" },
   propdesigner_template_images: { ko: "템플릿 이미지", en: "Template Images" },
   propdesigner_close: { ko: "닫기", en: "Close" },
   propdesigner_custom: { ko: "커스텀", en: "Custom" },

@@ -1641,8 +1641,6 @@ propdesigner_style_rules,화풍 규칙,,Style rules,,,,,,
 propdesigner_style_rules_placeholder,"예: 플랫 컬러, 두꺼운 검은 외곽선, 그라데이션 없음, 셀 셰이딩",,"e.g. flat fills, thick black outlines, no gradients, cel-shaded"
 propdesigner_save_failed,저장 실패,,Save failed
 propdesigner_upload_failed,업로드 실패,,Upload failed
-propdesigner_upload_failed_status_prefix,업로드 실패 (,,Upload failed (
-propdesigner_upload_failed_status_suffix,),,)
 propdesigner_template_images,템플릿 이미지,,Template Images
 propdesigner_close,닫기,,Close
 propdesigner_custom,커스텀,,Custom
