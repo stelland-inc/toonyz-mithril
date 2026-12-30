@@ -58,8 +58,13 @@ class MemoryStartClaims:
 @pytest.fixture(autouse=True)
 def no_project_image_model(monkeypatch):
     """#1200: jobs and routes read the project's picture model before drawing. Test stand-ins hold no such setting, so
-    the read is off here; ``test_project_image_model.py`` tests it."""
-    from app.services import picture_price
+    the read is off here; ``test_project_image_model.py`` tests it.
+
+    CI's prompt-guard job has no Google packages, so the module cannot be imported there; nothing that job runs draws."""
+    try:
+        from app.services import picture_price
+    except ImportError:
+        return
 
     monkeypatch.setattr(picture_price, "use_project_model", AsyncMock())
 

@@ -43,6 +43,7 @@ DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
         "dataset_repair",
         "i2v_analyze_storyboard",
         "i2v_extract_characters",
+        "i2v_name_speakers",
         "i2v_split_start_end",
         "i2v_suggest_palette",
         "manga_detect_character_bbox",

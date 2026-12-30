@@ -39,12 +39,13 @@ import { STORY_SETUP_BLOCK_KEYS, type StorySetupBlock } from "./gate";
  * marks a step done because it was visited or because it comes before the step on screen.
  */
 
-export type Rc3StepKey = "setup" | "script" | "sheets" | "direction" | "storyboard" | "video" | "finalCut";
+export type Rc3StepKey = "comic" | "setup" | "script" | "sheets" | "direction" | "storyboard" | "video" | "finalCut";
 
-export const RC3_STEP_ORDER: readonly Rc3StepKey[] = ["setup", "script", "sheets", "direction", "storyboard", "video", "finalCut"];
+export const RC3_STEP_ORDER: readonly Rc3StepKey[] = ["comic", "setup", "script", "sheets", "direction", "storyboard", "video", "finalCut"];
 
 /** The RC3 stage ids (config/projectTypes.ts, RC3_STAGES). */
 export const RC3_STEP_STAGE_IDS: Record<Rc3StepKey, number> = {
+  comic: 46,
   setup: 1,
   script: 40,
   sheets: 41,
@@ -164,6 +165,8 @@ export interface Rc3StepFacts {
   finalCut: Rc3FinalCutFacts | null;
   /** #1186: set only for a project whose last three steps come from one uploaded video; null while it has none. */
   finishedVideo?: Rc3FinishedVideo | null;
+  /** #1209: set only for a comic project; null while its episodes load. */
+  comic?: { used: boolean; stale: boolean } | null;
 }
 
 const isFailed = (status: string | undefined) => status === "failed" || status === "blocked";
@@ -352,8 +355,9 @@ export function rc3FinalCutFacts(input: {
 // ── Overview ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Rc3StepOverview {
-  status: Record<Rc3StepKey, Rc3StepStatus | null>;
-  prerequisite: Record<Rc3StepKey, Rc3Prerequisite>;
+  /** `comic` is there only for comic projects (#1209). */
+  status: Record<Exclude<Rc3StepKey, "comic">, Rc3StepStatus | null> & { comic?: Rc3StepStatus | null };
+  prerequisite: Record<Exclude<Rc3StepKey, "comic">, Rc3Prerequisite> & { comic?: Rc3Prerequisite };
   /** The episode is finished: every story part's final cut is approved and not out of date. */
   episodeComplete: boolean;
 }
@@ -371,6 +375,12 @@ function setupStatus(block: StorySetupBlock | null): Rc3StepStatus | null {
   const reason = STORY_SETUP_BLOCK_KEYS[block];
   if (block === "no_story") return { state: "not_started", reason };
   return { state: SETUP_MOVING.includes(block) ? "in_progress" : "needs_attention", reason };
+}
+
+function comicStatus(f: { used: boolean; stale: boolean }): Rc3StepStatus {
+  if (!f.used) return { state: "not_started", reason: "rc3_status_comic_none" };
+  if (f.stale) return { state: "out_of_date", reason: "rc3_status_comic_stale" };
+  return { state: "complete", reason: "rc3_status_comic_complete" };
 }
 
 function scriptStatus(f: Rc3ScriptFacts): Rc3StepStatus {
@@ -487,7 +497,7 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
     video === null ? UNKNOWN : video.plan && video.clipsMade > 0 ? MET : missing("rc3_prereq_video")
   );
 
-  const prerequisite: Record<Rc3StepKey, Rc3Prerequisite> = {
+  const prerequisite: Rc3StepOverview["prerequisite"] = {
     setup: MET,
     script: scriptPre,
     sheets: needsScript,
@@ -497,7 +507,7 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
     finalCut: finalPre,
   };
 
-  const status: Record<Rc3StepKey, Rc3StepStatus | null> = {
+  const status: Rc3StepOverview["status"] = {
     setup: setupStatus(setupBlock),
     // Script shows its own state even when Story setup is unfinished: an older project may have scripts already.
     script: script === null ? null : scriptStatus(script),
@@ -507,6 +517,13 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
     video: gated(videoPre, () => (video === null ? null : videoStatus(video))),
     finalCut: gated(finalPre, () => (finalCut === null ? null : finalCutStatus(finalCut))),
   };
+
+  const { comic } = facts;
+  if (comic !== undefined) {
+    prerequisite.comic = MET;
+    prerequisite.setup = comic === null ? UNKNOWN : comic.used ? MET : missing("rc3_prereq_comic");
+    status.comic = comic === null ? null : comicStatus(comic);
+  }
 
   const { finishedVideo } = facts;
   if (finishedVideo !== undefined) {
@@ -521,6 +538,7 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
 
 /** The step a "do this first" reason is about. */
 const PREREQUISITE_STEP: Partial<Record<TranslationKey, Rc3StepKey>> = {
+  rc3_prereq_comic: "comic",
   rc3_prereq_script: "script",
   rc3_prereq_direction: "direction",
   rc3_prereq_storyboard: "storyboard",
@@ -529,6 +547,8 @@ const PREREQUISITE_STEP: Partial<Record<TranslationKey, Rc3StepKey>> = {
 
 /** The place (`data-fix-id` / `data-fix-also`) where each reason is dealt with. A reason left out needs no one. */
 const FIX_AT: Partial<Record<TranslationKey, { step: Rc3StepKey; id: string }>> = {
+  rc3_status_comic_none: { step: "comic", id: "comic" },
+  rc3_status_comic_stale: { step: "comic", id: "comic" },
   story_setup_block_no_story: { step: "setup", id: "setup-story" },
   story_setup_block_chapters_stale: { step: "setup", id: "setup-story" },
   story_setup_block_split_missing: { step: "setup", id: "setup-story" },
@@ -603,7 +623,7 @@ export function rc3WhatsLeft(overview: Rc3StepOverview, current: Rc3StepKey): Rc
   const items: Rc3ChecklistItem[] = [];
   for (const step of RC3_STEP_ORDER.slice(0, upTo + 1)) {
     const status = overview.status[step];
-    if (!status) continue;
+    if (!status) continue; // loading, or `comic` outside a comic project
     items.push({
       step,
       stage: RC3_STEP_STAGE_IDS[step],

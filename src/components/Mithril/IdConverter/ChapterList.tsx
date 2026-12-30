@@ -29,6 +29,8 @@ export interface ChapterListProps {
   onPickFile: (rowId: string, file: File) => void;
   onDropFiles: (files: File[]) => void;
   onAnalyze: () => void;
+  /** A comic's files (#1209): order and analyze only, with a link back to the step that makes them. */
+  onOpenComic?: () => void;
 }
 
 const formatChars = (n: number) => n.toLocaleString();
@@ -40,6 +42,7 @@ function ChapterRowItem({
   onRemove,
   onPick,
   onDragEnd,
+  locked,
 }: {
   row: ChapterRow;
   index: number;
@@ -47,6 +50,7 @@ function ChapterRowItem({
   onRemove: () => void;
   onPick: (file: File) => void;
   onDragEnd: () => void;
+  locked: boolean;
 }) {
   const { t } = useLanguage();
   const controls = useDragControls();
@@ -93,37 +97,41 @@ function ChapterRowItem({
         ) : null}
       </div>
 
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".txt,text/plain"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onPick(file);
-          e.target.value = "";
-        }}
-      />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={uploading}
-        onClick={() => inputRef.current?.click()}
-      >
-        {row.file ? t("id_converter_chapter_replace_file") : t("id_converter_chapter_pick_file")}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={t("id_converter_chapter_remove_row")}
-        title={t("id_converter_chapter_remove_row")}
-        disabled={uploading}
-        onClick={onRemove}
-      >
-        <Minus className="h-4 w-4" />
-      </Button>
+      {!locked && (
+        <>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".txt,text/plain"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onPick(file);
+              e.target.value = "";
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+          >
+            {row.file ? t("id_converter_chapter_replace_file") : t("id_converter_chapter_pick_file")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("id_converter_chapter_remove_row")}
+            title={t("id_converter_chapter_remove_row")}
+            disabled={uploading}
+            onClick={onRemove}
+          >
+            <Minus className="h-4 w-4" />
+          </Button>
+        </>
+      )}
     </Reorder.Item>
   );
 }
@@ -140,6 +148,7 @@ export function ChapterList({
   onPickFile,
   onDropFiles,
   onAnalyze,
+  onOpenComic,
 }: ChapterListProps) {
   const { t } = useLanguage();
   const [dragActive, setDragActive] = useState(false);
@@ -159,6 +168,11 @@ export function ChapterList({
 
   return (
     <div className="space-y-3">
+      {onOpenComic ? (
+        <Button type="button" variant="outline" size="sm" onClick={onOpenComic}>
+          {t("rc3_comic_back")}
+        </Button>
+      ) : (
       <div
         onDragEnter={(e) => {
           e.preventDefault();
@@ -207,10 +221,11 @@ export function ChapterList({
           }}
         />
       </div>
+      )}
 
       <div className="space-y-2">
         <Reorder.Group axis="y" values={rows} onReorder={onReorder} className="space-y-2">
-          {rows.map((row, i) => (
+          {rows.filter((row) => !onOpenComic || row.file).map((row, i) => (
             <ChapterRowItem
               key={row.rowId}
               row={row}
@@ -219,14 +234,17 @@ export function ChapterList({
               onRemove={() => onRemoveRow(row.rowId)}
               onPick={(file) => onPickFile(row.rowId, file)}
               onDragEnd={onReorderCommit}
+              locked={!!onOpenComic}
             />
           ))}
         </Reorder.Group>
 
-        <Button type="button" variant="outline" size="sm" onClick={onAddRow} className="gap-1">
-          <Plus className="h-4 w-4" />
-          {t("id_converter_chapter_add_row")}
-        </Button>
+        {!onOpenComic && (
+          <Button type="button" variant="outline" size="sm" onClick={onAddRow} className="gap-1">
+            <Plus className="h-4 w-4" />
+            {t("id_converter_chapter_add_row")}
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

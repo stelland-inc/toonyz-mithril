@@ -1,6 +1,6 @@
 # Spec: The Comic step, so a manga or webtoon can enter RC3
 
-- **Issue:** none yet
+- **Issue:** #1209
 - **Intent:** [intent.md](intent.md), part 1 only
 - **Author:** Rafi Isakh
 - **Status:** draft

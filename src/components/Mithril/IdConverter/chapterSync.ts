@@ -69,6 +69,8 @@ export interface ChapterSyncDeps {
   ) => Promise<void>;
   getStorySplits: (projectId: string) => Promise<Pick<StorySplitsDocument, "parts"> | null>;
   saveStorySplits: (projectId: string, input: SaveStorySplitsInput) => Promise<void>;
+  /** Comic projects only (#1209 D18). Called even when the parts are already right, so a failed write is made good. */
+  savePartDigests?: (projectId: string, files: Array<{ id: string; text: string }>) => Promise<void>;
 }
 
 /**
@@ -116,5 +118,9 @@ export async function syncChapterOutputs(
       parts: plan.parts.map((text) => ({ text, cliffhangers: [] })),
     });
   }
+  // A failed digest only hides the panels of a later run, so it never fails the sync.
+  await deps
+    .savePartDigests?.(projectId, order.filter((c) => texts[c.id]).map((c) => ({ id: c.id, text: texts[c.id] })))
+    .catch((error) => console.error("[chapterSync] could not save the part digests:", error));
   return plan.writeChapter || plan.writeSplits;
 }

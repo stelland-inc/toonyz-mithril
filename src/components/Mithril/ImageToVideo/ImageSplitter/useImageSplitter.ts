@@ -5,8 +5,10 @@ import JSZip from 'jszip';
 import * as pdfjsLib from 'pdfjs-dist';
 import { useToast } from '@/hooks/use-toast';
 import { useMithril } from '../../MithrilContext';
+import { isRc3ComicProjectType, panelStageId } from '../../config/projectTypes';
 import { imageSplitterReducer, initialState } from './reducer';
 import { nextPageIndex } from './pageNumbers';
+import { insertInReadingOrder } from './panelOrder';
 import { analyzeBatchQuality } from './triage';
 import type { ImageSplitterState, MangaPage, MangaPanel, ReadingDirection, ProcessingStatus } from './types';
 import {
@@ -31,7 +33,7 @@ import {
   uploadI2VPageImage,
   uploadI2VPanelImage,
 } from '../../services/s3/images';
-import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
+import { compressImage, fitCrops } from '../ImageToScriptWriter/utils/imageCompression';
 import type { CameraComposition } from '../ImageToScriptWriter/types';
 import { usePanelSplitterOrchestrator, PanelSplitterJobUpdate } from './usePanelSplitterOrchestrator';
 import {
@@ -192,6 +194,8 @@ function normalizePanels(panels: MangaPanel[]): MangaPanel[] {
 export function useImageSplitter() {
   const { setStageResult, currentProjectId, customApiKey, projectType, notifySplitterCropSaved, uiMode, uiModeHydrated } = useMithril();
   const isNsfw = projectType ? (projectType as string).includes('nsfw') : false;
+  const resultStage = panelStageId(projectType);
+  const isComic = isRc3ComicProjectType(projectType);
   const { toast } = useToast();
   const [state, dispatch] = useReducer(imageSplitterReducer, initialState);
   const isLoadingRef = useRef(false);
@@ -401,7 +405,7 @@ export function useImageSplitter() {
       }
 
       // Update stage result for downstream stages
-      setStageResult(1, { pages: completedPages });
+      setStageResult(resultStage, { pages: completedPages });
 
       dispatch({
         type: 'FINISH_PROCESSING',
@@ -437,7 +441,7 @@ export function useImageSplitter() {
         }
       }
     }
-  }, [state.isProcessing, state.pages, state.readingDirection, currentProjectId, setStageResult, uiMode, uiModeHydrated]);
+  }, [state.isProcessing, state.pages, state.readingDirection, currentProjectId, setStageResult, resultStage, uiMode, uiModeHydrated]);
 
   // Initialize orchestrator (subscription controlled by subscriptionEnabled to prevent race condition)
   const { submitBatch, cancelAllJobs, pendingUpdates, clearPendingUpdates } = usePanelSplitterOrchestrator({
@@ -533,7 +537,7 @@ export function useImageSplitter() {
           dispatch({ type: 'ADD_PAGES', pages: loadedPages });
           dispatch({ type: 'SET_READING_DIRECTION', direction: meta.readingDirection as ReadingDirection });
           // Also set stage result for downstream stages
-          setStageResult(1, { pages: loadedPages.filter((p) => p.status === 'completed') });
+          setStageResult(resultStage, { pages: loadedPages.filter((p) => p.status === 'completed') });
         }
 
         // Check for jobs and restore state
@@ -618,7 +622,7 @@ export function useImageSplitter() {
     };
 
     loadFromFirestore();
-  }, [currentProjectId, setStageResult, loadTrigger]);
+  }, [currentProjectId, setStageResult, resultStage, loadTrigger]);
 
   // Cleanup preview URLs on unmount
   useEffect(() => {
@@ -750,7 +754,7 @@ export function useImageSplitter() {
 
   // Handle file upload
   const upload = useCallback(
-    async (files: FileList | File[]) => {
+    async (files: FileList | File[], onAdded?: (pageIds: string[]) => void) => {
       const newPages: MangaPage[] = [];
       const fileList = Array.from(files);
 
@@ -842,6 +846,7 @@ export function useImageSplitter() {
         console.log('[ImageSplitter:upload] Starting persist. newPages:', newPages.length, 'startingIndex:', startingIndex, 'isClearingRef:', isClearingRef.current);
 
         dispatch({ type: 'ADD_PAGES', pages: newPages });
+        onAdded?.(newPages.map((page) => page.id));
 
         // Persist images to S3 + Firestore immediately on upload
         if (currentProjectId) {
@@ -1234,13 +1239,13 @@ export function useImageSplitter() {
     }
 
     dispatch({ type: 'RESET_ANALYZED_DATA' });
-    setStageResult(1, { pages: [] });
+    setStageResult(resultStage, { pages: [] });
 
     toast({
       title: 'Analysis cleared',
       description: 'Detected panels and transcripts were removed. You can run Auto-Detect again.',
     });
-  }, [cancelAllJobs, currentProjectId, isAnalyzingScript, setStageResult, toast]);
+  }, [cancelAllJobs, currentProjectId, isAnalyzingScript, setStageResult, resultStage, toast]);
 
   // Set reading direction
   const setReadingDirection = useCallback((direction: ReadingDirection) => {
@@ -1280,12 +1285,15 @@ export function useImageSplitter() {
       img.onload = () => {
         try {
           const [ymin, xmin, ymax, xmax] = box_2d;
+          // The stored page can be smaller than the uploaded one `width` and `height` describe.
+          const sourceWidth = img.naturalWidth || width;
+          const sourceHeight = img.naturalHeight || height;
 
           // Convert from 0-1000 scale to pixel coordinates
-          const cropX = (xmin / 1000) * width;
-          const cropY = (ymin / 1000) * height;
-          const cropWidth = ((xmax - xmin) / 1000) * width;
-          const cropHeight = ((ymax - ymin) / 1000) * height;
+          const cropX = (xmin / 1000) * sourceWidth;
+          const cropY = (ymin / 1000) * sourceHeight;
+          const cropWidth = ((xmax - xmin) / 1000) * sourceWidth;
+          const cropHeight = ((ymax - ymin) / 1000) * sourceHeight;
 
           // Create canvas and crop
           const canvas = document.createElement('canvas');
@@ -1486,8 +1494,8 @@ export function useImageSplitter() {
   // Save completed results to MithrilContext for next stage
   const saveToStageResult = useCallback(() => {
     const completedPages = state.pages.filter((p) => p.status === 'completed');
-    setStageResult(1, { pages: completedPages });
-  }, [state.pages, setStageResult]);
+    setStageResult(resultStage, { pages: completedPages });
+  }, [state.pages, setStageResult, resultStage]);
 
   // Set active page
   const setActivePage = useCallback((id: string | null) => {
@@ -1499,11 +1507,15 @@ export function useImageSplitter() {
     if (!state.activePageId) return;
 
     const page = stateRef.current.pages.find((p) => p.id === state.activePageId);
-    dispatch({ type: 'ADD_PANEL', pageId: state.activePageId, panel });
+    // A comic's panels become its story in this order (#1209), so a drawn one takes its place on the page.
+    const nextPanels = normalizePanels(
+      page && isComic ? insertInReadingOrder(page.panels, panel, page.readingDirection) : [...(page?.panels ?? []), panel]
+    );
+    if (page && isComic) dispatch({ type: 'SET_PAGE_PANELS', id: page.id, panels: nextPanels });
+    else dispatch({ type: 'ADD_PANEL', pageId: state.activePageId, panel });
 
     if (!page || !currentProjectId || page.pageIndex === undefined) return;
 
-    const nextPanels = normalizePanels([...page.panels, panel]);
     try {
       await replaceMangaPanels(
         currentProjectId,
@@ -1519,7 +1531,7 @@ export function useImageSplitter() {
     } catch (error) {
       console.error('[ImageSplitter] Failed to persist added panel:', error);
     }
-  }, [currentProjectId, state.activePageId]);
+  }, [currentProjectId, state.activePageId, isComic]);
 
   // Delete panel
   const deletePanel = useCallback(async (panelId: string) => {
@@ -1590,19 +1602,21 @@ export function useImageSplitter() {
     }
 
     dispatch({ type: 'RESET_PAGE_ANALYSIS', pageId: page.id });
-    setStageResult(1, { pages: stateRef.current.pages.filter((p) => p.id !== page.id && p.status === 'completed') });
+    setStageResult(resultStage, { pages: stateRef.current.pages.filter((p) => p.id !== page.id && p.status === 'completed') });
 
     toast({
       title: 'Page panels cleared',
       description: `Removed all cropped panels from ${page.fileName}. You can detect this page again.`,
     });
-  }, [currentProjectId, isAnalyzingScript, setStageResult, toast]);
+  }, [currentProjectId, isAnalyzingScript, setStageResult, resultStage, toast]);
 
   // Update panel
   const updatePanel = useCallback((panelId: string, updates: Partial<MangaPanel>) => {
     if (!state.activePageId) return;
-    dispatch({ type: 'UPDATE_PANEL', pageId: state.activePageId, panelId, panel: updates });
-  }, [state.activePageId]);
+    // A comic panel's words were read from its old box, so a changed one has to be read again (#1209).
+    const panel = isComic && updates.box_2d && !('storyboard' in updates) ? { ...updates, storyboard: undefined } : updates;
+    dispatch({ type: 'UPDATE_PANEL', pageId: state.activePageId, panelId, panel });
+  }, [state.activePageId, isComic]);
 
   // Re-crop a panel's imageUrl from source using its current box_2d,
   // upload the result to S3 (overwriting the old panel image) and persist
@@ -1647,17 +1661,30 @@ export function useImageSplitter() {
         notifySplitterCropSaved(page.pageIndex, panelIndex, s3Url);
 
         // Persist updated imageRef + box_2d to Firestore
-        await saveMangaPanel(currentProjectId, page.pageIndex, panelIndex, {
-          box_2d: panel.box_2d,
-          label: panel.label || '',
-          imageRef: s3Url,
-          storyboard: panel.storyboard,
-        });
+        if (isComic) {
+          // The whole list: saveMangaPanel merges, so the words of the old box would stay stored.
+          const latest = stateRef.current.pages.find((p) => p.id === page.id)?.panels ?? page.panels;
+          await replaceMangaPanels(currentProjectId, page.pageIndex, latest.map((p) => ({
+            box_2d: p.box_2d,
+            label: p.label || '',
+            // A crop still uploading is a data URL, too big to store; its own save follows.
+            imageRef: p.id === panelId ? s3Url : p.imageUrl?.startsWith('data:') ? '' : p.imageUrl || '',
+            storyboard: p.storyboard,
+            characterIds: p.characterIds,
+          })));
+        } else {
+          await saveMangaPanel(currentProjectId, page.pageIndex, panelIndex, {
+            box_2d: panel.box_2d,
+            label: panel.label || '',
+            imageRef: s3Url,
+            storyboard: panel.storyboard,
+          });
+        }
       }
     } catch (error) {
       console.error('[ImageSplitter] Failed to re-crop panel image:', error);
     }
-  }, [cropPanelFromSource, currentProjectId, notifySplitterCropSaved]);
+  }, [cropPanelFromSource, currentProjectId, notifySplitterCropSaved, isComic]);
 
   // Update panel storyboard
   const updatePanelStoryboard = useCallback((panelId: string, text: string) => {
@@ -1823,14 +1850,18 @@ export function useImageSplitter() {
   // still have at least one un-transcribed panel, so re-uploading a batch never
   // re-pays Gemini for pages already scripted. The manual button passes no opts
   // and re-transcribes every completed page (explicit redo).
-  const analyzeScriptAll = useCallback(async (opts?: { skipTranscribed?: boolean }) => {
-    if (isAnalyzingScript || stateRef.current.pages.length === 0) return;
+  // `pageIds` limits the pass to one comic episode's pages (#1209). Returns the panels it read, by page ID, since the
+  // state update is not visible to the caller yet.
+  const analyzeScriptAll = useCallback(async (opts?: { skipTranscribed?: boolean; pageIds?: string[] }) => {
+    const read: Record<string, MangaPanel[]> = {};
+    if (isAnalyzingScript || stateRef.current.pages.length === 0) return read;
 
     // Only analyze completed pages with panels (optionally skipping fully-transcribed ones)
     const pagesWithPanels = stateRef.current.pages.filter(
       (p) =>
         p.status === 'completed' &&
         p.panels.length > 0 &&
+        (!opts?.pageIds || opts.pageIds.includes(p.id)) &&
         (!opts?.skipTranscribed || p.panels.some((panel) => !panel.storyboard?.text))
     );
 
@@ -1843,7 +1874,7 @@ export function useImageSplitter() {
           description: 'Please detect panels first using Auto-Detect.',
         });
       }
-      return;
+      return read;
     }
 
     setIsAnalyzingScript(true);
@@ -1885,6 +1916,7 @@ export function useImageSplitter() {
               })
             )
           : [];
+        const fittedCrops = await fitCrops(panelCrops.map((c) => c.image), base64Data.length);
 
         // Call API to analyze storyboard
         // Send numeric labels (1, 2, 3...) to match what AI returns
@@ -1894,7 +1926,7 @@ export function useImageSplitter() {
           body: JSON.stringify({
             image: base64Data,
             panels: page.panels.map((_, idx) => ({ label: String(idx + 1) })),
-            panelCrops,
+            panelCrops: panelCrops.map((c, idx) => ({ ...c, image: fittedCrops[idx] })),
             apiKey: customApiKey,
             isNsfw,
           }),
@@ -1937,6 +1969,8 @@ export function useImageSplitter() {
             };
           });
 
+          read[page.id] = updatedPanels;
+
           // Update state with storyboard data
           dispatch({
             type: 'SET_PAGE_PANELS',
@@ -1975,6 +2009,7 @@ export function useImageSplitter() {
       title: 'Transcription complete',
       description: `Analyzed ${pagesWithPanels.length} pages.`,
     });
+    return read;
   }, [isAnalyzingScript, createAnnotatedImage, customApiKey, currentProjectId, toast]);
 
   // Stable ref to analyzeScriptAll so the completion effect (declared earlier)
@@ -2032,14 +2067,11 @@ export function useImageSplitter() {
         page.width,
         page.height
       );
-      const panelCrops = [
-        {
-          label,
-          image: croppedPanelBase64.includes(',')
-            ? croppedPanelBase64.split(',')[1]
-            : croppedPanelBase64,
-        },
-      ];
+      const [image] = await fitCrops(
+        [croppedPanelBase64.includes(',') ? croppedPanelBase64.split(',')[1] : croppedPanelBase64],
+        base64Data.length
+      );
+      const panelCrops = [{ label, image }];
 
       const response = await fetch('/api/manga/analyze-storyboard', {
         method: 'POST',
@@ -2169,5 +2201,6 @@ export function useImageSplitter() {
     analyzeScriptAll,
     analyzeScriptForPanel,
     cropPanelFromSource,
+    createAnnotatedImage,
   };
 }

@@ -101,7 +101,9 @@ def _routed(provider_attr: str = "id_converter_llm_provider", model_attr: str = 
 REROLL_RULES: frozenset[str] = frozenset()
 
 # Audit RC3-01: the project types whose A2 tags by reference when settings.rc3_span_tagging_enabled is on.
-RC3_PROJECT_TYPES = frozenset({"text-to-video-rc3", "webnovel-trailer-rc3"})
+# #1209: comics always tag by reference: a rewritten text would break the link from a paragraph to its panel.
+RC3_COMIC_PROJECT_TYPES = frozenset({"manga-to-video-rc3", "webtoon-to-video-rc3"})
+RC3_PROJECT_TYPES = frozenset({"text-to-video-rc3", "webnovel-trailer-rc3"}) | RC3_COMIC_PROJECT_TYPES
 SPAN_MODE = "span"  # S3 path: the model lists references, the backend tags the original (app/core/span_tagging.py)
 REPAIR_MODE = "repair"  # legacy inline path: the rewritten chunk keeps only its verifiable tags
 
@@ -1633,8 +1635,8 @@ async def process_batch_conversion(
 
 
 async def _tagging_mode(job: JobDocument, job_queue_service, use_s3: bool) -> str | None:
-    """``"span"`` / ``"repair"`` for an RC3 project when ``rc3_span_tagging_enabled`` is on, else None (the job runs
-    exactly as before, and nothing is read or written).
+    """``"span"`` / ``"repair"`` for an RC3 comic, and for any other RC3 project when ``rc3_span_tagging_enabled`` is
+    on, else None (the job runs exactly as before, and nothing is written).
 
     Decided once and stored on the job, so a retried or resumed job keeps one format. A job that already finished
     chunks without a recorded mode started under the old code and keeps it.
@@ -1642,8 +1644,6 @@ async def _tagging_mode(job: JobDocument, job_queue_service, use_s3: bool) -> st
     recorded = getattr(job, "tagging_mode", None)
     if recorded in (SPAN_MODE, REPAIR_MODE):
         return recorded
-    if not settings.rc3_span_tagging_enabled:
-        return None
     if (job.completed_chunks or 0) > 0 or getattr(job, "completed_chunk_indexes", None):
         return None
     try:
@@ -1653,7 +1653,9 @@ async def _tagging_mode(job: JobDocument, job_queue_service, use_s3: bool) -> st
     except Exception:
         logger.warning(f"[ID-CONV-BATCH] {job.id} - could not read the project type; tagging as before", exc_info=True)
         return None
-    if project.get("projectType") not in RC3_PROJECT_TYPES:
+    if not _is_rc3_project(project):
+        return None
+    if not (settings.rc3_span_tagging_enabled or project["projectType"] in RC3_COMIC_PROJECT_TYPES):
         return None
     mode = SPAN_MODE if use_s3 else REPAIR_MODE
     await job_queue_service.update_job(job.id, tagging_mode=mode)

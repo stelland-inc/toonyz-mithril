@@ -7363,3 +7363,56 @@ rc3_image_model,이미지 모델,,Image model
 rc3_image_model_hint,새로 그리는 그림에만 적용됩니다. 모델을 섞어 쓰면 그림체가 달라질 수 있습니다.,,Only new pictures change. Mixing models can change the style.
 rc3_image_model_switch,Nano Banana로 바꾸기,,Switch to Nano Banana
 rc3_drawn_with,{model}(으)로 그린 그림,,Drawn with {model}
+project_type_manga_to_video_rc3,만화 → 비디오 (RC3),,Manga to Video (RC3)
+project_type_manga_to_video_rc3_desc,RC3 대본·시트·연출로 만화를 영상으로 변환합니다.,,"Turn manga pages into a video with the RC3 script, sheets and direction."
+project_type_webtoon_to_video_rc3,웹툰 → 비디오 (RC3),,Webtoon to Video (RC3)
+project_type_webtoon_to_video_rc3_desc,RC3 대본·시트·연출로 웹툰을 영상으로 변환합니다.,,"Turn webtoon pages into a video with the RC3 script, sheets and direction."
+mithril_stage_rc3_comic,만화,,Comic
+mithril_stage_rc3_comic_desc,"페이지에서 컷을 나누고, 장면과 대사를 확인합니다.",,Split the pages into panels and check what happens and who says what.
+rc3_comic_loading,불러오는 중...,,Loading...
+rc3_comic_add_episode,회차 추가,,Add episode
+rc3_comic_remove_episode,회차 삭제,,Remove episode
+rc3_comic_episode_name,회차 이름,,Episode name
+rc3_comic_remove_confirm,{name} 회차와 그 페이지를 모두 삭제할까요?,,Delete episode {name} and all its pages?
+rc3_comic_view_pages,페이지,,Pages
+rc3_comic_view_check,확인,,Check
+rc3_comic_read,장면과 대사 읽기,,Read scenes and lines
+rc3_comic_reading,읽는 중...,,Reading...
+rc3_comic_use,스토리로 사용,,Use as story
+rc3_comic_applying,스토리로 저장하는 중...,,Saving as story...
+rc3_comic_removing,삭제하는 중...,,Removing...
+rc3_comic_block_unread,아직 읽지 않은 컷이 있습니다.,,Some panels have not been read yet.
+rc3_comic_block_check,확인이 필요한 컷이 있습니다.,,Some panels still need checking.
+rc3_comic_block_empty,스토리로 쓸 컷이 없습니다.,,No panel can be used as story.
+rc3_comic_stale,수정됨,,changed
+rc3_comic_stale_hint,"컷이 스토리보다 새롭습니다. 다시 ""스토리로 사용""을 눌러 주세요.",,The panels are newer than the story. Press Use as story again.
+rc3_comic_scripts_confirm,파일이 바뀌면 다음 작품분석 후 모든 회차의 대본이 이전 버전이 됩니다. 계속할까요?,,Changing a file makes the scripts of every episode out of date after the next analysis. Continue?
+rc3_comic_failed_pages,읽지 못한 페이지: {pages},,Pages that could not be read: {pages}
+rc3_comic_save_failed,수정한 내용을 저장하지 못했습니다.,,Your edits could not be saved.
+rc3_comic_retry,다시 시도,,Try again
+rc3_comic_unassigned,{name}: 어느 회차에도 없는 페이지,,{name}: this page is in no episode
+rc3_comic_add_to,{name} 회차에 넣기,,Add to episode {name}
+rc3_comic_to_check,확인할 컷 {n}개,,{n} panels to check
+rc3_comic_next_check,다음 확인할 컷,,Next to check
+rc3_comic_characters,등장인물,,Characters
+rc3_comic_unread_panel,{n}번 컷은 아직 읽지 않았습니다.,,Panel {n} has not been read yet.
+rc3_comic_leave_out,이 컷 제외,,Leave out this panel
+rc3_comic_action,장면,,Action
+rc3_comic_kind,종류,,Kind
+rc3_comic_kind_speech,대사,,Speech
+rc3_comic_kind_thought,생각,,Thought
+rc3_comic_kind_narration,내레이션,,Narration
+rc3_comic_kind_sfx,효과음,,Sound effect
+rc3_comic_speaker,화자,,Speaker
+rc3_comic_words,내용,,Words
+rc3_comic_move_up,위로,,Move up
+rc3_comic_move_down,아래로,,Move down
+rc3_comic_remove_line,대사 삭제,,Remove line
+rc3_comic_add_line,대사 추가,,Add line
+rc3_comic_read_again,다시 읽기,,Read again
+rc3_comic_looks_right,확인함,,Looks right
+rc3_comic_back,만화 단계에서 파일 만들기,,Make the files in the Comic step
+rc3_status_comic_none,회차를 하나 이상 스토리로 사용해 주세요.,,Use at least one episode as story.
+rc3_status_comic_stale,스토리보다 새로운 컷이 있습니다.,,Some panels are newer than the story.
+rc3_status_comic_complete,스토리를 만들었습니다.,,The story is made.
+rc3_prereq_comic,먼저 만화 단계에서 스토리를 만들어 주세요.,,Make the story in the Comic step first.
