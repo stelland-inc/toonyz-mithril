@@ -2021,6 +2021,12 @@ class Settings(BaseSettings):
     # shot without a door is left alone. Does nothing with the compact text (rc4_compact_prompt_enabled). Needs
     # rc4_clip_place_drawn_enabled. Off: byte-identical (tests/test_rc4_clip_out_of_picture.py).
     rc4_clip_out_of_picture_enabled: bool = False
+    # Research of the clip text 2026-12-30 (app/core/rc4_clip_sleeves.py): a short sleeve worn under a garment with sleeves is
+    # not named in the clip's clothes: told of it, the video model drew it over the cardigan as the arm went up (3-7: 3 of 3
+    # with the word, 0 of 2 with only the word left out). Not where a garment comes off, a sleeve is rolled or clothes change.
+    # Tested on 3-7 only. Does nothing with the compact text (rc4_compact_prompt_enabled). Off: byte-identical
+    # (tests/test_rc4_clip_sleeves.py).
+    rc4_clip_sleeve_words_enabled: bool = False
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
     # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
     # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:
