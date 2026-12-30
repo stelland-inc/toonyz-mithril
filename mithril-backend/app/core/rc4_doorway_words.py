@@ -296,6 +296,71 @@ def _state_en(sentence: str, m: re.Match[str]) -> str:
     return OPEN if opens else CLOSED
 
 
+# --- a door that is opened, not one that stands open --------------------------------------------------------------------
+
+_A_DOOR = re.compile(rf"(?<![가-힣])(?!말문|포문){_DOOR_KO}|손잡이|문고리|미닫이|여닫이|셔터|엘리베이터|승강기|"
+                     r"\b(?:doors?|doorways?|gates?|hatch|shutters?|elevators?)\b", re.I)
+_NOT_A_DOOR = re.compile(rf"{_OTHER_KO.pattern}|(?:눈동자|동공|시야|말문|포문|마음|냉장고|옷장|휴대폰|핸드폰|전화기|파일|앱|트렁크|캐비닛|지도|통|팔|품)"
+                         r"(?:이|가|은|는|을|를|도)?$")
+_NOUN_KO = re.compile(r"[가-힣]+(?:이|가|은|는|을|를|도)(?=\s)")
+# "열린 문", "열려 있다", "열어 둔 채", "연 채": how it stands; "문이 열린 뒤" and "열린다" are the opening itself
+_STANDS_KO = re.compile(r"(?:열|벌어|젖혀)[린진](?!다)(?!\s*(?:뒤|후|순간|직후|다음|찰나))|(?:열려|벌어져|젖혀져)\s*있|열려진|열어\s*(?:둔(?!다)|놓은|놓인)|연\s*채")
+_NOT_OPENED_KO = re.compile(r"[가-힣]*지(?:는|도|를|조차)?\s*(?:않|못|마)")
+_OPENS_KO = re.compile(r"(?<![가-힣])열(?=더|도록|듯|다(?![가-힣])|\s+(?:때|듯|수))")  # said of an act, and not in ``_STEM_KO``
+_PUSHED_KO = re.compile(r"(?<![가-힣])(?:밀(?=[고어며친쳐치])|민다|당[기겨긴]|박차|걷어차)")
+_SHUTS = re.compile(r"닫|잠[그가긴겨]|\b(?:clos(?:e|es|ed|ing)|shut(?:s|ting)?)\b", re.I)
+_THE_EN = r"(?:the|a|an|his|her|their|its|this|that|another|both)"
+_MOVES_EN = (r"(?:push|pull|shov|kick|sw[iu]ng|slid|fl[iu]ng|throw|threw|yank|eas|burst|forc|pr[yi]|crack|fl(?:y|ies|ew)|creak|jerk|wrench|"
+             r"tug|nudg|com|cam|blow|blew|slam|drift|haul|drag|roll|part)\w*")
+_OPENS_EN = re.compile(rf"\bopens\b|(?<!-)\bopening\b|(?<!-)\bopened\b|\bopen\s+(?:up\s+)?(?={_THE_EN}\b)|"
+                       rf"\b{_MOVES_EN}\s+(?:[\w'’-]+\s+){{0,6}}?(?:open|ajar|apart)\b|\b(?:begins?|starts?)\s+to\s+(?:\w+ly\s+)?open\b|"
+                       r"\bdoors\s+(?:\w+ly\s+)?(?:open|part)\b", re.I)
+_OPENING_NOUN = re.compile(rf"\b(?:{_THE_EN}|narrow|wide)\s+(?:door(?:way)?\s+)?$", re.I)
+_PUSHES_EN = re.compile(rf"\b(?:push|pull|shov|kick|swing|slid|fling|throw|yank)(?:e?s|ing)?\s+{_THE_EN}\s+(?:[\w'’-]+\s+){{0,3}}?doors?\b", re.I)
+_NOT_OPENED_EN = re.compile(r"(?:\b(?:not|never|without|cannot|no\s+longer)|n['’]t)\s+(?:\w+\s+)?$", re.I)
+
+
+def opened_in(text: str) -> bool:
+    """Whether these words have somebody open a door, or a door open: the act ("문을 연다", "pushes the door open"), not how
+    it stands ("열린 문 너머", "the open door"). One who only means to counts, and so does a word for opening that cannot be
+    tied to anything else where the words name a door: a clip that is told too much beats one told that nothing new comes
+    into view beside an opening door. Eyes, mouths, bags and windows are not doors."""
+    return bool(_A_DOOR.search(text)) and any(_opens_ko(s) or _opens_en(s) for s in _sentences(text))
+
+
+def _opens_ko(sentence: str) -> bool:
+    for m in (*(x for x in _STEM_KO.finditer(sentence) if x.group("open") and x.group("push") != "밀"), *_OPENS_KO.finditer(sentence)):
+        if _STANDS_KO.match(sentence, m.start()):
+            continue
+        before = sentence[:m.start()]
+        if _NOT_OPENED_KO.match(sentence, m.start()) or re.search(r"(?<![가-힣])(?:안|못)\s+$", before):
+            continue
+        nouns = _NOUN_KO.findall(before)
+        if not nouns or not _NOT_A_DOOR.search(nouns[-1]):
+            return True
+    for m in _PUSHED_KO.finditer(sentence):  # pushed, and not said to be shut by it
+        nouns = _NOUN_KO.findall(sentence[:m.start()])
+        if nouns and _A_DOOR.match(nouns[-1]) and not _SHUTS.search(sentence, m.end()):
+            return True
+    return False
+
+
+def _opens_en(sentence: str) -> bool:
+    for m in _OPENS_EN.finditer(sentence):
+        before, after = sentence[:m.start()], sentence[m.end():]
+        if _NOT_OPENED_EN.search(before) or m.group(0).lower() in ("opening", "opened") and _OPENING_NOUN.search(before) \
+                and not re.match(rf"\s+{_THE_EN}\b", after):
+            continue
+        said = m.group(0) if _A_DOOR.search(m.group(0)) or _OTHER_EN.search(m.group(0)) else ""
+        thing = said or re.split(r"[,:]", _BREAK_EN.split(after)[0])[0]  # what it opens, or else what opens
+        if not _A_DOOR.search(thing) and not _OTHER_EN.search(thing):
+            named = [*_A_DOOR.finditer(before), *_OTHER_EN.finditer(before)]
+            thing = max(named, key=lambda x: x.start()).group(0) if named else ""
+        if _A_DOOR.search(thing) or not _OTHER_EN.search(thing):
+            return True
+    return any(not _SHUTS.search(sentence, m.end()) and not _NOT_OPENED_EN.search(sentence[:m.start()]) for m in _PUSHES_EN.finditer(sentence))
+
+
 # --- who the words may mean ---------------------------------------------------------------------------------------------
 
 _SOMEBODY = re.compile(r"(?:남자|여자|사람|소년|소녀|아이|상대|누군가|둘|모두|그들|서로)|(?<![가-힣])(?:그녀|그는|그가|그도|그를)|"
