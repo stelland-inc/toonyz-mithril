@@ -1,8 +1,8 @@
-"""Seedream 4.5 image provider (BytePlus ModelArk, #1200).
+"""Seedream 4.5 and 5.5 image provider (BytePlus ModelArk, #1200).
 
 Draws when the picture task's route says "seedream". The request is the one the OpenAI provider sends (``layout``): one
 prompt and an ordered list of pictures. Seedream 4.5 needs at least 3,686,400 pixels, so it draws large and the picture
-is shrunk and cropped to our usual size, saved as PNG.
+is shrunk and cropped to our usual size, saved as PNG. 5.5 is asked at the largest usual shape in its cheapest price tier.
 
 One attempt, no retry here. Booked per picture, not per token.
 """
@@ -21,7 +21,7 @@ from PIL import Image, ImageOps
 
 from app.config import get_settings
 from app.core.errors import ContentPolicyBlockedError, VideoJobError
-from app.core.image_models import SEEDREAM_IMAGE_MODEL
+from app.core.image_models import SEEDREAM_5_5_IMAGE_MODEL, SEEDREAM_IMAGE_MODEL
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT
 from app.providers.image.base import ImageGenerateRequest, ImageProvider, ImageProviderConstraints
@@ -35,7 +35,9 @@ logger = logging.getLogger(__name__)
 API = "https://ark.ap-southeast.bytepluses.com/api/v3/images/generations"
 # aspect ratio -> (the size asked for, the size we keep)
 SIZES = {"16:9": ("2560x1440", (1376, 768)), "9:16": ("1440x2560", (768, 1376)), "1:1": ("1920x1920", (1024, 1024))}
-MAX_INPUT_PICTURES = 14
+# 5.5: $0.02 up to 2,601,123 pixels, $0.035 above
+SIZES_5_5 = {"16:9": "2048x1152", "9:16": "1152x2048", "1:1": "1536x1536"}
+MAX_INPUT_PICTURES = {SEEDREAM_IMAGE_MODEL: 14, SEEDREAM_5_5_IMAGE_MODEL: 10}
 TIMEOUT_SECONDS = 600.0
 _SEMAPHORE = asyncio.Semaphore(4)
 
@@ -86,6 +88,14 @@ class SeedreamImageProvider(ImageProvider):
     def get_constraints(self) -> ImageProviderConstraints:
         return GEMINI_IMAGE_CONSTRAINTS
 
+    def validate_request(self, request: ImageGenerateRequest) -> str | None:
+        """Also refuses more pictures than the model takes: style, identity and edit pictures count beside the references."""
+        problem = super().validate_request(request)
+        if problem:
+            return problem
+        count, most = len(layout(request)[1]), MAX_INPUT_PICTURES.get(self.model_name, 10)
+        return f"Too many input pictures for {self.model_name} ({count}, max {most})" if count > most else None
+
     async def generate_image(self, request: ImageGenerateRequest, api_key: str) -> bytes:
         """One picture. ``api_key`` is the caller's Gemini key and is not used: the Ark key is the setting's."""
         IMAGE_MODEL_USED.set(None)
@@ -97,11 +107,13 @@ class SeedreamImageProvider(ImageProvider):
         if not key:
             raise RuntimeError("ARK_API_KEY is not set: Seedream cannot draw.")
         prompt, images = layout(request)
-        if len(images) > MAX_INPUT_PICTURES:
-            raise ValueError(f"Too many input pictures for Seedream ({len(images)}, max {MAX_INPUT_PICTURES})")
         asked, kept = SIZES[request.aspect_ratio]
         body: dict[str, Any] = {"model": self.model_name, "prompt": prompt, "size": asked,
                                 "response_format": "b64_json", "watermark": False}
+        if self.model_name == SEEDREAM_5_5_IMAGE_MODEL:
+            # its default background, "auto", can come back transparent
+            asked = body["size"] = SIZES_5_5[request.aspect_ratio]
+            body["background"] = "opaque"
         started = time.monotonic()
         started_at = now_iso()
         attempts: list[dict[str, Any]] = []
@@ -149,11 +161,11 @@ class SeedreamImageProvider(ImageProvider):
         log_ai_call(stage=request.stage, prompt_version=request.prompt_version or ACTIVE_IMAGE_PROMPT.version,
                     model=self.model_name, latency_ms=(time.monotonic() - started) * 1000, status="success")
         IMAGE_MODEL_USED.set(self.model_name)
-        IMAGE_USAGE.set(self._usage_fields(request_id, attempts))
+        IMAGE_USAGE.set({**self._usage_fields(request_id, attempts), "inputImages": len(images)})
         logger.info(f"[SEEDREAM-IMAGE] drew {asked} with {len(images)} pictures, kept {kept[0]}x{kept[1]}")
         return await asyncio.to_thread(_shrink, data, kept)
 
     def _usage_fields(self, request_id: str | None, attempts: list[dict[str, Any]]) -> dict[str, Any]:
-        # no token counts: the price is per picture
+        # no token counts: the price is per picture (5.5: input pictures too, ``inputImages``)
         return {"model": self.model_name, "inputTokens": None, "outputTokens": None, "thoughtTokens": None,
                 "requestId": request_id, "attempts": attempts}

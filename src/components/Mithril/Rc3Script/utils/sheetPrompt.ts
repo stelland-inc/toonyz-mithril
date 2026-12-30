@@ -3,6 +3,7 @@ import {
   getCharacterDesignSheetPrompt,
   getCharacterSheetFromRecordPrompt,
   getObjectDesignSheetPrompt,
+  type PanelPictures,
 } from '../../PropDesigner/types';
 import type { IdConverterEntity, Rc3Run } from '../../services/firestore/types';
 import { promptDescription, type Rc3SheetRow } from './sheets';
@@ -17,6 +18,8 @@ export interface Rc3PropSheetPromptContext {
   identityAssets: boolean;
   /** #1097 D10: the character's face-hidden constraint is saved; the sheet uses the hidden-face layout. */
   faceHidden?: boolean;
+  /** #1209: the comic panels sent with the draw (characters only). */
+  fromPanels?: PanelPictures;
 }
 
 /**
@@ -33,7 +36,8 @@ export function rc3PropSheetPrompt(row: Rc3SheetRow, anchor: boolean, ctx: Rc3Pr
   // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
   // Audit P1.3 (VIS-04): with identity assets on, the sheet carries no printed text.
   const base = getCharacterDesignSheetPrompt(
-    prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets), Boolean(ctx.faceHidden)
+    prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets), Boolean(ctx.faceHidden),
+    ctx.fromPanels
   );
   return style ? `${base} Style: ${style}` : base;
 }
@@ -53,7 +57,7 @@ export function rc3RecordSheetPrompt(
   const { style, genre } = ctx;
   const base = getCharacterSheetFromRecordPrompt(
     row.label, lookText, genre, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets),
-    Boolean(ctx.faceHidden)
+    Boolean(ctx.faceHidden), ctx.fromPanels
   );
   return style ? `${base} Style: ${style}` : base;
 }

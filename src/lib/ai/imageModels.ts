@@ -17,3 +17,6 @@ export const GEMINI_IMAGE_FLASH_MODEL = 'gemini-3.1-flash-image';
 
 /** #1200: BytePlus Seedream 4.5, drawn when a picture task routes to "seedream". $0.04 per output picture. */
 export const SEEDREAM_IMAGE_MODEL = 'seedream-4-5-251128';
+
+/** Seedream 5.5, drawn when the project picks it. $0.02 per output picture at the size we ask, $0.008 per input picture. */
+export const SEEDREAM_5_5_IMAGE_MODEL = 'dola-seedream-5-5-261028';

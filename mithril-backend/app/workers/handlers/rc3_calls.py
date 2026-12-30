@@ -288,7 +288,11 @@ def image_call() -> dict[str, Any]:
     from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
     from app.providers.image.gemini import IMAGE_MODEL_USED, IMAGE_USAGE
     from app.services import cost_ledger
-    from app.services.credits import OPENAI_IMAGE_TOKEN_PRICING, image_call_cost
+    from app.services.credits import (
+        IMAGE_INPUT_PICTURE_USD,
+        OPENAI_IMAGE_TOKEN_PRICING,
+        image_call_cost,
+    )
 
     usage = IMAGE_USAGE.get() or {}
     model = usage.get("model") or IMAGE_MODEL_USED.get() or GEMINI_IMAGE_PRO_MODEL
@@ -298,14 +302,14 @@ def image_call() -> dict[str, Any]:
         "outputTokens": usage.get("outputTokens"),
         "thoughtTokens": usage.get("thoughtTokens"),
     }
-    for key in ("inputTextTokens", "inputImageTokens", "cachedInputTokens", "requestId", "size"):
+    for key in ("inputTextTokens", "inputImageTokens", "cachedInputTokens", "inputImages", "requestId", "size"):
         if usage.get(key) is not None:
             call[key] = usage[key]
     # 12-17: OpenAI's provider may book its own exact cost; else an OpenAI picture is priced with its text and picture
     # input apart (``image_quote``), and any other model exactly as before (``image_call_cost``).
     if usage.get("costUsd") is not None:
         call["costUsd"] = usage["costUsd"]
-    elif model in OPENAI_IMAGE_TOKEN_PRICING:
+    elif model in OPENAI_IMAGE_TOKEN_PRICING or model in IMAGE_INPUT_PICTURE_USD:
         call["costUsd"] = cost_ledger.image_quote(model, {**usage, **call}).cost_usd
     else:
         call["costUsd"] = image_call_cost(

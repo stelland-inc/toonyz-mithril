@@ -37,6 +37,8 @@ import { onFixReveal, requestFix } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import { placeNextDrawing, placePanelPicks, useComicPanels } from '../hooks/useComicPanels';
+import { useComicStyle } from '../hooks/useComicStyle';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { useCharacterFlow } from '../hooks/useCharacterFlow';
 import { CharacterCard, type HiddenFace } from '../components/CharacterCard';
@@ -62,6 +64,7 @@ import ArtStyleField from '../components/ArtStyleField';
 import ImageModelField, { SwitchToNanoBanana } from '../components/ImageModelField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
+import { ComicPanels } from '../components/ComicPanels';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
 import { VoiceSettings } from '../components/VoiceSettings';
 import { CharacterVoice } from '../components/CharacterVoice';
@@ -90,9 +93,21 @@ export default function Rc3SheetsStep() {
   const step = useRc3Step();
   // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
-  const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
+  const comicPanels = useComicPanels(step.enabled ? step.projectId : null, up.run, step.projectType);
+  const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run, comicPanels);
+  const scenes = useMemo(() => scenesOf(up.run?.script), [up.run?.script]);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
+  const brief = up.run?.brief?.style;
+  const comicStyle = useComicStyle({
+    projectId: step.enabled ? step.projectId : null,
+    comic: comicPanels,
+    settingsLoaded: Boolean(step.artStyleLoaded),
+    chosen: step.artStyle?.trim() || step.packStyle || '',
+    brief: typeof brief === 'string' ? brief.trim() : '',
+    saveArtStyle: step.saveArtStyle,
+    onSaved: style.reload,
+  });
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
   const [tab, setTab] = useState<SheetsTab>('character');
   const { expert } = useExpertMode();
@@ -264,7 +279,8 @@ export default function Rc3SheetsStep() {
   }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
 
   // Owner decisions 2026-12-19: one card per character and version, filled in and approved before the drawing.
-  const placePlanOn = config?.placePlan === true;
+  // The place plan draws from text only, so a webtoon's places are drawn from their own cards (#1209 P2).
+  const placePlanOn = config?.placePlan === true && step.projectType !== 'webtoon-to-video-rc3';
   const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null, sheets.styleText, step.imageModel);
   /** #1200 D4: offered beside every failed drawing on this page. */
   const switchModel = <SwitchToNanoBanana current={step.imageModel ?? config?.imageModels?.default} onSave={step.saveImageModel} />;
@@ -577,7 +593,7 @@ export default function Rc3SheetsStep() {
               ) : (
                 // #1158: one clear action at a time, so not before every entry is prepared.
                 !sheets.loading && !sheets.creating && unprepared === 0 && drawAllCount > 0 && (
-                  <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking}>
+                  <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking || comicPanels.status === 'loading' || comicStyle.busy}>
                     {drawAll.checking && <Loader2 className="h-4 w-4 animate-spin" />}
                     {interpolate(t('rc3_sheets_draw_all'), { count: drawAllCount })}
                   </UiButton>
@@ -663,6 +679,19 @@ export default function Rc3SheetsStep() {
                         })}
                       </span>
                       <span className="block">{t('rc3_sheets_draw_all_cost')}</span>
+                      {(() => {
+                        // #1209: said before it starts, so a person can pick panels first.
+                        const fromText = comicPanels.status === 'off' ? [] : paid.filter((row) =>
+                          row.kind === 'character'
+                            ? sheets.nextDrawing(row, shownIdentity).panels.length === 0
+                            : row.kind === 'background' && placePanelPicks(row, comicPanels, scenes).length === 0
+                        );
+                        return fromText.length > 0 && (
+                          <span className="block text-status-draft">
+                            {interpolate(t('rc3_comic_panels_draw_all_text'), { names: fromText.map(nameOf).join(', ') })}
+                          </span>
+                        );
+                      })()}
                       {!sheets.styleText && !hasStyleImages && (
                         <span className="block text-status-draft">{t('rc3_sheets_draw_all_no_style')}</span>
                       )}
@@ -687,6 +716,9 @@ export default function Rc3SheetsStep() {
                 <p key={key} role="status">{interpolate(t(key), { names: rows.map(nameOf).join(', ') })}</p>
               ))}
             </div>
+          )}
+          {comicPanels.status === 'failed' && (
+            <p role="alert" className="px-1 text-sm text-status-failed">{t('rc3_comic_panels_read_failed')}</p>
           )}
           {drawAll.linksFailed && (
             <p role="status" className="px-1 text-sm text-status-failed">{t('rc3_sheets_draw_all_no_links')}</p>
@@ -736,6 +768,18 @@ export default function Rc3SheetsStep() {
               models={config.imageModels}
               onSave={step.saveImageModel}
             />
+          )}
+          {step.projectType === 'manga-to-video-rc3' && (
+            <p className="px-1 text-sm text-ink-muted">{t('rc3_comic_panels_manga')}</p>
+          )}
+          {(comicStyle.notUsed || comicStyle.failed) && (
+            <div className="flex flex-wrap items-center gap-3 px-1 text-sm text-status-draft" data-testid="comic-style">
+              {comicStyle.notUsed && <p>{t('rc3_comic_style_not_used')}</p>}
+              {comicStyle.failed && <p role="alert" className="text-status-failed">{t('rc3_comic_style_failed')}</p>}
+              <Button variant="secondary" size="sm" disabled={comicStyle.busy} onClick={() => void comicStyle.use()}>
+                {t('rc3_comic_style_use')}
+              </Button>
+            </div>
           )}
           {step.projectId && (
             <StyleProfilePanel
@@ -806,6 +850,7 @@ export default function Rc3SheetsStep() {
                   const state = sheets.states[key];
                   const generating = state?.status === 'generating';
                   const facts = glossaryFactsFor(row);
+                  const drawing = row.kind === 'background' ? null : sheets.nextDrawing(row, shownIdentity);
                   const card = row.kind === 'character' ? flow.cards.get(row.id) : undefined;
                   const locked = row.kind === 'character' && flow.locked(row);
                   const voice = row.kind === 'character' && (() => {
@@ -922,6 +967,18 @@ export default function Rc3SheetsStep() {
                   );
                   const promptTools = (
                     <>
+                          {row.kind !== 'item' && comicPanels.status !== 'off' && (
+                            <ComicPanels
+                              key={`comic:${key}`}
+                              row={row}
+                              comic={comicPanels}
+                              scenes={scenes}
+                              next={drawing ?? placeNextDrawing(row, comicPanels, scenes)}
+                              fromRecord={Boolean(sheets.recordLook?.(row))}
+                              disabled={generating}
+                              actions={sheets}
+                            />
+                          )}
                           <SheetEditArea
                             row={row}
                             actions={sheets}
@@ -1041,7 +1098,7 @@ export default function Rc3SheetsStep() {
                         </div>
                         {/* #1071: one group, so the header's space-between keeps Draw new next to Redraw. */}
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
-                          {row.kind !== 'background' && sheets.nextDrawing(row, shownIdentity).edit && (
+                          {drawing?.edit && (
                             // #1071 (S8): the main button edits the current picture; this one draws from scratch.
                             <UiButton
                               variant="secondary"
@@ -1053,7 +1110,7 @@ export default function Rc3SheetsStep() {
                           )}
                           {!planned && !planFirst && <Button
                             className="gap-2"
-                            disabled={!row.docId || generating || locked}
+                            disabled={!row.docId || generating || locked || comicStyle.busy || (row.kind !== 'item' && comicPanels.status === 'loading')}
                             title={locked ? t('rc3_card_draw_locked') : undefined}
                             onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
                           >

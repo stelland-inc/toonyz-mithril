@@ -535,3 +535,21 @@ describe("rc3FixFor: a reason opens the place where it is dealt with", () => {
     expect([...ids].filter((id) => !marked.includes(id))).toEqual([]);
   });
 });
+
+describe("the Comic step (#1209 R17)", () => {
+  it("is absent outside comic projects", () => {
+    const overview = rc3StepOverview(allDone());
+    expect(overview.status.comic).toBeUndefined();
+    expect(overview.prerequisite.setup).toEqual({ kind: "met" });
+  });
+
+  it("is complete with a used episode that is not older than its panels; Story setup waits for one", () => {
+    const of = (comic: Rc3StepFacts["comic"]) => rc3StepOverview(allDone({ comic }));
+    expect(of(null).status.comic).toBeNull();
+    expect(of({ used: false, stale: false }).status.comic?.state).toBe("not_started");
+    expect(of({ used: false, stale: false }).prerequisite.setup).toMatchObject({ kind: "missing", reason: "rc3_prereq_comic" });
+    expect(of({ used: true, stale: true }).status.comic?.state).toBe("out_of_date");
+    expect(of({ used: true, stale: false }).status.comic?.state).toBe("complete");
+    expect(of({ used: true, stale: false }).prerequisite.setup).toEqual({ kind: "met" });
+  });
+});

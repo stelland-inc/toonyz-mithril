@@ -1,7 +1,7 @@
 # Plan: The Comic step, so a manga or webtoon can enter RC3
 
-Source: intent/rc3-comics-have-no-way-in/intent.md, spec.md (part 1 only)
-Issue: none yet
+Source: intent/1209-rc3-comics-have-no-way-in/intent.md, spec.md (part 1 only)
+Issue: #1209
 Status: draft
 Date: 2026-12-28
 

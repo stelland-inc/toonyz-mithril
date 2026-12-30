@@ -11,6 +11,7 @@ it.each([
   ['gpt-image-2.6-sunburst', 'GPT Image 2.6'],
   ['gemini-3-pro-image', 'Nano Banana Pro'],
   ['seedream-4-5-251128', 'Seedream 4.5'],
+  ['dola-seedream-5-5-261028', 'Seedream 5.5'],
   ['imagen-9', 'imagen-9'],
 ])('names %s as %s (#1200)', (model, name) => {
   const { container } = render(<LanguageProvider><DrawnWith model={model} /></LanguageProvider>);

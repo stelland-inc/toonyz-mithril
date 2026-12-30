@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from google.cloud import firestore
 
-from app.core.image_models import SEEDREAM_IMAGE_MODEL
+from app.core.image_models import SEEDREAM_5_5_IMAGE_MODEL, SEEDREAM_IMAGE_MODEL
 from app.services.firestore import get_db
 
 if TYPE_CHECKING:
@@ -151,7 +151,7 @@ PRICING_VERSIONS: dict[str, str] = {
     "openai": "openai-2026-12-17",
     "gemini": "gemini-2026-11-18",  # text rates read 2026-11-17, image rates 2026-11-18
     "anthropic": "anthropic-2026-11-17",
-    "seedream": "seedream-2026-12-29",
+    "seedream": "seedream-2026-12-30",
     "seedance": "seedance-2026-12-17",  # $5.6/1M tokens; per-second fallback measured in production
     "elevenlabs": "elevenlabs-2026-12-17",  # settings: elevenlabs_cost_per_char, STT/music/SFX/voice-design rates
     "video_flat": "video-flat-2026-12-17",  # VIDEO_COST_PER_SECOND
@@ -205,11 +205,16 @@ IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
     SEEDREAM_IMAGE_MODEL: (0.0, 0.0, 0.04),  # #1200: per output picture; input pictures are free
+    # up to 2,601,123 pixels, as we ask it (ai.byteplus.com model-pricing, read 2026-12-30)
+    SEEDREAM_5_5_IMAGE_MODEL: (0.0, 0.0, 0.02),
     # 12-17: OpenAI's image model (image_draw_provider "openai"). Input is billed $8/1M for picture tokens and $5/1M
     # for text, output $30/1M; the provider books the exact split (``costUsd`` in its usage), and this row prices a call
     # whose split is unknown at the picture rate. About $0.07 per 1376x768 high picture with 7 inputs (benchmark X-2).
     "gpt-image-2.6-sunburst": (8.00, 30.00, 0.08),
 }
+
+# USD per input picture, for a model that bills them by count
+IMAGE_INPUT_PICTURE_USD: dict[str, float] = {SEEDREAM_5_5_IMAGE_MODEL: 0.008}
 
 # 12-17: the flat price of one OpenAI picture where a job is booked by type, not by tokens.
 OPENAI_IMAGE_FLAT_USD = 0.08

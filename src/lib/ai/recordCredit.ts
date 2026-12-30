@@ -39,6 +39,7 @@ export interface CreditUsage {
   reasoning_tokens?: number | null;
   input_image_tokens?: number | null;
   input_text_tokens?: number | null;
+  input_images?: number | null;
   input_tokens_details?: {
     text_tokens?: number | null;
     image_tokens?: number | null;
@@ -123,7 +124,7 @@ function attemptsField(attempts: CreditAttempt[] | null | undefined): Record<str
 function usageField(usage: CreditUsage): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of ["input_tokens", "output_tokens", "total_tokens", "thinking_tokens", "cached_input_tokens",
-    "reasoning_tokens", "input_image_tokens", "input_text_tokens"] as const) {
+    "reasoning_tokens", "input_image_tokens", "input_text_tokens", "input_images"] as const) {
     const value = count(usage[key]);
     if (value !== undefined) out[key] = value;
   }

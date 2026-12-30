@@ -40,6 +40,20 @@ const PlusIcon: React.FC<{className?: string}> = ({ className }) => (
 );
 
 export default function ImageSplitter() {
+  return <ImageSplitterView splitter={useImageSplitter()} />;
+}
+
+/**
+ * The splitter's screen. The Comic step (#1209) passes a splitter narrowed to one episode's pages and `episodeOnly`,
+ * which hides the two buttons that would touch every episode.
+ */
+export function ImageSplitterView({
+  splitter,
+  episodeOnly = false,
+}: {
+  splitter: ReturnType<typeof useImageSplitter>;
+  episodeOnly?: boolean;
+}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -71,7 +85,7 @@ export default function ImageSplitter() {
     clearActivePagePanels,
     pdfParseProgress,
     uploadPersistProgress,
-  } = useImageSplitter();
+  } = splitter;
 
   const { pages, isProcessing, readingDirection, processingStats } = state;
 
@@ -606,6 +620,7 @@ export default function ImageSplitter() {
             )}
           </Button>
 
+          {!episodeOnly && (
           <Button
             onClick={() => {
               if (confirm('Delete all analyzed panel/transcription data and start again? Uploaded pages will be kept.')) {
@@ -618,6 +633,7 @@ export default function ImageSplitter() {
             <Trash2 className="w-4 h-4 mr-2" />
             Reset Analysis
           </Button>
+          )}
 
           <Button
             onClick={downloadZip}
@@ -628,6 +644,7 @@ export default function ImageSplitter() {
             Download (.zip)
           </Button>
 
+          {!episodeOnly && (
           <Button
             onClick={() => {
               if (confirm('Clear all pages and panels? This will delete all data from storage.')) {
@@ -640,6 +657,7 @@ export default function ImageSplitter() {
             <Trash2 className="w-4 h-4 mr-2" />
             Clear All
           </Button>
+          )}
         </div>
       </div>
 

@@ -153,8 +153,11 @@ export async function callImage(task: ImageTask, request: ImageRequest): Promise
       response.usageMetadata = reply.usageMetadata;
       response.modelVersion = reply.modelVersion;
       usage = openaiImageUsage(reply.openaiUsage, route.model, reply.requestId ?? null);
-      // Seedream reports no tokens: it is priced per picture.
-      if (route.provider === 'seedream') usage.provider = 'seedream';
+      // Seedream reports no tokens: it is priced per picture (5.5: input pictures too).
+      if (route.provider === 'seedream') {
+        usage.provider = 'seedream';
+        usage.input_images = reply.inputImages;
+      }
       log({ status: 'success', inputTokens: usage.input_tokens, outputTokens: usage.output_tokens });
     } catch (error) {
       const message = String((error as Error)?.message ?? error);

@@ -199,3 +199,23 @@ async def test_a_style_retry_of_a_fresh_draw_is_unchanged(monkeypatch, worker):
     retried = await retry(monkeypatch, worker, make_job())
     assert retried.prompt == handler._build_corrective_prompt("SHEET PROMPT", "it turned photographic")
     assert retried.edit_correction is None
+
+
+# --- sheets from comic panels (#1209) -------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_from_panels_is_stored_and_off_by_default():
+    assert (await create({"from_panels": True})).from_panels is True
+    assert (await create({})).from_panels is False
+
+
+@pytest.mark.asyncio
+async def test_a_panel_that_cannot_be_read_fails_the_job(worker):
+    refs = {"reference_urls": ["https://cdn/gone.png"], "identity_anchors_used": ["https://cdn/gone.png"]}
+    with pytest.raises(VideoJobError) as raised:
+        await handler._stage_prepare(make_job(from_panels=True, **refs), MagicMock())
+    assert raised.value.code == ErrorCode.INVALID_REQUEST
+    # Without the flag, a picture that cannot be read is left out, as before.
+    _, identity, _, _, _ = await handler._stage_prepare(make_job(**refs), MagicMock())
+    assert identity == []

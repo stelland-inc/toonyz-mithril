@@ -10,6 +10,7 @@ import {
   deleteField,
   Timestamp,
   type Unsubscribe,
+  runTransaction
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import {
@@ -104,6 +105,47 @@ export async function saveStyleProfile(
       updatedAt: Timestamp.now(),
     }
   }, { merge: true });
+}
+
+/** #1209 E10: whether the webtoon's style was already handled, and whether the project has style images. */
+export async function getComicStyleState(projectId: string): Promise<{ done: boolean; hasImages: boolean }> {
+  const data = (await getDoc(getSettingsRef(projectId))).data() as PropDesignerDocument | undefined;
+  return { done: Boolean(data?.comicStyleSet), hasImages: Boolean(data?.styleProfile?.anchors?.length) };
+}
+
+/**
+ * #1209 E10: marks the webtoon's style as handled and, when `anchors` are given, saves them as the style images. Without
+ * `force` they are saved once only, and never over images the project has, also with two tabs open. True when saved.
+ */
+export async function saveComicStyle(
+  projectId: string,
+  anchors: string[],
+  styleKeyword: string,
+  force: boolean
+): Promise<boolean> {
+  const docRef = getSettingsRef(projectId);
+  return runTransaction(db, async (transaction) => {
+    const data = (await transaction.get(docRef)).data() as PropDesignerDocument | undefined;
+    const profile = data?.styleProfile;
+    const save = anchors.length > 0 && (force || (!data?.comicStyleSet && !profile?.anchors?.length));
+    transaction.set(
+      docRef,
+      {
+        comicStyleSet: true,
+        ...(save && {
+          styleProfile: {
+            anchors,
+            styleRules: profile?.styleRules ?? '',
+            styleKeyword,
+            version: (profile?.version ?? 0) + 1,
+            updatedAt: Timestamp.now(),
+          },
+        }),
+      },
+      { merge: true }
+    );
+    return save;
+  });
 }
 
 export async function getStyleProfile(projectId: string): Promise<StyleProfile | null> {

@@ -265,6 +265,12 @@ export function getObjectDesignSheetPrompt(
   return `anime 2d style white background. 2d anime white product sheet of ${prop.name} in ${genre} setting, ${prop.description}, front view, side view, top view, high quality, character design sheet style, shading detail, no text. Style: ${styleKeyword}. No vfx or visual effects, no dust particles`;
 }
 
+/** #1209: how many comic panels a sheet's identity pictures end with, and how many go before them. */
+export interface PanelPictures {
+  count: number;
+  others: number;
+}
+
 /**
  * Shared complete-design-sheet layout for character sheets (#547).
  *
@@ -332,6 +338,8 @@ export function buildCharacterIdentitySheetPrompt(args: {
   // #1097 D9: this character's face is never shown (the saved face_hidden constraint). The sheet asks for
   // no face close-ups or mouth shapes and names no face features. False or absent: today's string, byte for byte.
   faceHidden?: boolean;
+  // #1209 E18: identity pictures include panels of the webtoon. `others`: a base sheet and uploads sent before them.
+  fromPanels?: PanelPictures;
 }): string {
   const { name, description, genre } = args;
   const faceHidden = Boolean(args.faceHidden);
@@ -343,7 +351,10 @@ export function buildCharacterIdentitySheetPrompt(args: {
       : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
   // Only the identity-from-text wording was measured (the probe sent no reference
   // images). The style-only and identity-anchor sentences are untested additions.
-  const identityClause = faceHidden
+  const panels = args.fromPanels;
+  const identityClause = panels
+    ? `The ${panels.others ? `last ${panels.count} ` : ""}identity pictures are panels of the original webtoon showing ${name}. Draw exactly this person: the same ${faceHidden ? "" : "face, "}hair, body, clothes, accessories and colours. Where the description differs from the panels, follow the panels. Use the description only for what the panels do not show. Do not copy the panels' pose, framing, background, speech bubbles, lettering or effects.`
+    : faceHidden
     ? `Hairstyle, hair color, and outfit come only from the character description below. Any other image is a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`
     : `Face shape, hairstyle, hair color, eye color, and outfit come only from the character description below. Any other image is a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`;
   const styleClause = faceHidden
@@ -358,7 +369,7 @@ export function buildCharacterIdentitySheetPrompt(args: {
   const keepLine = faceHidden ? "hair, outfit, and proportions" : "hair, eye color, facial features, outfit, and proportions";
   // #1097 D9: with the face hidden, the anchor gives hair and build only; asking for its facial features would contradict
   // the face-never-shown line.
-  const anchorClause = !args.identityAnchor
+  const anchorClause = !args.identityAnchor || panels
     ? ""
     : faceHidden
       ? ` Use the supplied identity anchor image as the PRIMARY reference for hair style, hair color, and build — it is this character's canonical appearance. Take nothing of its face. The style-only rule still applies to every other image.`
@@ -414,7 +425,8 @@ export function getCharacterDesignSheetPrompt(
   // Audit P1.3 (VIS-04): no printed text on the sheet (identity assets on).
   textFree?: boolean,
   // #1097 D9: the character's face is hidden (RC3 identity record); Pipeline A callers don't pass it.
-  faceHidden?: boolean
+  faceHidden?: boolean,
+  fromPanels?: PanelPictures
 ): string {
   // Helper to ensure text ends with period
   const ensurePeriod = (text: string): string => {
@@ -426,7 +438,7 @@ export function getCharacterDesignSheetPrompt(
   const visualDesc = prop.description ? ensurePeriod(prop.description) : "";
   const joined = [csvDesc, visualDesc].filter(Boolean).join(" ");
   const description = prop.genderSource === "source" ? withSourceGender(joined, prop.gender) : joined;
-  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor, textFree, faceHidden });
+  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor, textFree, faceHidden, fromPanels });
 }
 
 /**
@@ -444,9 +456,10 @@ export function getCharacterSheetFromRecordPrompt(
   genre: string,
   identityAnchor?: boolean,
   textFree?: boolean,
-  faceHidden?: boolean
+  faceHidden?: boolean,
+  fromPanels?: PanelPictures
 ): string {
-  return buildCharacterIdentitySheetPrompt({ name, description: lookText, genre, identityAnchor, textFree, faceHidden });
+  return buildCharacterIdentitySheetPrompt({ name, description: lookText, genre, identityAnchor, textFree, faceHidden, fromPanels });
 }
 
 // Easy Mode template for character design sheet

@@ -8,6 +8,8 @@ export interface ScreenplayBeat {
   kind: string;
   text: string;
   actor_refs: string[];
+  /** The paragraphs the beat was written from (`P0001`). */
+  source_refs: string[];
   delivery: string;
 }
 
@@ -38,6 +40,7 @@ export function scenesOf(script: Rc3Run["script"] | undefined): ScreenplayScene[
       kind: str(beat.kind),
       text: str(beat.text),
       actor_refs: Array.isArray(beat.actor_refs) ? beat.actor_refs.map(String) : [],
+      source_refs: Array.isArray(beat.source_refs) ? beat.source_refs.map(String) : [],
       delivery: str(beat.delivery),
     })),
   }));

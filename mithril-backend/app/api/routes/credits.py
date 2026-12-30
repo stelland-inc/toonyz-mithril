@@ -43,6 +43,7 @@ DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
         "dataset_repair",
         "i2v_analyze_storyboard",
         "i2v_extract_characters",
+        "i2v_name_speakers",
         "i2v_split_start_end",
         "i2v_suggest_palette",
         "manga_detect_character_bbox",
@@ -73,6 +74,7 @@ class AttemptUsage(BaseModel):
     reasoning_tokens: int | None = _COUNT
     input_image_tokens: int | None = _COUNT
     input_text_tokens: int | None = _COUNT
+    input_images: int | None = Field(default=None, ge=0, le=100)  # pictures sent, for a model billed by their count
     provider: str | None = Field(default=None, pattern=_LABEL)
     model: str | None = Field(default=None, max_length=128)
     request_id: str | None = Field(default=None, max_length=200)

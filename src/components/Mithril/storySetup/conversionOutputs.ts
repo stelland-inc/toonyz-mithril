@@ -6,6 +6,8 @@ import {
   saveChapter,
   saveStorySplits,
 } from "../services/firestore";
+import { chapterAnalysisState } from "../IdConverter/chapterRows";
+import { syncChapterOutputs, type ChapterSyncDeps } from "../IdConverter/chapterSync";
 import { loadConvertedText } from "../IdConverter/idConverterChunks";
 
 export type ConversionUploadType = "novel" | "chapter";
@@ -100,7 +102,11 @@ export type ConversionRebuildMode = "completed" | "opened";
 export async function rebuildConversionOutputs(
   projectId: string,
   mode: ConversionRebuildMode,
-  { fetchImpl, isCurrent = () => true }: { fetchImpl?: typeof fetch; isCurrent?: () => boolean } = {}
+  {
+    fetchImpl = fetch,
+    isCurrent = () => true,
+    savePartDigests,
+  }: { fetchImpl?: typeof fetch; isCurrent?: () => boolean; savePartDigests?: ChapterSyncDeps["savePartDigests"] } = {}
 ): Promise<boolean> {
   const doc = await getIdConverter(projectId);
   if (!doc || doc.currentStep !== "completed") return false;
@@ -113,9 +119,15 @@ export async function rebuildConversionOutputs(
     if (chapter && !partMissing) return false;
   }
 
+  // One part per chapter file (#1035 D9), as Story setup does. Read here, so the check below covers these texts too.
+  const converted = uploadType === "chapter" && doc.chapters?.length ? (doc.convertedChapters ?? []) : [];
+  const chapterTexts = new Map<string, string>();
   let convertedText = "";
   try {
     convertedText = await loadConvertedText(doc, fetchImpl);
+    await Promise.all(
+      converted.map(async ({ url }) => chapterTexts.set(url, await loadConvertedText({ convertedTextUrl: url }, fetchImpl)))
+    );
   } catch (err) {
     console.error("[Story setup] Could not read the prepared story text:", err);
     return false;
@@ -132,6 +144,30 @@ export async function rebuildConversionOutputs(
     !isCurrent()
   ) {
     return false;
+  }
+
+  if (converted.length > 0) {
+    const chapters = now.chapters ?? [];
+    const analysis = chapterAnalysisState({
+      mode: "chapter",
+      hasResult: true,
+      currentIds: chapters.map((c) => c.id),
+      doc: now,
+    });
+    // The files changed since the analysis: the parts would not match them.
+    if (analysis === "stale") return false;
+    return syncChapterOutputs(
+      projectId,
+      { chapters, convertedChapters: converted },
+      {
+        fetchText: async (url) => chapterTexts.get(url) ?? "",
+        getChapter,
+        saveChapter,
+        getStorySplits,
+        saveStorySplits,
+        savePartDigests,
+      }
+    );
   }
 
   await syncConversionOutputs(projectId, {

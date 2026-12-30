@@ -153,3 +153,43 @@ describe('copyProject content language (#1122 R10)', () => {
     expect(mockAddDoc.mock.calls[0][1]).not.toHaveProperty('outputLanguage');
   });
 });
+
+describe('copyProject comic pages (#1209)', () => {
+  it.each([
+    ['manga-to-video-rc3', { fileName: '1.png', originalPageId: 'page-x' }],
+    ['manga-to-video', { fileName: '1.png' }],
+  ])('%s', async (projectType, expected) => {
+    const original = mockGetDoc.getMockImplementation()!;
+    mockGetDoc.mockImplementation(async (ref: { path: string }) =>
+      ref.path === `projects/${SOURCE}`
+        ? { exists: () => true, id: SOURCE, data: () => ({ name: 'Source', projectType, ownerId: 'u1' }) }
+        : original(ref)
+    );
+    mockGetDocs.mockImplementation(async (ref: { path: string }) => ({
+      docs: ref.path === `projects/${SOURCE}/imageSplitter/data/pages`
+        ? [{ id: 'page_0', data: () => ({ fileName: '1.png', originalPageId: 'page-x', jobId: 'j' }) }]
+        : [],
+    }));
+
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(writtenTo(`projects/${DEST}/imageSplitter/data/pages/page_0`)).toEqual(expected);
+  });
+});
+
+describe('copyProject comic picks (#1209)', () => {
+  it("points a character's picked panels at the copy's own files", async () => {
+    const path = `projects/${SOURCE}/propDesigner/settings/props`;
+    const comicPanels = [{ pageId: 'page-1', box: [0, 0, 10, 10], url: `https://cdn/projects/${SOURCE}/props/c/panel.webp` }];
+    mockGetDocs.mockImplementation(async (ref: { path: string }) => ({
+      docs: ref.path === path ? [{ id: 'c', data: () => ({ comicPanels, comicRosterId: 'R1' }) }] : [],
+    }));
+
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(writtenTo(`projects/${DEST}/propDesigner/settings/props/c`)).toMatchObject({
+      comicRosterId: 'R1',
+      comicPanels: [{ pageId: 'page-1', box: [0, 0, 10, 10], url: `https://cdn/projects/${DEST}/props/c/panel.webp` }],
+    });
+  });
+});

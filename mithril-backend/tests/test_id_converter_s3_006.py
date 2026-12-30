@@ -29,7 +29,8 @@ from app.workers.handlers import id_converter_generation as h
 from tests.test_id_converter_character_registry import REPORT, Wiring
 
 # Written out, not read from the constant: a type dropped from it would run the old way unnoticed (review RV-2).
-RC3_TYPES = ["text-to-video-rc3", "webnovel-trailer-rc3"]
+# The two comic types came with #1209.
+RC3_TYPES = ["manga-to-video-rc3", "text-to-video-rc3", "webnovel-trailer-rc3", "webtoon-to-video-rc3"]
 
 
 def test_the_rc3_types_are_exactly_these():
