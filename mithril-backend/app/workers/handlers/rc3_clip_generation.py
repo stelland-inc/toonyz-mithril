@@ -1912,10 +1912,12 @@ async def _generate_in(
         if facts_block:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{facts_block}"
     # Research 2026-12-30: a camera that stays or comes closer never uncovers what its first picture leaves out, so the clip is
-    # not told of it by name (it was drawn into the room: 3-4). Only where the picture's own place list is sent.
+    # not told of it by name (it was drawn into the room: 3-4). Only where the picture's own place list is sent, and only a
+    # shot with a door of its approved place: in 1-2, outdoors, it helped nothing and the light was less steady (3 against 3).
     in_picture_only = bool(
         settings.rc4_clip_out_of_picture_enabled and settings.rc4_clip_place_drawn_enabled and first_frame and story
-        and rc4_clip_story.place_drawn(frame.get("sentPrompt")) and rc4_clip_story.camera_keeps_in(direction_doc, shot_id))
+        and rc4_clip_story.place_drawn(frame.get("sentPrompt")) and rc4_clip_story.camera_keeps_in(direction_doc, shot_id)
+        and place_now and rc4_clip_story.door_facts(direction_doc, shot_id, **place_now))
     place_text = None if clip_contract is not None and clip_contract.get("ok") else (
         rc4_clip_story.place_stays(direction_doc, shot_id, **place_now, in_picture_only=in_picture_only) if place_now
         else f"{rc4_clip_story.STAYS} {rc4_clip_story.BUT_THE_STORY}" if first_frame and story else None)

@@ -84,10 +84,11 @@ def test_a_door_whose_width_is_not_known_is_not_the_one_around_the_camera(monkey
     assert rw.block({}, "SH1", _place(), INSIDE, None, True) == "\n".join([rw.HEAD, rw.door_line(other), "- doorway"])
 
 
-async def _sent(monkeypatch, on, *, move="dolly_in", drawn=True, picture=PICTURE, story=True, event=None):
+async def _sent(monkeypatch, on, *, move="dolly_in", drawn=True, picture=PICTURE, story=True, event=None,
+                kind="door", place_ok=True):
     """The text of one clip whose camera stands in the doorway of an open door."""
     state = _clip_env(monkeypatch, story, sentPrompt=picture, worldModel={
-        "ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 3}})
+        "ok": place_ok, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 3}})
     for name, value in (("rc4_clip_out_of_picture_enabled", on), ("rc4_clip_place_drawn_enabled", drawn),
                         ("rc4_clip_review_words_enabled", True)):
         monkeypatch.setattr(handler.settings, name, value)
@@ -101,7 +102,7 @@ async def _sent(monkeypatch, on, *, move="dolly_in", drawn=True, picture=PICTURE
 
     async def get_world_record(project_id, key):
         record = _place()
-        record["openings"][0]["openingId"] = oid
+        record["openings"][0].update(openingId=oid, kind=kind)
         return {**record, "objects": [{"label": "Water Cooler", "room": "hall"}], "placeKey": key, "version": 3}
 
     state.runs.get_world_record = get_world_record
@@ -130,7 +131,8 @@ async def test_the_clip_is_told_nothing_by_name_that_its_picture_does_not_show(m
 @pytest.mark.asyncio
 @pytest.mark.rc4_audio
 @pytest.mark.parametrize("case", [{"move": "dolly_out"}, {"move": "pan"}, {"move": "handheld"}, {"drawn": False},
-                                  {"picture": "SHOT: wide."}, {"story": False}])
+                                  {"picture": "SHOT: wide."}, {"story": False},
+                                  {"kind": "window"}, {"place_ok": False}])  # no door of an approved place
 async def test_every_other_clip_is_sent_the_same_text(monkeypatch, case):
     assert await _sent(monkeypatch, True, **case) == await _sent(monkeypatch, False, **case)
 

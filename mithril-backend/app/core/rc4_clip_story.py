@@ -929,7 +929,7 @@ BUT_THE_STORY = "Only a door or a thing that somebody moves in the STORY moves, 
 # picture does not show (the furniture deeper in the room, the door behind the camera), so the video model drew them: in 3-4
 # a grey door stood behind Eunho for 2.3 s that is in no plan. For a camera that stays or comes closer nothing of the place
 # is ever uncovered but more of the same, so those names are left out and that is said. A camera that turns, moves back or
-# goes along does uncover them, so its clip is told of them as before.
+# goes along does uncover them, so its clip is told of them as before; so is the clip of a shot without a door (the handler).
 CAMERA_KEEPS_IN = frozenset({"static", "dolly_in"})
 UNCOVERED = ("- When people move or the camera comes closer, what comes into view behind and beside them is only more of this "
              "same place, as it looks right next to it, with nothing new in it.")
