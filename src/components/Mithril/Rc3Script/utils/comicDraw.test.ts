@@ -25,7 +25,8 @@ describe('pictures sent (E8, P7)', () => {
     }));
     expect(rooms).toEqual([1]);
     expect(next.references).toEqual(['base', 'up1', 'up2', 'panel1']);
-    expect(next.panelsNotSent).toEqual([pick(2)]);
+    expect(next.panels).toEqual([pick(1), pick(2)]);
+    expect(next.panelRefs).toEqual(['panel1']);
     expect(next.prompt).toContain('The last 1 identity pictures are panels of the original webtoon showing 아론.');
     expect(next.prompt).not.toContain('supplied identity anchor image');
     expect(next.prompt.endsWith('Same person.')).toBe(true);

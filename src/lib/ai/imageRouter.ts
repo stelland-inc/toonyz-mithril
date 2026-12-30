@@ -15,7 +15,7 @@ import { headers } from 'next/headers';
 import { GenerateContentResponse, type GenerateContentParameters } from '@google/genai';
 
 import { callGeminiImage, normalizeGeminiError, type GeminiCallMeta } from '@/lib/ai/gemini';
-import { callOpenAIImage, type GeminiShapedImageReply, type OpenAIImageUsage } from '@/lib/ai/openaiImage';
+import { callOpenAIImage, type OpenAIImageUsage } from '@/lib/ai/openaiImage';
 import { generateCorrelationId, logAICall } from '@/lib/ai/logger';
 import { callSeedreamImage } from '@/lib/ai/seedreamImage';
 import { isAdultRequest, keyEnvName, providerApiKey, resolveImageRoute, type ImageRoute, type ImageTask } from '@/lib/ai/routing';
@@ -146,8 +146,7 @@ export async function callImage(task: ImageTask, request: ImageRequest): Promise
         ...fields,
       });
     try {
-      const draw: (...args: Parameters<typeof callOpenAIImage>) => Promise<GeminiShapedImageReply & { inputImages?: number }> =
-        route.provider === 'seedream' ? callSeedreamImage : callOpenAIImage;
+      const draw = route.provider === 'seedream' ? callSeedreamImage : callOpenAIImage;
       const reply = await draw(request.params as Parameters<typeof callOpenAIImage>[0], route.model);
       response = new GenerateContentResponse();
       response.candidates = reply.candidates as GenerateContentResponse['candidates'];

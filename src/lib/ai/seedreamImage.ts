@@ -13,10 +13,18 @@ import { layoutRequest, parseRatio, sizeFor, type GeminiShapedImageReply } from 
 
 const API = 'https://ark.ap-southeast.bytepluses.com/api/v3/images/generations';
 
+/** Per model: the pixels asked for, the most input pictures, and extra request fields. */
+const SPECS: Record<string, { pixels: number; most: number; extra?: object }> = {
+  [SEEDREAM_IMAGE_MODEL]: { pixels: 3_686_400, most: 14 },
+  // its default background, "auto", can come back transparent
+  [SEEDREAM_5_5_IMAGE_MODEL]: { pixels: 2_359_296, most: 10, extra: { background: 'opaque' } },
+};
+const specOf = (model: string) => SPECS[model] ?? SPECS[SEEDREAM_IMAGE_MODEL];
+
 /** The size asked of Seedream: the aspect ratio at the model's pixel count ("16:9" → 2560x1440, or 2048x1152 for 5.5). */
 export function seedreamSizeFor(aspectRatio?: string, model: string = SEEDREAM_IMAGE_MODEL): string {
   const [w, h] = parseRatio(aspectRatio);
-  const scale = Math.sqrt((model === SEEDREAM_5_5_IMAGE_MODEL ? 2_359_296 : 3_686_400) / (w * h));
+  const scale = Math.sqrt(specOf(model).pixels / (w * h));
   // the small subtraction keeps a whole side whole against floating point
   return `${Math.ceil(w * scale - 1e-6)}x${Math.ceil(h * scale - 1e-6)}`;
 }
@@ -29,12 +37,11 @@ export async function callSeedreamImage(
     config?: { imageConfig?: { aspectRatio?: string }; systemInstruction?: unknown } & Record<string, unknown>;
   },
   model: string = SEEDREAM_IMAGE_MODEL
-): Promise<GeminiShapedImageReply & { inputImages: number }> {
+): Promise<GeminiShapedImageReply> {
   const key = process.env.ARK_API_KEY;
   if (!key) throw new Error('ARK_API_KEY is not set: Seedream cannot draw this picture.');
   const { prompt, images } = layoutRequest(params.contents, params.config?.systemInstruction);
-  const is55 = model === SEEDREAM_5_5_IMAGE_MODEL;
-  const most = is55 ? 10 : 14;
+  const { most, extra } = specOf(model);
   if (images.length > most) {
     throw new Error(`Too many input pictures for ${model} (${images.length}, max ${most})`);
   }
@@ -48,8 +55,7 @@ export async function callSeedreamImage(
       size: seedreamSizeFor(aspectRatio, model),
       response_format: 'b64_json',
       watermark: false,
-      // its default background, "auto", can come back transparent
-      ...(is55 ? { background: 'opaque' } : {}),
+      ...extra,
       ...(images.length
         ? { image: images.map((image) => `data:${image.mimeType.toLowerCase()};base64,${image.data}`) }
         : {}),

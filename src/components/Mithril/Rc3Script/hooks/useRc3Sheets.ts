@@ -57,7 +57,7 @@ import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/us
 import { subscribeToProjectBgJobs, subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
-import { matchRoster, panelRef, type PanelPick } from '../../Comic/comicPanels';
+import { matchRoster, type PanelPick } from '../../Comic/comicPanels';
 import type { PanelPictures } from '../../PropDesigner/types';
 import { characterPanelPicks, cutComicPicks, type ComicPanelsState } from './useComicPanels';
 import { scenesOf } from '../utils/screenplay';
@@ -942,18 +942,26 @@ export function useRc3Sheets(
     }
   }, [projectId, comic, loading, rows, storyPack, projectKey, patchRow, setState, track]);
 
+  /** Cuts, stores and saves the picks, and shows them on the row. Throws when any of it fails. */
+  const keepComicPicks = useCallback(
+    async (pid: string, row: Rc3SheetRow, docId: string, picks: PanelPick[]) => {
+      const comicPanels = await cutComicPicks(pid, docId, picks);
+      await updateProp(pid, docId, { comicPanels });
+      patchRow(row, { comicPanels });
+      return comicPanels;
+    },
+    [patchRow]
+  );
   const saveComicPicksImpl = useCallback(
     async (row: Rc3SheetRow, picks: PanelPick[]) => {
       if (!projectId || !row.docId) return;
       try {
-        const saved = await cutComicPicks(projectId, row.docId, picks);
-        await updateProp(projectId, row.docId, { comicPanels: saved });
-        patchRow(row, { comicPanels: saved });
+        await keepComicPicks(projectId, row, row.docId, picks);
       } catch (err) {
         setState(rowKey(row), { status: 'failed', error: message(err, 'rc3_comic_panels_save_failed') });
       }
     },
-    [projectId, patchRow, setState]
+    [projectId, keepComicPicks, setState]
   );
   const saveComicPicks = useCallback(
     (row: Rc3SheetRow, picks: PanelPick[]) => track(saveComicPicksImpl(row, picks)),
@@ -1185,10 +1193,7 @@ export function useRc3Sheets(
       const { panels } = nextDrawing(row, identityList, looks, options.seriesAnchor);
       if (panels.length > 0) {
         try {
-          const comicPanels = await cutComicPicks(pid, docId, panels);
-          await updateProp(pid, docId, { comicPanels });
-          patchRow(row, { comicPanels });
-          drawRow = { ...row, comicPanels };
+          drawRow = { ...row, comicPanels: await keepComicPicks(pid, row, docId, panels) };
         } catch (err) {
           console.warn('[rc3-sheets] could not keep the panel picks', err);
           throw new PlainError(translate('rc3_comic_panels_save_failed', readStoredLanguage()));
@@ -1196,9 +1201,7 @@ export function useRc3Sheets(
       }
     }
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
-    const next = nextDrawing(drawRow, identityList, looks, options.seriesAnchor);
-    const { prompt, references: refs, identity, anchor, notSent, edit } = next;
-    const panelRefs = next.panels.map(panelRef).filter((url) => refs.includes(url));
+    const { prompt, references: refs, panelRefs, identity, anchor, notSent, edit } = nextDrawing(drawRow, identityList, looks, options.seriesAnchor);
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',

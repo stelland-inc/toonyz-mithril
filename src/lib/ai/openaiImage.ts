@@ -111,6 +111,8 @@ export interface GeminiShapedImageReply {
   modelVersion: string;
   /** 12-17 (cost ledger): OpenAI's own usage and request id, for booking the picture at its real cost. */
   openaiUsage?: OpenAIImageUsage;
+  /** Seedream: how many pictures were sent; 5.5 bills them by count. */
+  inputImages?: number;
   requestId?: string | null;
 }
 

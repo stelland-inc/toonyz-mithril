@@ -824,6 +824,7 @@ export default function Rc3SheetsStep() {
                   const state = sheets.states[key];
                   const generating = state?.status === 'generating';
                   const facts = glossaryFactsFor(row);
+                  const drawing = row.kind === 'background' ? null : sheets.nextDrawing(row, shownIdentity);
                   const card = row.kind === 'character' ? flow.cards.get(row.id) : undefined;
                   const locked = row.kind === 'character' && flow.locked(row);
                   const voice = row.kind === 'character' && (() => {
@@ -940,13 +941,13 @@ export default function Rc3SheetsStep() {
                   );
                   const promptTools = (
                     <>
-                          {row.kind === 'character' && comicPanels.status !== 'off' && (
+                          {row.kind === 'character' && drawing && comicPanels.status !== 'off' && (
                             <ComicPanels
                               key={`comic:${key}`}
                               row={row}
                               comic={comicPanels}
                               scenes={scenes}
-                              next={sheets.nextDrawing(row, shownIdentity)}
+                              next={drawing}
                               fromRecord={Boolean(sheets.recordLook?.(row))}
                               disabled={generating}
                               actions={sheets}
@@ -1071,7 +1072,7 @@ export default function Rc3SheetsStep() {
                         </div>
                         {/* #1071: one group, so the header's space-between keeps Draw new next to Redraw. */}
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
-                          {row.kind !== 'background' && sheets.nextDrawing(row, shownIdentity).edit && (
+                          {drawing?.edit && (
                             // #1071 (S8): the main button edits the current picture; this one draws from scratch.
                             <UiButton
                               variant="secondary"

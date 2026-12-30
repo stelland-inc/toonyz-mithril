@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Button, Checkbox } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
-import { characterCandidates, matchRoster, panelKey, panelRef, type PanelPick } from '../../Comic/comicPanels';
+import { characterCandidates, matchRoster, panelKey, panelRef, samePictures, type PanelPick } from '../../Comic/comicPanels';
 import type { RosterEntry } from '../../Comic/comicText';
 import { MAX_REFERENCES, type UseRc3Sheets } from '../hooks/useRc3Sheets';
 import type { ComicPanelsState } from '../hooks/useComicPanels';
@@ -58,7 +58,7 @@ interface Props {
   comic: ComicPanelsState;
   scenes: ScreenplayScene[];
   /** What the next draw sends (`nextDrawing`). */
-  next: Pick<Rc3NextDrawing, 'panels' | 'panelsNotSent' | 'references'>;
+  next: Pick<Rc3NextDrawing, 'panels' | 'panelRefs' | 'references'>;
   /** The card has an approved text look as well. */
   fromRecord: boolean;
   disabled: boolean;
@@ -77,16 +77,16 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
   const match = ready ? matchRoster(row.label, ready.roster, row.comicRosterId) : null;
   const candidates = ready && match ? characterCandidates(ready.panels, scenes, row.id, match.id) : null;
   const all = ready ? ready.panels.flatMap((panel) => panel ?? []) : [];
+  const byKey = ticked && new Map(all.map((panel) => [panelKey(panel), panel]));
   const picks = next.panels;
-  const notSent = new Set(next.panelsNotSent.map(panelRef));
+  const sent = next.panelRefs;
   // Uploads and a base sheet take places first.
-  const room = MAX_REFERENCES - (next.references.length - (picks.length - next.panelsNotSent.length));
+  const room = MAX_REFERENCES - (next.references.length - sent.length);
   const drawnFrom = row.currentDraw?.panels ?? [];
   // Only the picks the next draw sends count. After a new match nothing is saved, but the picture still has its panels.
-  const sent = picks.map(panelRef).filter((ref) => !notSent.has(ref));
   const changed =
     Boolean(row.imageRef && (row.comicPanels || (ready && drawnFrom.length > 0))) &&
-    (drawnFrom.length !== sent.length || sent.some((ref) => !drawnFrom.includes(ref)));
+    !samePictures(drawnFrom, sent);
   const asking = Boolean(ready) && (choosing || (!match && row.comicRosterId === undefined));
 
   const listed = (): PanelPick[] => {
@@ -173,7 +173,7 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
           {picks.map((pick, i) => (
             <li key={panelKey(pick)} className="space-y-1">
               {thumbOf(pick, interpolate(t('rc3_comic_panels_alt'), { n: i + 1 }))}
-              {notSent.has(panelRef(pick)) && <span className="block text-status-draft">{t('rc3_sheets_reference_not_sent')}</span>}
+              {!sent.includes(panelRef(pick)) && <span className="block text-status-draft">{t('rc3_sheets_reference_not_sent')}</span>}
             </li>
           ))}
         </ul>
@@ -195,7 +195,7 @@ export function ComicPanels({ row, comic, scenes, next, fromRecord, disabled, ac
             {listed().map((pick, i) => {
               const key = panelKey(pick);
               const checked = ticked.has(key);
-              const others = all.find((panel) => panelKey(panel) === key)?.characterIds.some((id) => id !== match.id);
+              const others = byKey?.get(key)?.characterIds.some((id) => id !== match.id);
               return (
                 <li key={key} className="w-24">
                   <label className="flex flex-col gap-1">

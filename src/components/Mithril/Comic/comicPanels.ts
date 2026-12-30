@@ -1,13 +1,13 @@
 /** Pure rules for which panels of a comic show a character or a place (#1209 part 2). */
 import type { ComicPick } from '../services/firestore/types';
 import type { ScreenplayScene } from '../Rc3Script/utils/screenplay';
-import type { ComicSourcePanel, RosterEntry } from './comicText';
+import { boxArea } from '../ImageToVideo/ImageSplitter/triage';
+import { squash, type ComicSourcePanel, type RosterEntry } from './comicText';
 
 /** A run's panels, one per paragraph, as `panelsOfRun` gives them. */
 export type RunPanels = ReadonlyArray<ComicSourcePanel | null>;
 
 const MAX_PICKS = 3;
-const squash = (text: string) => text.replace(/\s+/g, '');
 
 /**
  * The roster entry a script character is. A person's choice wins ('' is "not in the comic"); else the one entry of the
@@ -28,8 +28,7 @@ function panelsOfBeats(panels: RunPanels, beats: ScreenplayScene['beats']): Comi
 function ranked(panels: ComicSourcePanel[], preferred: (panel: ComicSourcePanel) => boolean): ComicSourcePanel[] {
   // Pixels and box units cannot be compared, so one panel without a size puts the whole list on box area.
   const pixels = panels.every((p) => p.size);
-  const area = ({ size, box: [ymin, xmin, ymax, xmax] }: ComicSourcePanel) =>
-    pixels ? size![0] * size![1] : (ymax - ymin) * (xmax - xmin);
+  const area = ({ size, box }: ComicSourcePanel) => (pixels ? size![0] * size![1] : boxArea(box));
   return [...panels].sort(
     (a, b) =>
       Number(preferred(b)) - Number(preferred(a)) || Number(!!a.words) - Number(!!b.words) || area(b) - area(a),
@@ -71,3 +70,5 @@ export type PanelPick = ComicPick | (ComicSourcePanel & { url?: undefined });
 export const panelKey = (panel: { pageId: string; box: number[] }) => `${panel.pageId}:${panel.box.join(',')}`;
 /** What stands for a pick in a list of pictures: its file, or before the cut, its place on the page. */
 export const panelRef = (pick: PanelPick) => pick.url ?? panelKey(pick);
+/** The same pictures, in any order. */
+export const samePictures = (a: string[], b: string[]) => a.length === b.length && a.every((url) => b.includes(url));

@@ -32,7 +32,7 @@ export interface RosterEntry {
 }
 
 const spoken = (kind: LineKind) => kind === 'speech' || kind === 'thought';
-const squash = (text: string) => text.replace(/\s+/g, '');
+export const squash = (text: string) => text.replace(/\s+/g, '');
 
 /** A line a person has to look at, whoever wrote it. */
 export function lineNeedsSpeakerOrText(line: ComicLine): boolean {

@@ -54,10 +54,10 @@ export default function ImageModelField({ saved, models, onSave }: Props) {
   );
 }
 
-/** #1200 D4: offered beside a failed Seedream or GPT Image draw. It saves the choice only; the person draws again. */
+/** #1200 D4: offered beside a failed draw of any other model. It saves the choice only; the person draws again. */
 export function SwitchToNanoBanana({ current, onSave }: { current?: string; onSave: Props['onSave'] }) {
   const { t } = useLanguage();
-  if (current !== 'seedream' && current !== 'seedream_5_5' && current !== 'openai') return null;
+  if (!current || current === 'nano_banana') return null;
   return (
     <Button
       variant="secondary"

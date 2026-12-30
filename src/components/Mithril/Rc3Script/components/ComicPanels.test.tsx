@@ -18,7 +18,7 @@ const comic: ComicPanelsState = {
 const scenes = [{ beats: [{ actor_refs: ['C_A'], source_refs: ['P0001', 'P0002'] }] }] as never;
 const row = (extra: Partial<Rc3SheetRow> = {}) =>
   ({ kind: 'character', id: 'C_A', label: 'Aron', docId: 'd', imageRef: null, referenceImageRefs: [], currentDraw: null, ...extra }) as Rc3SheetRow;
-const none = { panels: [], panelsNotSent: [], references: [] };
+const none = { panels: [], panelRefs: [], references: [] };
 const actions = { saveComicPicks: vi.fn(), saveComicMatch: vi.fn() };
 const show = (props: Partial<Parameters<typeof ComicPanels>[0]> = {}) =>
   render(<ComicPanels row={row()} comic={comic} scenes={scenes} next={none} fromRecord={false} disabled={false} actions={actions} {...props} />);
@@ -59,7 +59,7 @@ describe('ComicPanels', () => {
 
   it('says when the picture was made from other panels, and when panels beat a look', () => {
     const pick = { pageId: 'a', box: [0, 0, 500, 500], url: 'u' };
-    show({ row: row({ imageRef: 'x', comicPanels: [pick] }), next: { panels: [pick], panelsNotSent: [], references: ['u'] }, fromRecord: true });
+    show({ row: row({ imageRef: 'x', comicPanels: [pick] }), next: { panels: [pick], panelRefs: ['u'], references: ['u'] }, fromRecord: true });
     expect(screen.getByText('rc3_comic_panels_changed')).toBeTruthy();
     expect(screen.getByText('rc3_comic_panels_over_look')).toBeTruthy();
   });
@@ -67,7 +67,7 @@ describe('ComicPanels', () => {
   it('does not call the picture outdated for a pick that has no room', () => {
     const picks = ['a', 'b'].map((pageId) => ({ pageId, box: [0, 0, 500, 500], url: pageId }));
     const drawn = row({ imageRef: 'x', comicPanels: picks, currentDraw: { panels: ['a'] } as Rc3SheetRow['currentDraw'] });
-    show({ row: drawn, next: { panels: picks, panelsNotSent: [picks[1]], references: ['u1', 'u2', 'u3', 'a'] } });
+    show({ row: drawn, next: { panels: picks, panelRefs: ['a'], references: ['u1', 'u2', 'u3', 'a'] } });
     expect(screen.queryByText('rc3_comic_panels_changed')).toBeNull();
   });
 
