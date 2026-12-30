@@ -34,6 +34,7 @@ VERSION = "rc4.endpicture.v1"
 WRONG = "END_PICTURE_WRONG"
 NOT_DRAWN = "END_PICTURE_NOT_DRAWN"
 DRAWS = 2  # the first draw and one more, told what was wrong with it
+MENDS = 1  # and one that puts a nearly right picture right in itself (a clip of approved positions)
 LAST_FRAME_LINE = ("The second picture given is the clip's last frame: end exactly on it. What happens between the two pictures "
                    "comes from the STORY, once and in its order, and passes through nothing that contradicts either picture.")
 ONE_THING = ("{names}, which comes into view during the clip, is the very thing of that last frame from the first moment any of it shows: "
@@ -285,6 +286,12 @@ def _this_door(door: dict[str, Any], doors: list[dict[str, Any]]) -> str:
     return rc4_clip_story._the(door["name"]) + (f" ({door['where']} in the picture)" if len(doors) > 1 and door["where"] else "")
 
 
+# Paid picture test 6E-1 (2026-12-30): the words said "glass door", the first picture had drawn it with two leaves, and with one opened the
+# other was gone. How many leaves a door has, only the picture says for sure, whatever the words or the place's plan call it.
+OTHER_LEAF = ("If the first picture shows two leaves on hinges in this doorway, both are still there: each hangs on the post of its own side, and one that has not opened stays shut "
+              "in its own part of the opening, with whatever stands fixed between them.")
+
+
 def stands(door: dict[str, Any], doors: list[dict[str, Any]]) -> str | None:
     """How a door that opened during the shot, and is not shut when it ends, stands in the last picture. ``edge`` None: on which post it hangs
     is not known, and still it hangs on one of the two."""
@@ -310,19 +317,25 @@ def stands(door: dict[str, Any], doors: list[dict[str, Any]]) -> str | None:
     made = "Its leaf hangs on" if edge else "It is made as the first picture shows it. Where that is a door on hinges, its leaf hangs on"
     return (f"{opens} {made} {hangs} over its whole height, and on nothing else: never on a line inside the opening.{comes} A handle at one of its "
             f"edges is at the free edge, never beside the post it hangs on. The doorway is as wide as in the first picture and in the same place: {posts} "
-            f"where they stood, and no wall, post or panel has come between them.{shown}")
+            f"where they stood, and no wall, post or panel has come between them. {OTHER_LEAF}{shown}")
 
 
-def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any) -> list[dict[str, Any]]:
-    """One fact of one door at a time, each asked for the fault, so that agreeing with the question never passes it."""
+def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any, among: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """One fact of one door at a time, each asked for the fault, so that agreeing with the question never passes it. ``among``: all the doors
+    these are told apart from."""
     out, first = [], rc4_clip_story.FIRST_PICTURE
     for door in doors:
-        name, edge, other = _this_door(door, doors), door["edge"], door["other"]
+        name, edge, other = _this_door(door, among or doors), door["edge"], door["other"]
         if not closer:  # (a picture cut closer shows everything larger)
             out.append(ask("end_doorway", f"Look only at the doorway of {name}: the opening in the wall between its two upright posts, whether a leaf stands in "
                            f"it or not. Against the image “{first}”, is that opening clearly narrower or wider, or has one of its posts moved to another "
                            "place on the wall? (unsure if people hide it or it is out of the picture)", "no",
                            f"the doorway of {name} is exactly as wide as in the first picture, with both its posts where they stood"))
+        if door["moved"] and door["kind"] == HINGED:
+            out.append(ask("end_leaves", f"Count the leaves that shut the doorway of {name} in the image “{first}”: the parts that swing, not a fixed pane beside or above them. If "
+                           "there are two or more, is one of them gone from the checked picture, though its part of the doorway is in it: neither shut there nor standing open? (no if there "
+                           "is only one leaf; unsure if people, the wall or another leaf may hide it, if it is out of the picture, or if this door slides or folds)", "no",
+                           f"the doorway of {name} still has every leaf the first picture shows, each shut in its own part of the opening or standing open"))
         if door["state"] == "closed" or door["kind"] == UNSURE:
             continue
         if door["kind"] == SLIDES:
@@ -336,7 +349,7 @@ def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any) -> list
                                "of the wall? (unsure if it is hidden or out of the picture)", "no", f"the leaf of {name} hangs and stands as in the first picture"))
             continue
         or_other = "" if edge else ", or if this door slides, folds or lifts instead of turning on hinges"  # no text says how it is made
-        line = (f"Is that edge anywhere else than at the {edge} post of the doorway: part of the way across the opening, or at the {other} post?" if edge else
+        line = (f"Is that edge anywhere else than at the {edge} post of the doorway: part of the way across the opening, or at the {other} post? (If the image “{first}” shows two leaves in this doorway: no as long as each turns at the post of its own side.)" if edge else
                 "Is that edge part of the way across the opening, with a stretch of the opening on both sides of it, rather than at one of the two posts of the doorway?")
         out.append(ask("end_hinge", f"Find the upright edge on which the open leaf of {name} turns, where the leaf meets the doorway. {line} (unsure if it is hidden "
                        f"or out of the picture{or_other})", "no", f"the leaf of {name} hangs on {f'the {edge} post' if edge else 'one of the two posts'} of its doorway, never on a "
@@ -345,6 +358,232 @@ def _door_questions(doors: list[dict[str, Any]], closer: bool, ask: Any) -> list
                        f"free edge that swings? (unsure if no handle shows{or_other})", "no",
                        f"the handle of {name} is at the free edge of its leaf, away from the {f'{edge} ' if edge else ''}post it hangs on"))
     return out
+
+
+# Paid clip test 6D-2 (2026-12-30): told in full how an opened door stands, the image model still drew four of five wrong while it drew the
+# people coming through them too: a doorway widened to the corner, a leaf on a line inside its opening, a handle at the hinges. So the door
+# is opened first, alone, in a picture of its own that is checked, and the people are drawn into that one.
+def opened(places: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The doors of ``doors_at_end`` that this shot opens and the last picture shows open: they are drawn before anything else."""
+    return [d for d in places or [] if stands(d, places or [])]
+
+
+def open_prompt(direction_doc: dict[str, Any] | None, shot_id: str, places: list[dict[str, Any]], wrong: list[str] | None = None) -> str:
+    """The request that opens the doors of the first picture and changes nothing else."""
+    shot, clean, doors = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_clip_story._clean, opened(places)
+    names = " and ".join(_this_door(d, places) for d in doors)
+    out = [f"The attached picture to edit is the FIRST picture of one film shot. Change ONE thing in it: {names} {'stands' if len(doors) == 1 else 'stand'} {'open' if all(d['state'] == 'open' for d in doors) else 'partly open' if all(d['state'] != 'open' for d in doors) else 'open, or partly open as told below,'} now "
+           "(a door the picture does not show is not added: then the picture stays as it is).",
+           "KEEP exactly as in the picture: the camera, the framing and the lens; every wall, the floor; every door's frame; every person, in the same place "
+           "and the same pose, with the same face, hair and clothes and the same things in their hands; every thing in the room, its place, shape and "
+           "colour; the drawing style.",
+           *(line for d in doors if (line := stands(d, places))),
+           "Nobody is added who is not in the picture already. Whoever the picture shows at a door, in its doorway or behind it stays there, in the same pose; "
+           "the open leaf may cover a part of them, or they a part of it. Else the opening shows only the place that lies behind it, at the same time of day, "
+           "and the light that falls through."]
+    if clean(shot.get("exit_state")):
+        out.append("The approved words of the moment that follows, ONLY to know what lies behind the opening and how light it is there; whoever and whatever else "
+                   f"they name is not drawn where the picture does not show it already, and nothing they tell has happened yet: “{clean(shot['exit_state'])}”")
+    if wrong:
+        out.append("THE LAST TRY WAS WRONG. Put this right: " + "; ".join(wrong) + ".")
+    out.append("Nothing else has changed. One single picture: no second panel, no arrow, no lettering. " + rc3_frame_prompt.NO_EFFECT_MARKS)
+    return "\n".join(out)
+
+
+def open_questions(places: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the picture with only its doors opened is asked, beside the first picture."""
+    first, doors = rc4_clip_story.FIRST_PICTURE, opened(places)
+    names = " and ".join(_this_door(d, places) for d in doors)
+    out = [_ask("end_place", f"Compare it with the image “{first}”. Is it the same place from the same camera, with the same walls, floor and things, and the same "
+                f"people in the same places? (What may differ is only that {names} may stand open, what shows through the opening, the light that falls through, and "
+                "what of a person or a thing the open leaf covers.)",
+                "yes", "keep the place, the camera, the people and everything else of the first picture"),
+           _ask("end_added", f"Is there anybody in the checked picture, in a doorway or beyond it too, who is not in the image “{first}”?", "no",
+                "nobody is added who is not in the first picture, also not in the doorway or behind it")]
+    out += [_ask("end_opened", f"Does {_this_door(d, places)} still stand fully shut in its doorway? (unsure if it is hidden or out of the picture)", "no",
+                 f"{_this_door(d, places)} stands {'open' if d['state'] == 'open' else 'partly open'}") for d in doors]
+    out += _door_questions(doors, False, _ask, places)
+    return [{"id": f"q{i + 1}", **q} for i, q in enumerate(out)]
+
+
+def _stands_already(places: list[dict[str, Any]]) -> list[str]:
+    """What the last picture is told of a door that its base shows opened."""
+    out = []
+    for d in opened(places):
+        name = _this_door(d, places)
+        out.append(f"{name[:1].upper()}{name[1:]} already stands {'open' if d['state'] == 'open' else 'partly open'} in the picture to edit, just as it must: its leaf, or each of "
+                   "its leaves, open or shut, the edge it hangs on, its handle, and its doorway with both posts stay exactly as they are drawn there, whoever comes through or stands before them. "
+                   "What shows through its opening and the light that falls through it stay too. (All this only if the picture shows this doorway: where it does not, no door is added.)")
+    return out
+
+
+# Paid clip test 6D-2 (2026-12-30): an umbrella in a hand of the first picture was gone from the last one, and so vanished in the clip: neither
+# the request nor the check had spoken of it. What staging has in somebody's hands is not always there (over seven stories: a towel and keys
+# held by one who turns a wheel with both hands), so it binds only as far as the first picture shows it.
+HOLDS = ("What somebody holds, wears or carries in the picture to edit does not vanish while they are in the picture: unless the approved words have it put away, given, used up or lost, it is "
+         "still theirs now, in a hand, on them, or set down in view beside them.")
+MOST_HELD = 4
+
+
+_SHORT_FORM = re.compile(r"(?:^|[\s(])(?:[A-Z]|Mrs?|Ms|Dr|St|Prof|Sgt|Capt|Lt|Col|Gen|Rev|Jr|Sr|Nos?|nos?|approx|ca|vs|etc|e\.g|i\.e|max|min|cm|mm|ft|in|oz|lb)$")
+
+
+def _first_sentence(text: str) -> str:
+    """The name of a thing: further sentences tell of other things ("no other props"). A short form before the dot ends no sentence."""
+    for stop in re.finditer(r"[.;](?=\s|$)", text):
+        before = text[:stop.start()]
+        if stop.group() == ";" or not _SHORT_FORM.search(before):
+            return before.strip()
+    return text.strip()
+
+
+def held(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], later: set[str] | None = None) -> list[dict[str, str]]:
+    """``[{id, name, what}]``: what those the first picture shows hold by staging when the shot starts, and still hold when it ends.
+    ``later``: who is not in the first picture. Not of one who has left by then."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return []
+    shots = sg._scene(graph).get("shots") or []
+    index = next(i for i, x in enumerate(shots) if x.get("shot_id") == shot_id)
+    walked = sg.walk(sg.up_to_shot(graph, index))[0]
+    start, end, out = walked[index], walked[index + 1], []
+    for who in (str(i.get("entity_id")) for i in sg.first_frame_cast(start, shots[index])):
+        if who in (later or set()):
+            continue
+        after = end["characters"].get(who) or {}
+        still = set(after.get("holding") or []) if after.get("present") else set()  # who leaves takes it along
+        for thing in start["characters"][who]["holding"]:
+            what = _first_sentence(rc4_clip_story._clean((start["props"].get(thing) or {}).get("description")))
+            if thing in still and what and names.get(who):
+                out.append({"id": who, "name": names[who], "what": what})
+    return out[:MOST_HELD]
+
+
+def _held_line(things: list[dict[str, str]]) -> str:
+    said = "; ".join(f"{t['what']} ({t['name']})" for t in things)
+    return HOLDS + (f" Where the picture to edit shows it, that is so of: {said}. (A name may say where a thing once was; where it is "
+                    "now, the picture and the approved words say.) What it does not show is not added." if things else "")
+
+
+def _held_questions(direction_doc: dict[str, Any] | None, shot_id: str, things: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Asked for the fault, one thing at a time; one question for whatever it is where staging names nothing."""
+    first, clean = rc4_clip_story.FIRST_PICTURE, rc4_clip_story._clean
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    words = " ".join(x for x in (clean(v) for v in [*(a.get("instruction") for a in shot.get("acting") or [] if isinstance(a, dict)), shot.get("exit_state")]) if x)
+    fair = (f"(no if the image “{first}” does not show it; no too if it is put away, given, used up or lost in the approved words: “{words}”; no too if who "
+            "had it is not in the checked picture any more; unsure if a person or "
+            "a thing may hide it, or it may be out of the picture)")
+    if not things:
+        return [_ask("end_held", f"Look at what each person holds or carries in the image “{first}”. Is any of it gone from the checked picture: in no hand, on nobody, "
+                     f"and set down nowhere in view? {fair}", "no", "what somebody holds in the first picture is still with them, in a hand or set down in view")]
+    return [_ask("end_held", f"Look for this in the image “{first}”: {t['what']}, with {t['name']}. Is it gone from the checked picture: in no hand, on nobody, and set down "
+                 f"nowhere in view? {fair}", "no", f"{t['name']} still has what the first picture shows: {t['what']}, in a hand, on them, or set down in view beside them")
+            for t in things]
+
+
+# Paid picture test 6E-1 (2026-12-30): "stopped right before the open door" was drawn with her at the far side of the room, large in the
+# foreground where the first picture had her, and passed: the check was asked the whole moment in one question. So it is said that the place
+# counts, and asked of one person at a time. Only by the approved words: staging says which room somebody ends in, not where in the picture.
+MOST_PLACED = 4
+_NO_NAME = {"mr", "mrs", "ms", "miss", "dr", "st", "sir", "the", "old", "young", "little", "man", "woman", "boy", "girl", "a", "an", "of", "and", "no", "씨", "님", "군", "양"}
+_PARTICLE = r"(?:이|가|은|는|을|를|의|에게|에게서|한테|와|과|도|만|이가|이는|이를|이의|이도|이와|씨|씨가|씨는|씨의|님|님이|님은|군|군이|군은|양|양이|양은|께서|께|랑|이랑|하고|처럼|보다|에|까지|부터|마저|조차|이나|나|로|으로)"
+
+
+def _is_named(form: str, words: str) -> bool:
+    if re.search(r"[가-힣]", form):  # its particle may follow it, but no other word: 유리 is not in 유리문, nor 사라 in 사라진다
+        after = _PARTICLE if len(form) == 1 else f"{_PARTICLE}?"  # (한 of 한 손 is "one")
+        return bool(re.search(rf"(?<![가-힣]){re.escape(form)}{after}(?![가-힣])", words))
+    if form[:1].islower() or " " in form:  # a role is written small: "the taxi driver"
+        return bool(re.search(rf"(?<![\w-]){re.escape(form)}(?![A-Za-z0-9_-])", words, re.I))
+    return bool(re.search(rf"(?<![\w-])(?:{re.escape(form)}|(?i:the {re.escape(form)}))(?![A-Za-z0-9_-])", words))
+
+
+def _forms(name: str) -> list[str]:
+    """What the approved words may call somebody of this name: all of it, its last word, its first (a first name; not of a Korean role, 가게
+    of 가게 주인 is the shop), and the given name of 박만수."""
+    head = re.split(r"\s+(?:in|with|at|on|of|from|by|near|behind|who|to|and)\s+|\s*[(\[,]", name.strip(), flags=re.I)[0]  # "man with a scar", "나린 (아역)"
+    parts, korean = [t for t in re.findall(r"[^\W\d_](?:[\w'-]*\w)?", head) if t.casefold() not in _NO_NAME], bool(re.search(r"[가-힣]", name))
+    first = [t for t in parts[:1] if (len(parts) > 1 and re.fullmatch(r"[가-힣]{3}", t) if korean else not t.endswith("'s"))]  # 박만수 of 박만수 경감; no "Jun's" of Jun's mother
+    given = [t[1:] for t in [*parts[-1:], *first] if re.fullmatch(r"[가-힣]{3}", t)]
+    return [x for x in dict.fromkeys([name, head, *parts[-1:], *first, *given]) if x and re.search(r"[^\W\d_]", x)]
+
+
+def placed(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], said: dict[str, str] | None = None) -> list[dict[str, str]]:
+    """``[{name, wears}]``: whom the approved ending names, as it names them. Not by a name two people share, which does not say whose place is
+    meant, nor whoever is the camera of this shot."""
+    ending = rc4_clip_story._clean(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state")).replace("’", "'")
+    if not ending:
+        return []
+    camera = {e["id"] for e in rc4_clip_story.eyes_of(direction_doc, shot_id, names)}
+    forms = {who: list(dict.fromkeys(f for x in ((said or {}).get(who), names[who]) if x for f in _forms(x.replace("’", "'")))) for who in names}
+    out = []
+    for who, mine in forms.items():
+        others = {f.casefold() for w, fs in forms.items() if w != who for f in fs}
+        form = next((f for f in mine if f.casefold() not in others and _is_named(f, ending)), None)
+        if form and who not in camera:
+            wears = _first_sentence(rc4_clip_story._clean(rc4_clip_story._wears(direction_doc, shot_id, who)))
+            out.append((ending.casefold().find(form.casefold()), {"name": form, "wears": wears}))
+    return [x for _, x in sorted(out, key=lambda x: x[0])][:MOST_PLACED]
+
+
+# (No names: what the words call somebody may be a word of its own, 하늘 the sky, and is then nobody to draw.)
+PLACED = ("WHERE EACH PERSON IS counts as much as what they do: whomever those words put right at a thing or another person is drawn right there, on that side of it, and as near to it as "
+          "they say, however far that is from where the picture to edit has them. Whoever has gone farther from the camera is drawn smaller, whoever has come nearer, larger. Whom those "
+          "words have in another place, gone or out of sight is not drawn for it.")
+
+
+def _placed_questions(ending: str, who: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Asked for the fault, one person at a time, and only what the words themselves say. "Behind the barrel" may be meant from the camera or from
+    whom she hides from: only a place that fits neither is wrong."""
+    out = []
+    for one in who:
+        name = one["name"]
+        known = f" ({name} is the one who wears: {one['wears']})" if one["wears"] else ""
+        out.append(_ask("end_where", f"The approved words of this moment: “{ending}”.{known} Read in them only where {name} is by now: which thing or person they put {name} at, on which side of "
+                        f"it, and how near. Is {name} clearly somewhere else in the checked picture: at another thing, on another side of it, or steps away from what the words put them right at? "
+                        f"(no if the words do not say where {name} is, or have {name} gone, out of sight or in a place this picture does not show; no if {name} is no person there; no if only the "
+                        "pose, the look, the clothes, the framing or how much of them shows is different; “behind” and “in front of” may be meant from the camera or from somebody in the scene: no "
+                        f"if either fits; unsure if they are hidden or out of the picture, or if nothing tells which person is {name})", "no",
+                        f"{name} is where the approved words put them, right at what they name: “{ending}”"))
+    return out
+
+
+# A wrong answer to one of these is one spot of a picture that is right otherwise: it is put right in that picture. Test 6D-2 threw a door away
+# that was right but for its handle.
+_SPOTS = {"end_doorway", "end_hinge", "end_handle", "end_slides", "end_leaf", "end_leaves", "end_held", "end_opened", "end_sleeve"}  # (a thing that looks wrong needs its own picture: drawn anew)
+MOST_SPOTS = 2
+_OF_DOORS = {"end_place", "end_doorway", "end_hinge", "end_handle", "end_slides", "end_leaf", "end_leaves", "end_opened"}
+
+
+def blamed(tries: list[list[str]]) -> list[str]:
+    """What the record keeps of what each try was found wrong in: the last one's, and all of it where two tries were wrong about a door."""
+    if sum(bool(_OF_DOORS & set(kinds)) for kinds in tries) > 1:
+        return sorted({k for kinds in tries for k in kinds})
+    return tries[-1] if tries else []
+
+
+def door_again(record: dict[str, Any] | None) -> bool:
+    """Whether the opened picture of a clip's earlier record is not to be drawn into again: its own check could not run, or the last picture
+    made from it was wrong about a door or the place, which that check may have missed."""
+    return bool(((record or {}).get("opened") or {}).get("checkError")) or bool(_OF_DOORS & set((record or {}).get("wrongKinds") or []))
+
+
+def nearly_right(findings: list[dict[str, Any]]) -> bool:
+    """Whether what a check found wrong (``findings``, none unsure) is a spot or two, in the right place with the right moment."""
+    return 0 < len(findings) <= MOST_SPOTS and all(f.get("kind") in _SPOTS for f in findings)
+
+
+def mend_prompt(wrong: list[str], doors: list[str], must: list[str]) -> str:
+    """The request that puts a nearly right picture right in itself. ``doors``: how its opened doors stand (``stands``)."""
+    return "\n".join([rc4_close_look.mend_prompt([{"fix": w} for w in wrong], must), *doors,
+                      f"The image “{BEFORE}” is the same place before this moment: only to see there how what is listed looked, its size and its place."])
+
+
+BEFORE = "the picture before"
+
+
+def _ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
+    return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
 
 
 def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
@@ -378,11 +617,14 @@ def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = Fals
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
            found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]], doors: list[str],
            look: str | None, wrong: list[str] | None = None, objects: list[str] | None = None,
-           hands: list[dict[str, Any]] | None = None, places: list[dict[str, Any]] | None = None) -> str:
+           hands: list[dict[str, Any]] | None = None, places: list[dict[str, Any]] | None = None,
+           holds: list[dict[str, str]] | None = None, whose: list[dict[str, str]] | None = None) -> str:
     """The request that changes the clip's first picture into its last one. ``wrong``: what the draw before got wrong.
-    ``objects``: what is taken out during the shot and has a picture of its own here. ``places``: ``doors_at_end``."""
+    ``objects``: what is taken out during the shot and has a picture of its own here. ``places``: ``doors_at_end``; those this shot opens are
+    open in the picture that is changed (``open_prompt``). ``holds``: ``held``; None: nothing is said of it. ``whose``: ``placed``."""
     shot, clean = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_clip_story._clean
-    out = ["The attached picture to edit is the FIRST picture of one film shot. Draw the LAST picture of the same shot, a few "
+    ajar = " and ".join(_this_door(d, places or []) for d in opened(places))
+    out = [f"The attached picture to edit is the FIRST picture of one film shot{f', with {ajar} opened already' if ajar else ''}. Draw the LAST picture of the same shot, a few "
            "seconds later.",
            "KEEP exactly as in the first picture: the camera, the framing and the lens; every wall, the floor, the light; every door's "
            "frame, the edge it hangs on and the side it opens to; every thing in the room, its place, shape and colour; the drawing style."]
@@ -393,11 +635,13 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
     out += [f"- {names.get(str(a.get('actor_ref'))) or 'Someone'}: “{clean(a['instruction'])}”" for a in shot.get("acting") or []
             if isinstance(a, dict) and clean(a.get("instruction"))]
     out.append(f"THE PICTURE TO DRAW is this last moment, held still: “{clean(shot.get('exit_state'))}”")
+    out += [PLACED] if whose else []
     if clean(shot.get("composition")):
         out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
     out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
     out += [line for line in doors if rc4_clip_story.ONE_WAY not in line and rc4_clip_story.LAST_MOMENT not in line]  # how it moves is nothing a picture shows
-    out += [line for d in places or [] if (line := stands(d, places or []))]
+    out += _stands_already(places or [])
+    out += [_held_line(holds)] if holds is not None else []
     out += [REACHING.format(name=h["name"], wears=h["wears"]) for h in hands or []]
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
@@ -419,15 +663,13 @@ def must_be(direction_doc: dict[str, Any] | None, shot_id: str, doors: list[str]
 def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
               beyond: dict[str, dict[str, str]], doors: list[str], objects: list[str] | None = None,
               hands: list[dict[str, Any]] | None = None, close: bool = False, places: list[dict[str, Any]] | None = None,
-              closer: bool = False) -> list[dict[str, Any]]:
+              closer: bool = False, holds: list[dict[str, str]] | None = None, whose: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
     """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back.
     ``close``: the picture is looked at from close by next, which puts right how a door and what stops it touch. A picture
     that was right but for a covered corner was drawn anew from nothing, and worse (shot 3-5, 2026-12-20). ``places``: ``doors_at_end``,
-    asked one fact at a time; ``closer``: the picture is cut closer before it is asked about."""
-    def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
-        return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
-
-    the, clean = rc4_clip_story._the, rc4_clip_story._clean
+    asked one fact at a time; ``closer``: the picture is cut closer before it is asked about. ``holds``: ``held``; None: not asked.
+    ``whose``: ``placed``, each asked for on their own."""
+    ask, the, clean = _ask, rc4_clip_story._the, rc4_clip_story._clean
     shot = rc3_step4_words.shot_of(direction_doc, shot_id)
     ending, moves = clean(shot.get("exit_state")), clean(shot.get("camera_movement"))
     meets = "".join(f" {MEETS}: {m}. A picture with that is a yes, also when only the tip of it touches or the gap is wide."
@@ -437,10 +679,12 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
         leaf = "".join(f" It must also be so: {s}." for line in doors if rc4_clip_story.NEVER_SHUT in line and (s := rc4_clip_story.slants(line)))
         meets = (f"{leaf} How closely a door and what stops it touch is looked at later: what stops it may cover a little of its corner, reach a "
                  "little under it or stand a little away from it. That alone is never a no.")
+    ajar = " and ".join(_this_door(d, places or []) for d in opened(places))
     out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?{meets}", "yes",
                f"show the approved last moment.{leaf}".rstrip(".") if leaf else "show the approved last moment"),
            ask("end_place", f"Compare it with the image “{rc4_clip_story.FIRST_PICTURE}”. Is it the same place from the same camera: the same "
                "walls, floor, light and things, and each door in the same frame, hanging on the same edge? (A door may stand more or less open.)"
+               + (f" (What shows through the opening of {ajar}, and the light that falls through, may differ.)" if ajar else "")
                + (f" The camera has made its approved move by now, and what that changes of the view is right: “{moves}”" if moves else ""),
                "yes", "keep the place and the camera of the first picture")]
     for p in found["people"]:
@@ -463,6 +707,8 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
             door = the(line.split(":")[0])
             out.append(ask("end_shut", f"Is {door} fully shut in its frame, with no gap?", "no", f"{door} is not shut: what stops it keeps a gap open"))
     out += _door_questions(places or [], closer, ask)
+    out += _held_questions(direction_doc, shot_id, holds) if holds is not None else []
+    out += _placed_questions(ending, whose or [])
     return [{"id": f"q{i + 1}", **q} for i, q in enumerate(out)]
 
 

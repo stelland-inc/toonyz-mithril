@@ -68,6 +68,16 @@ PLANNING = "planning (Step 4 blocking)"
 # door. A scene that cannot be walked is left exactly as it is, so the reader after it fails closed as before.
 AGREEMENT = "the loaded scene (one truth per shot)"
 C, W = "app/core/", "app/workers/handlers/"
+
+
+class _Anybody(dict):
+    """A name for everybody."""
+
+    def get(self, key, default=None):
+        return f"Person {key}"
+
+
+_ANYBODY = _Anybody()
 _PLANNED = {"madeBy": "place_plan", "rooms": [], "openings": []}  # a planned place with no door: only the walk is read
 _SEEN = {"ok": True, "view": {"items": []}, "placed": {}, "camera": {}}
 
@@ -120,6 +130,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
     C + "rc4_end_picture.py::doors_at_end": (V2, "calls", "what door_facts gives (test 6D, 2026-12-29)"),
     C + "rc4_end_picture.py::_doors_of_staging": (V2, "sg", "walk, dispatched: a door that moves and is in no approved place (2026-12-29)"),
+    C + "rc4_end_picture.py::held": (V2, "sg", "walk, dispatched: what is in the hands of who the first picture shows (2026-12-30)"),
+    C + "rc4_end_picture.py::placed": (V2, "calls", "what eyes_of and _wears give (test 6E-1, 2026-12-30)"),
     C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
     C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
     C + "rc4_approved_acting.py::_names": (V2, "sg", "names_for_shot, dispatched (2026-12-19)"),
@@ -964,6 +976,9 @@ EXERCISERS = {
     C + "rc4_end_picture.py::doors_at_end":
         lambda e: [rc4_end_picture.doors_at_end(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R", "x": 0.0, "y": 0.0}) for sid in e.shots],
     C + "rc4_end_picture.py::_doors_of_staging": lambda e: [rc4_end_picture._doors_of_staging(_told(e), sid, None) for sid in e.shots],
+    C + "rc4_end_picture.py::held": lambda e: [rc4_end_picture.held(_told(e), sid, _ANYBODY) for sid in e.shots],
+    C + "rc4_end_picture.py::placed": lambda e: [rc4_end_picture.placed({**_told(e), "direction": {**e.direction, "shots": [
+        {**x, "exit_state": "Mina stands by the gate."} for x in _told(e)["direction"]["shots"]]}}, sid, {HOST: "Mina"}) for sid in e.shots],
     C + "rc4_clip_story.py::taken_out_in": lambda e: [rc4_clip_story.taken_out_in(_told(e), sid, "x") for sid in e.shots],
     C + "rc3_frame_prompt.py::now_is": lambda e: [rc3_frame_prompt.now_is(e.doc, sid) for sid in e.shots],
     C + "rc4_approved_acting.py::_names": lambda e: [rc4_approved_acting._names(_told(e), sid) for sid in e.shots],
@@ -1056,6 +1071,8 @@ EXPECTED = {
     C + "rc4_end_picture.py::needed": {"walk"},
     C + "rc4_end_picture.py::doors_at_end": {"walk"},
     C + "rc4_end_picture.py::_doors_of_staging": {"walk"},
+    C + "rc4_end_picture.py::held": {"walk"},
+    C + "rc4_end_picture.py::placed": {"walk"},
     C + "rc4_clip_story.py::taken_out_in": {"walk"},
     C + "rc3_frame_prompt.py::now_is": {"walk"},
     C + "rc4_approved_acting.py::_names": {"names_for_shot"},

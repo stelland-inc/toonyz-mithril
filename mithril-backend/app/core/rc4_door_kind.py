@@ -30,7 +30,7 @@ _OTHER = re.compile(
     r"\b(?:sliding|slides?|slid|pocket|automatic|electric|motori[sz]ed|elevators?|lifts?|escalators?|shutters?|roll(?:er|ing|s|-?up|-?down)?|revolving|rotating|revolves|pivot(?:s|ing)?|"
     r"turnstiles?|bi-?fold(?:ing)?|fold(?:s|ing)?|accordion|concertina|double|twin|two|both|pair\s+of|paired|leaves|leafs|half|halves|split|dutch|stable|french|saloon|batwing|swinging|barn|"
     r"garage|hangar|beaded|overhead|up-and-over|trap-?doors?|hatch(?:es)?|flaps?|drawbridge|portcullis|tent|train|subway|metro|tram|bus|van|lorry|truck|platform|screen\s+doors?|cell|prison|jail|"
-    r"airlock|blast|temple|church|palace|castle|city|cathedral|rails?|tracks?|rollers|wheels|casters|barrier|boom|toll|crossing|torii|canvas|cloth|fabric|vinyl|plastic|"
+    r"airlock|blast|temple|church|palace|castle|city|cathedral|rails?|tracks?|rollers|wheels|casters|barrier|boom|toll|crossing|torii|canvas|cloth|fabric|vinyl|plastic|curtain\s+doors?|"
     r"(?:two|three|four|multi|\d)[- ]?(?:leaf|panel|wing))\b(?!\s+(?:of|vestry))|\btrap\s+doors?\b|"
     r"레일|바퀴|연동|(?:세|네|\d)\s*짝|위로|벽\s*(?:속|안)으로|톨게이트|차단|수문|갑문|홍살문|비닐|캔버스|천\s*(?:으로|문)|거적|"
     r"미닫이|미서기|슬라이[드딩]|자동|전동|엘리베이터|승강기|에스컬레이터|셔터|회전|피벗|접이|접히|폴딩|자바라|아코디언|양여닫|쌍여닫|양문|양쪽|양개|쌍문|두\s*짝|두\s*개|여러|한\s*쌍|반문|차고|격납|"
@@ -57,6 +57,8 @@ def _is_door(part: str) -> bool:
 def kind(*said: str) -> str | None:
     """HINGED, SLIDES or UNSURE of a door by everything written of it (its name, its look); None where none of it names a door."""
     words = [w for x in said if (w := " ".join(str(x or "").split()))]
+    if (one := _as_one(words)) != words and kind(*one) == HINGED:
+        return HINGED
     nouns = [n for w in words if _is_door(n := noun(w))]
     if not nouns:
         return None
@@ -69,6 +71,17 @@ def kind(*said: str) -> str | None:
     if slides:
         return SLIDES if not others else UNSURE
     return HINGED if not others and not any(_SLIDING.search(noun(w)) or _MANY.search(n) for w in words for n in nouns) else UNSURE
+
+
+# The words for a door of two leaves. They are read past: each leaf hangs as a single door does, and how many there are is told and asked by the
+# picture alone ("the office door opposite the double doors" has one, and a "glass door" was drawn with two).
+_PAIR = re.compile(r"\b(?:a\s+)?pair\s+of\s+(?=(?:[\w-]+\s+){0,3}(?:doors|gates)\b)|\b(?:double|twin|paired)\s+(?=(?:[\w-]+\s+){0,3}(?:doors?|gates?)\b)|"
+                   r"\b(?:double|twin|two)[- ]lea(?:f|ves|ved)\s+|\bdouble-(?=(?:doors?|gates?)\b)|\bfrench\s+(?=(?:[\w-]+\s+){0,2}doors?\b)|"
+                   r"(?<![가-힣])[쌍양](?=여닫이)|(?<![가-힣])[쌍양](?=문(?![가-힣]))|두\s*짝(?:짜리|으로\s*된|의)?\s*(?=(?:[가-힣]+\s*){0,2}(?:문|도어|게이트))", re.I)
+
+
+def _as_one(words: list[str]) -> list[str]:
+    return [re.sub(r"\b(door|gate)s\b", r"\1", _PAIR.sub("", w), flags=re.I) if _PAIR.search(w) else w for w in words]
 
 
 def cloth(*said: str) -> bool:
