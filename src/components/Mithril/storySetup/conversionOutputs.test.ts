@@ -48,6 +48,33 @@ describe("rebuildConversionOutputs: the story was just prepared", () => {
     expect(svc.saveStorySplits).toHaveBeenCalledWith("p1", { guidelines: "", parts: [{ text: PREPARED, cliffhangers: [] }] });
   });
 
+  const chaptered = (overrides: Record<string, unknown> = {}) =>
+    prepared({
+      chapters: [{ id: "a", fileName: "1.txt" }, { id: "b", fileName: "2.txt" }],
+      analyzedChapterIds: ["a", "b"],
+      convertedChapters: [{ id: "a", key: "a", url: "https://cdn/a" }, { id: "b", key: "b", url: "https://cdn/b" }],
+      ...overrides,
+    });
+  const byUrl = () => vi.fn(async (url: string) => new Response(url.endsWith("a") ? "A" : "B")) as unknown as typeof fetch;
+
+  it("several chapter files: one part per file, with the part digests (#1209)", async () => {
+    svc.getIdConverter.mockResolvedValue(chaptered());
+    const savePartDigests = vi.fn().mockResolvedValue(undefined);
+    expect(await rebuildConversionOutputs("p1", "completed", { fetchImpl: byUrl(), savePartDigests })).toBe(true);
+    expect(svc.saveStorySplits).toHaveBeenCalledWith("p1", {
+      guidelines: "",
+      parts: [{ text: "A", cliffhangers: [] }, { text: "B", cliffhangers: [] }],
+    });
+    expect(savePartDigests).toHaveBeenCalledWith("p1", [{ id: "a", text: "A" }, { id: "b", text: "B" }]);
+  });
+
+  it("several chapter files changed since the analysis: writes nothing", async () => {
+    svc.getIdConverter.mockResolvedValue(chaptered({ analyzedChapterIds: ["a"] }));
+    expect(await rebuildConversionOutputs("p1", "completed", { fetchImpl: byUrl() })).toBe(false);
+    expect(svc.saveStorySplits).not.toHaveBeenCalled();
+    expect(svc.saveChapter).not.toHaveBeenCalled();
+  });
+
   it("a novel: writes the chapter text and no part (episodes are made in Story setup)", async () => {
     svc.getIdConverter.mockResolvedValue(prepared({ uploadType: "novel" }));
     expect(await rebuildConversionOutputs("p1", "completed", { fetchImpl: textResponse(PREPARED) })).toBe(true);

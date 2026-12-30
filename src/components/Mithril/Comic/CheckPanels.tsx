@@ -182,7 +182,7 @@ export function CheckPanels({ pages, panelsOf, roster, disabled, onChange, onRen
                     <Button type="button" variant="ghost" size="icon" disabled={i === panel.lines.length - 1} onClick={() => move(i, 1)} aria-label={t('rc3_comic_move_down')}>
                       <ArrowDown className="h-4 w-4" />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" onClick={() => save(markChecked({ ...panel, lines: panel.lines.filter((_, j) => j !== i) }))} aria-label={t('rc3_comic_remove_line')}>
+                    <Button type="button" variant="ghost" size="icon" onClick={() => edit({ lines: panel.lines.filter((_, j) => j !== i) })} aria-label={t('rc3_comic_remove_line')}>
                       <X className="h-4 w-4" />
                     </Button>
                   </div>

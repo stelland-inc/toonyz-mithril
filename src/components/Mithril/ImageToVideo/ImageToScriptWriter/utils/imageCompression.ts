@@ -108,6 +108,22 @@ export function compressBase64Image(
   });
 }
 
+/** Most base64 characters of pictures in one request; the rest of Vercel's 4.5MB is for the text. */
+const MAX_REQUEST_IMAGES = 4_000_000;
+
+/**
+ * Panel crops (base64) for one request, shrunk only when together with `used` (the characters of other pictures in the
+ * request) they are over the limit.
+ */
+export async function fitCrops(crops: string[], used = 0): Promise<string[]> {
+  let fitted = crops;
+  for (const maxWidth of [1000, 700, 450, 300]) {
+    if (used + fitted.reduce((sum, crop) => sum + crop.length, 0) <= MAX_REQUEST_IMAGES) break;
+    fitted = await Promise.all(crops.map((crop) => compressBase64Image(crop, maxWidth, 0.8)));
+  }
+  return fitted;
+}
+
 /**
  * Check if a string is a URL
  */

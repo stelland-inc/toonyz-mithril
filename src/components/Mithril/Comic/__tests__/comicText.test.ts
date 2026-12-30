@@ -54,6 +54,21 @@ describe('checkAgainstReading (D7)', () => {
   });
 });
 
+describe('checkAgainstReading: repeated and contained lines', () => {
+  const missed = (texts: string[], reading: string) =>
+    checkAgainstReading(texts.map((text) => ({ kind: 'speech', speakerId: 'C1', text })), reading).missedWords;
+
+  it('finds a repeated line that came back once', () => {
+    const reading = 'DIALOGUE: A: No\nDIALOGUE: B: No';
+    expect(missed(['No'], reading)).toBe(true);
+    expect(missed(['No', 'No'], reading)).toBe(false);
+  });
+
+  it('passes a short line that is also part of a longer one', () => {
+    expect(missed(['No', 'No way'], 'DIALOGUE: A: No way\nDIALOGUE: B: No')).toBe(false);
+  });
+});
+
 describe('matchPanels and mergeRoster', () => {
   const edited = panel({ box: [0, 0, 100, 100], edited: true, lines: [{ kind: 'narration', text: 'a', check: false }] });
 
@@ -65,6 +80,10 @@ describe('matchPanels and mergeRoster', () => {
     const [moved] = matchPanels([edited], [[0, 0, 110, 100]]);
     expect(moved).toMatchObject({ box: [0, 0, 110, 100], lines: [{ text: 'a', check: true }] });
     expect(matchPanels([panel({})], [[0, 0, 110, 100]])).toEqual([undefined]);
+    // A panel with only an action has no line to mark.
+    const [silent] = matchPanels([panel({ edited: true, action: 'a' })], [[0, 0, 110, 100]]);
+    expect(needsCheck(silent!)).toBe(true);
+    expect(needsCheck(markChecked(silent!))).toBe(false);
   });
 
   it('adds only new people and never renames anyone', () => {

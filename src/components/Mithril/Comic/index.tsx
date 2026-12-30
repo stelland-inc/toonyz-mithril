@@ -176,6 +176,7 @@ export default function ComicStep() {
       const result = await readEpisode({
         projectId,
         pages: only.filter((p) => p.status === 'completed' && p.panels.length),
+        episodeTexts: episodePages.flatMap((p) => p.panels.map((panel) => panel.storyboard?.text ?? '')),
         apiKey: customApiKey,
         redo,
         transcribe: (pageIds) => splitter.analyzeScriptAll({ pageIds, skipTranscribed: true }),

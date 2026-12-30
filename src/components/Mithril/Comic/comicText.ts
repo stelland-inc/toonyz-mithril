@@ -20,7 +20,7 @@ export interface ComicPanel {
   lines: ComicLine[];
   edited: boolean;
   leftOut: boolean;
-  missedWords?: boolean; // the reading has words no line contains (D7)
+  missedWords?: boolean; // the reading has words no line contains (D7), or the box changed under an edited text
 }
 
 export interface RosterEntry {
@@ -68,7 +68,9 @@ export function checkAgainstReading(
   });
   // Joined first: a sentence can wrap over two lines of the reading.
   let left = squash(readWords(reading).join(''));
-  for (const line of lines) if (squash(line.text)) left = left.split(squash(line.text)).join('');
+  // One occurrence per line, longest first: a word said twice needs two lines, and "No" never cuts into "No way".
+  const said = lines.map((line) => squash(line.text)).filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const words of said) left = left.replace(words, ' ');
   return { lines: checked, missedWords: /[\p{L}\p{N}]/u.test(left) };
 }
 
@@ -85,7 +87,7 @@ export function matchPanels(saved: ComicPanel[], boxes: number[][]): (ComicPanel
     boxes.forEach((box, i) => {
       if (!matched[i] && iou(panel.box, box) > (best < 0 ? 0.5 : iou(panel.box, boxes[best]))) best = i;
     });
-    if (best >= 0) matched[best] = { ...panel, box: boxes[best], lines: panel.lines.map((l) => ({ ...l, check: true })) };
+    if (best >= 0) matched[best] = { ...panel, box: boxes[best], missedWords: true, lines: panel.lines.map((l) => ({ ...l, check: true })) };
   }
   return matched;
 }

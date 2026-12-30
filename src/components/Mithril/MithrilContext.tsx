@@ -23,6 +23,7 @@ import { useVideoStoryboardProject } from "@/lib/rc3/rc3VideoStoryboard";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { followsSavedSettingsLive, settingsFromServer } from "./storySetup/settingsLive";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
+import { addComicPartDigests } from "./services/firestore/comic";
 import { useConversionOutputsRebuild } from "./storySetup/useConversionOutputsRebuild";
 import { canonicalJson, type SourceState } from "./Rc3Script/utils/sourceVersion";
 import { sha256Hex } from "@/lib/digest";
@@ -1400,6 +1401,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     loaded: storySetupSnapshot.loaded,
     step: storySetupSnapshot.status?.step ?? null,
     onRebuilt: refreshStorySplit,
+    savePartDigests: isRc3ComicProjectType(projectType) ? addComicPartDigests : undefined,
   });
 
   // The digest RC3 records for a run's source (sha256 of the part text), for every current part.

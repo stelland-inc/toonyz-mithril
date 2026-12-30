@@ -32,7 +32,7 @@ import {
   uploadI2VPageImage,
   uploadI2VPanelImage,
 } from '../../services/s3/images';
-import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
+import { compressImage, fitCrops } from '../ImageToScriptWriter/utils/imageCompression';
 import type { CameraComposition } from '../ImageToScriptWriter/types';
 import { usePanelSplitterOrchestrator, PanelSplitterJobUpdate } from './usePanelSplitterOrchestrator';
 import {
@@ -1283,12 +1283,15 @@ export function useImageSplitter() {
       img.onload = () => {
         try {
           const [ymin, xmin, ymax, xmax] = box_2d;
+          // The stored page can be smaller than the uploaded one `width` and `height` describe.
+          const sourceWidth = img.naturalWidth || width;
+          const sourceHeight = img.naturalHeight || height;
 
           // Convert from 0-1000 scale to pixel coordinates
-          const cropX = (xmin / 1000) * width;
-          const cropY = (ymin / 1000) * height;
-          const cropWidth = ((xmax - xmin) / 1000) * width;
-          const cropHeight = ((ymax - ymin) / 1000) * height;
+          const cropX = (xmin / 1000) * sourceWidth;
+          const cropY = (ymin / 1000) * sourceHeight;
+          const cropWidth = ((xmax - xmin) / 1000) * sourceWidth;
+          const cropHeight = ((ymax - ymin) / 1000) * sourceHeight;
 
           // Create canvas and crop
           const canvas = document.createElement('canvas');
@@ -1892,6 +1895,7 @@ export function useImageSplitter() {
               })
             )
           : [];
+        const fittedCrops = await fitCrops(panelCrops.map((c) => c.image), base64Data.length);
 
         // Call API to analyze storyboard
         // Send numeric labels (1, 2, 3...) to match what AI returns
@@ -1901,7 +1905,7 @@ export function useImageSplitter() {
           body: JSON.stringify({
             image: base64Data,
             panels: page.panels.map((_, idx) => ({ label: String(idx + 1) })),
-            panelCrops,
+            panelCrops: panelCrops.map((c, idx) => ({ ...c, image: fittedCrops[idx] })),
             apiKey: customApiKey,
             isNsfw,
           }),
@@ -2042,14 +2046,11 @@ export function useImageSplitter() {
         page.width,
         page.height
       );
-      const panelCrops = [
-        {
-          label,
-          image: croppedPanelBase64.includes(',')
-            ? croppedPanelBase64.split(',')[1]
-            : croppedPanelBase64,
-        },
-      ];
+      const [image] = await fitCrops(
+        [croppedPanelBase64.includes(',') ? croppedPanelBase64.split(',')[1] : croppedPanelBase64],
+        base64Data.length
+      );
+      const panelCrops = [{ label, image }];
 
       const response = await fetch('/api/manga/analyze-storyboard', {
         method: 'POST',

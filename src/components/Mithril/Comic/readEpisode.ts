@@ -2,6 +2,7 @@
 import { getComic, getComicPages, saveComic, saveComicPage } from '../services/firestore/comic';
 import { recordPromptProvenance } from '../services/firestore/promptProvenance';
 import type { MangaPage, MangaPanel } from '../ImageToVideo/ImageSplitter/types';
+import { fitCrops } from '../ImageToVideo/ImageToScriptWriter/utils/imageCompression';
 import { checkAgainstReading, comicLanguage, matchPanels, mergeRoster, type ComicPanel, type LineKind, type RosterEntry } from './comicText';
 
 const ROSTER_WINDOW = 12;
@@ -9,6 +10,8 @@ const ROSTER_WINDOW = 12;
 export interface ReadEpisodeInput {
   projectId: string;
   pages: MangaPage[]; // the episode's pages only, panels already found
+  /** The whole episode's readings: one page without words does not show the comic's language. */
+  episodeTexts: string[];
   apiKey?: string;
   /** Panels a person asked to have read again, as `${pageId}:${index}`; other edited panels are never overwritten. */
   redo?: string[];
@@ -41,7 +44,10 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<ReadEpisodeR
   const unread = input.pages.filter((p) => p.panels.some((panel) => !panel.storyboard?.text)).map((p) => p.id);
   const read = unread.length ? await input.transcribe(unread) : {};
   const failed: string[] = [];
-  const language = comicLanguage(input.pages.flatMap((p) => (read[p.id] ?? p.panels).map((panel) => panel.storyboard?.text ?? '')));
+  const language = comicLanguage([
+    ...input.episodeTexts,
+    ...input.pages.flatMap((p) => (read[p.id] ?? p.panels).map((panel) => panel.storyboard?.text ?? '')),
+  ]);
 
   // What each page still needs.
   const todo = input.pages.flatMap((page) => {
@@ -57,47 +63,65 @@ export async function readEpisode(input: ReadEpisodeInput): Promise<ReadEpisodeR
   });
 
   const crops = new Map<string, string>();
-  for (const { page, panels } of todo) {
-    await Promise.all(panels.map(async (panel, i) => {
-      crops.set(`${page.id}:${i}`, base64(await input.crop(page.previewUrl, panel.box_2d, page.width!, page.height!)));
-    }));
+  const cropped: typeof todo = [];
+  for (const item of todo) {
+    const { page, panels } = item;
+    try {
+      await Promise.all(panels.map(async (panel, i) => {
+        crops.set(`${page.id}:${i}`, base64(await input.crop(page.previewUrl, panel.box_2d, page.width!, page.height!)));
+      }));
+      cropped.push(item);
+    } catch (error) {
+      console.error(`[comic] could not crop the panels of page ${page.id}:`, error);
+      failed.push(page.id);
+    }
   }
 
   // One roster for the project, passed on window by window (D19).
   let roster = comic.roster;
   const inRoster = new Set(roster.map((r) => r.id));
   const assigned = new Map<string, string[]>();
-  const wantedPanels = todo.flatMap(({ page, panels, wanted }) =>
+  const wantedPanels = cropped.flatMap(({ page, panels, wanted }) =>
     wanted.map((i) => ({ panel_id: `${page.id}:${i}`, pageId: page.id, box: panels[i].box_2d, script_text: panels[i].storyboard!.text })),
   );
   for (let start = 0; start < wantedPanels.length; start += ROSTER_WINDOW) {
     const window = wantedPanels.slice(start, start + ROSTER_WINDOW);
-    const result = await post('/api/manga/extract-characters', {
-      apiKey,
-      roster_so_far: roster.map((r) => ({ id: r.id, name: r.name, description: r.description, reference_panel_id: `${r.referencePageId}:0` })),
-      panels: window.map((p) => ({ panel_id: p.panel_id, crop_image: crops.get(p.panel_id), script_text: p.script_text })),
-    });
-    await recordPromptProvenance(projectId, result.promptProvenance);
-    roster = mergeRoster(roster, (result.roster as Array<{ id: string; name: string; description: string; reference_panel_id: string }>).map((r): RosterEntry => {
-      const reference = wantedPanels.find((p) => p.panel_id === r.reference_panel_id) ?? window[0];
-      return { id: r.id, name: r.name, description: r.description, referencePageId: reference.pageId, referenceBox: reference.box };
-    }));
-    for (const a of result.panel_assignments) assigned.set(a.panel_id, a.character_ids);
+    try {
+      const images = await fitCrops(window.map((p) => crops.get(p.panel_id)!));
+      const result = await post('/api/manga/extract-characters', {
+        apiKey,
+        roster_so_far: roster.map((r) => ({ id: r.id, name: r.name, description: r.description, reference_panel_id: `${r.referencePageId}:0` })),
+        panels: window.map((p, i) => ({ panel_id: p.panel_id, crop_image: images[i], script_text: p.script_text })),
+      });
+      await recordPromptProvenance(projectId, result.promptProvenance);
+      roster = mergeRoster(roster, (result.roster as Array<{ id: string; name: string; description: string; reference_panel_id: string }>).map((r): RosterEntry => {
+        const reference = wantedPanels.find((p) => p.panel_id === r.reference_panel_id) ?? window[0];
+        return { id: r.id, name: r.name, description: r.description, referencePageId: reference.pageId, referenceBox: reference.box };
+      }));
+      for (const a of result.panel_assignments) assigned.set(a.panel_id, a.character_ids);
+    } catch (error) {
+      const pageIds = [...new Set(window.map((p) => p.pageId))];
+      console.error(`[comic] could not find the characters of pages ${pageIds.join(', ')}:`, error);
+      failed.push(...pageIds.filter((id) => !failed.includes(id)));
+    }
   }
-  if (todo.length) await saveComic(projectId, { roster });
+  if (cropped.length) await saveComic(projectId, { roster });
 
   const pages: Record<string, ComicPanel[]> = {};
-  for (const [done, { page, panels, kept, wanted }] of todo.entries()) {
-    input.onProgress?.(done, todo.length);
+  for (const [done, { page, panels, kept, wanted }] of cropped.entries()) {
+    if (failed.includes(page.id)) continue;
+    input.onProgress?.(done, cropped.length);
     try {
       const image = await input.annotate(page);
       if (!image) throw new Error('the page picture could not be loaded');
+      const pageImage = base64(image);
+      const images = await fitCrops(panels.map((_, i) => crops.get(`${page.id}:${i}`)!), pageImage.length);
       const result = await post('/api/manga/name-speakers', {
         apiKey,
-        image: base64(image),
+        image: pageImage,
         language: language === 'ko' ? 'Korean' : 'English',
         characters: roster.map(({ id, name, description }) => ({ id, name, description })),
-        panels: panels.map((p, i) => ({ crop: crops.get(`${page.id}:${i}`), reading: p.storyboard!.text })),
+        panels: panels.map((p, i) => ({ crop: images[i], reading: p.storyboard!.text })),
       });
       await recordPromptProvenance(projectId, result.promptProvenance);
 

@@ -16,32 +16,37 @@ const page = (id: string) => ({
   panels: [{ id: 'panel_0', box_2d: [0, 0, 500, 500], storyboard: { text: 'DIALOGUE: x: hi' } }],
 });
 const input = (ids: string[]): ReadEpisodeInput => ({
-  projectId: 'p', pages: ids.map(page),
+  projectId: 'p', pages: ids.map(page), episodeTexts: [],
   transcribe: vi.fn(async () => ({})),
   annotate: async (p) => `data:image/jpeg;base64,${p.id}`,
   crop: async () => 'data:image/jpeg;base64,crop',
 });
 
 let failing = '';
+let failingPanel = '';
 let name = 'Minjun';
 const calls: string[] = [];
+let language = '';
 
 beforeEach(() => {
   store.comic = { episodes: [], roster: [] };
   store.pages = {};
   failing = '';
+  failingPanel = '';
   name = 'Minjun';
   calls.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
     const body = JSON.parse(init.body);
     calls.push(url.split('/').pop()!);
     if (url.endsWith('extract-characters')) {
+      if (body.panels[0].panel_id === failingPanel) return Response.json({ error: 'x' }, { status: 500 });
       return Response.json({
         success: true,
         roster: [{ id: 'C1', name, description: 'd', reference_panel_id: body.panels[0].panel_id }],
         panel_assignments: body.panels.map((p: { panel_id: string }) => ({ panel_id: p.panel_id, character_ids: ['C1'] })),
       });
     }
+    language = body.language;
     if (body.image === failing) return Response.json({ error: 'x' }, { status: 500 });
     return Response.json({
       success: true,
@@ -61,6 +66,29 @@ describe('readEpisode (R4, R5)', () => {
     calls.length = 0;
     expect(await readEpisode(input(['a', 'b', 'c']))).toMatchObject({ failed: [] });
     expect(calls).toEqual(['extract-characters', 'name-speakers']);
+  });
+
+  it('keeps the other pages when one cannot be cropped', async () => {
+    const crop = async (url: string) => {
+      if (url === 'b') throw new Error('gone');
+      return 'data:image/jpeg;base64,crop';
+    };
+    expect(await readEpisode({ ...input(['a', 'b', 'c']), crop })).toMatchObject({ failed: ['b'] });
+    expect(Object.keys(store.pages)).toEqual(['a', 'c']);
+  });
+
+  it('keeps the other pages when one character request fails', async () => {
+    failingPanel = 'p12:0'; // the second request of 12 panels
+    const ids = Array.from({ length: 14 }, (_, i) => `p${i}`);
+    expect(await readEpisode(input(ids))).toMatchObject({ failed: ['p12', 'p13'] });
+    expect(Object.keys(store.pages)).toEqual(ids.slice(0, 12));
+  });
+
+  it("reads a page without the comic's words in the episode's language", async () => {
+    await readEpisode(input(['a']));
+    expect(language).toBe('English');
+    await readEpisode({ ...input(['a']), redo: ['a:0'], episodeTexts: ['DIALOGUE: x: 어디 가?'] });
+    expect(language).toBe('Korean');
   });
 
   it('never overwrites an edited panel unless asked', async () => {
