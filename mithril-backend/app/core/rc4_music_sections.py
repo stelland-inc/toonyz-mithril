@@ -686,7 +686,8 @@ def _by_feeling(song: dict[str, Any], key: str, named: list[str]) -> tuple[str, 
         lasts[part["feeling"]] = lasts.get(part["feeling"], 0.0) + part["end"] - part["start"]
     feeling = max(lasts, key=lambda f: (f != feelings_of.MOMENT, lasts[f]))
     own = feelings_of.FEELINGS[feeling]
-    return feeling, [f"in {key} {own.mode}", own.tempo, f"led by {max(dict.fromkeys(named), key=named.count) if named else own.lead}"]
+    still = any(feelings_of.FEELINGS[f].tempo == feelings_of.STILL for f in lasts)  # one tempo is said for the whole song
+    return feeling, [f"in {key} {own.mode}", feelings_of.STILL if still else own.tempo, f"led by {max(dict.fromkeys(named), key=named.count) if named else own.lead}"]
 
 
 def _kind(part: dict[str, Any]) -> str:

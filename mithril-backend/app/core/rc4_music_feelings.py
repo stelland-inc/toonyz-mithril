@@ -39,6 +39,7 @@ class Feeling(NamedTuple):
 
 
 STILL = "slow and free, no steady beat"
+PULSE = ("steady pulse", "repeating short strokes", "driving rhythm")  # what a feeling without a beat came back with all the same
 NO_FIGHT = ("drums", "percussion", "marching rhythm", "battle music", "epic trailer music", "brass", "full orchestra")
 FEELINGS: dict[str, Feeling] = {
     "battle": Feeling(
@@ -68,7 +69,7 @@ FEELINGS: dict[str, Feeling] = {
         "holds tighter and quieter, never louder", NO_FIGHT),
     "mystery": Feeling(
         "Something strange that the viewer wants to understand: a riddle, a sign, magic at its first glimpse. More curious than afraid.",
-        "Mystery", "about 66 BPM, floating", "minor", "a harp and soft bells",
+        "Mystery", STILL, "minor", "a harp and soft bells",
         ("a question left open", "a few clear notes far apart", "a light shimmer behind them"),
         "the shimmer widens, the question stays open", ("drums", "battle music", "epic trailer music", "sad piano", "cheerful")),
     "shock": Feeling(
@@ -163,7 +164,8 @@ def near(a: str, b: str) -> bool:
 def never(feeling: str, moods: list[str], full: bool = False) -> tuple[str, ...]:
     """What the feeling's music must not have, without what an approved note asks for."""
     back = [words for style, words in _WHAT_A_NOTE_NAMES if any(style.search(m) for m in moods) or (full and style.search("grand"))]
-    return tuple(x for x in FEELINGS[feeling].never if not any(words.search(x) for words in back))
+    own = FEELINGS[feeling]
+    return tuple(x for x in (*own.never, *(PULSE if own.tempo == STILL else ())) if not any(words.search(x) for words in back))
 
 
 def styles(feeling: str, tension: int, faint: bool = False) -> list[str]:

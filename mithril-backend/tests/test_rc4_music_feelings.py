@@ -297,3 +297,11 @@ def test_a_feeling_without_a_melody_is_not_asked_for_a_theme(feeling):
     for chunk in m.composition({"start": 0.0, "length": 9.0, "kind": feeling, "feeling": True, "parts": [part]}, [])["chunks"]:
         recurring = any("recurring theme" in x for x in chunk["positive_styles"])
         assert recurring != ("melody" in chunk["negative_styles"])
+
+
+def test_a_song_with_a_feeling_without_a_beat_is_asked_for_no_beat_anywhere():
+    for kinds, still in ((["shock", "mystery"], True), (["loss", "shock"], True), (["battle", "chase"], False)):
+        (piece,) = _pieces(kinds)
+        assert (f.STILL in piece["identity"]) == still
+        assert all(("steady pulse" in c["negative_styles"]) == (f.FEELINGS[k].tempo == f.STILL)
+                   for k, c in zip(kinds, m.composition(piece, piece["identity"])["chunks"], strict=False))
