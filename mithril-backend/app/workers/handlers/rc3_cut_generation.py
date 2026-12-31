@@ -45,6 +45,7 @@ from app.core import (
     rc4_final_mix,
     rc4_first_frame_voice,
     rc4_music_sections,
+    rc4_music_theme,
     rc4_sound_plan,
     rc4_story_music,
     story_position,
@@ -1323,11 +1324,14 @@ def _sections(direction_doc: dict[str, Any] | None, run_doc: dict[str, Any], req
     lines = [rc4_music_sections.line_times(_dialogue_timing(item, (clips_by_shot or {}).get(item["shot_id"])),
                                            clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate))
              for item, clip in zip(requested, cut_clips, strict=True)]
-    return rc4_music_sections.score(direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
-                                    [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
-                                    lines, project_id=project_id, heard=heard,
-                                    **({"songs": True} if get_settings().rc4_music_songs_enabled else {}),
-                                    **({"longest": rc4_music_sections.LONGEST_QUIET_SEC} if _plan_on() else {}))
+    found = rc4_music_sections.score(direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
+                                     [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
+                                     lines, project_id=project_id, heard=heard,
+                                     **({"songs": True} if get_settings().rc4_music_songs_enabled else {}),
+                                     **({"longest": rc4_music_sections.LONGEST_QUIET_SEC} if _plan_on() else {}))
+    if found and get_settings().rc4_music_theme_enabled and get_settings().rc4_music_songs_enabled:
+        found = {**found, "pieces": rc4_music_theme.linked(found["pieces"], found["silent"])}
+    return found
 
 
 def _plan_on() -> bool:

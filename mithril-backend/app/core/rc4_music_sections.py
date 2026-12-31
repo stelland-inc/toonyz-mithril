@@ -775,5 +775,6 @@ def report(found: dict[str, Any]) -> dict[str, Any]:
             "silences": [{"startSec": round(g["start"], 2), "endSec": round(g["end"], 2)} for g in found["silent"]],
             "pieces": [{"startSec": round(p["start"], 2), "lengthSec": round(p["length"], 2),
                         **({"kind": p["kind"], "identity": p["identity"]} if p.get("identity") else {}),
+                        **({"theme": "home" if p["theme"]["home"] else p["theme"]["says"]} if p.get("theme") else {}),
                         "parts": [{"startSec": round(p["start"] + x["start"], 2), "tension": x["tension"], "moods": x["moods"],
                                    **({"rest": True} if x["rest"] else {})} for x in p["parts"]]} for p in found["pieces"]]}

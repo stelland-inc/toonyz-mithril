@@ -1987,6 +1987,11 @@ class Settings(BaseSettings):
     # instrument. Needs rc4_music_sections_enabled. The same price per second. Off: byte-identical
     # (tests/test_rc4_music_sections.py).
     rc4_music_songs_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_music_theme.py): one theme through the songs of a cut. One song is its home and states it; every other is
+    # made with a piece of it to listen to (the provider's conditioning_ref) and is told what the theme does there. A home song
+    # the provider no longer keeps is sent back to it once, at the price of making it. Where that fails the song is made without
+    # it and the cut says so. Needs rc4_music_songs_enabled. Off: byte-identical (tests/test_rc4_music_theme.py).
+    rc4_music_theme_enabled: bool = False
     # Owner, 2026-12-31 (app/core/rc4_final_mix.py): the cut's last mix, in one pass. Each line is measured and brought to one
     # loudness (half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
     # the voices, the music steps back under a line (further under a soft one, and comes back slowly), a little of the place stays in a

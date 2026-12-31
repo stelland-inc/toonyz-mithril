@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.core import rc4_music_sections, rc4_story_music, video_cut
+from app.core import rc4_music_sections, rc4_music_theme, rc4_story_music, video_cut
 from app.core.http_retry import send_with_retries
 from app.core.rate_limiter import distributed_rate_limit
 from app.services import cost_ledger, s3
@@ -50,7 +50,19 @@ def music_length(length_sec: float) -> int:
     return max(MUSIC_MIN_SEC, min(MUSIC_MAX_SEC, math.ceil(length_sec)))
 
 
+class ProviderRefusedError(RuntimeError):
+    """An answer of the provider that is not the sound asked for."""
+
+    def __init__(self, path: str, status: int, text: str) -> None:
+        super().__init__(f"ElevenLabs {path} answered {status}: {text[:200]}")
+        self.status, self.text = status, text
+
+
 async def _post(path: str, body: dict[str, Any], api_key: str) -> bytes:
+    return (await _answer(path, body, api_key)).content
+
+
+async def _answer(path: str, body: dict[str, Any], api_key: str) -> httpx.Response:
     # Audio V0: the shared ElevenLabs slot (the account's concurrency cap) and retries.
     async with distributed_rate_limit("elevenlabs"):
         async with httpx.AsyncClient(timeout=TIMEOUT_SEC) as client:
@@ -64,8 +76,8 @@ async def _post(path: str, body: dict[str, Any], api_key: str) -> bytes:
                 f"ElevenLabs {path}",
             )
     if response.status_code != 200:
-        raise RuntimeError(f"ElevenLabs {path} answered {response.status_code}: {response.text[:200]}")
-    return response.content
+        raise ProviderRefusedError(path, response.status_code, response.text)
+    return response
 
 
 async def render_bed(prompt: str, api_key: str) -> bytes:
@@ -96,6 +108,26 @@ async def render_music(prompt: str, length_sec: int, api_key: str) -> bytes:
 async def render_score(composition_plan: dict[str, Any], api_key: str) -> bytes:
     """One piece from its parts, each with its styles and exact length (``rc4_story_music.composition``)."""
     return await _post("/music", {"composition_plan": composition_plan, "model_id": rc4_story_music.MODEL}, api_key)
+
+
+async def render_home(composition_plan: dict[str, Any], api_key: str) -> tuple[bytes, str | None]:
+    """``render_score``, kept by the provider so other songs can listen to it: the file and its song id."""
+    response = await _answer("/music", {"composition_plan": composition_plan, "model_id": rc4_story_music.MODEL, "store_for_inpainting": True},
+                             api_key)
+    return response.content, response.headers.get("song-id")
+
+
+async def send_song(path: str, api_key: str) -> str:
+    """A finished song sent back to the provider to be listened to; it costs what making it does. Its song id."""
+    data = await asyncio.to_thread(_read, path)
+    async with distributed_rate_limit("elevenlabs"):
+        async with httpx.AsyncClient(timeout=TIMEOUT_SEC) as client:
+            response = await send_with_retries(
+                lambda: client.post(f"{ELEVENLABS_API}/music/upload", headers={"xi-api-key": api_key},
+                                    files={"file": ("theme.mp3", data, "audio/mpeg")}), "ElevenLabs /music/upload")
+    if response.status_code != 200:
+        raise ProviderRefusedError("/music/upload", response.status_code, response.text)
+    return response.json()["song_id"]
 
 
 async def _cached(key: str) -> bytes | None:
@@ -162,7 +194,7 @@ async def lay_sound(
     if skipped_music:
         report["musicSkipped"] = {"cues": skipped_music, "reason": "music_bed"}
 
-    async def fetch(kind: str, prompt: str, length: float) -> str:
+    async def fetch(kind: str, prompt: str, length: float, make: Any = None) -> str:
         key = cache_key(project_id, kind, prompt, length)
         if key in files:
             return files[key]
@@ -170,7 +202,10 @@ async def lay_sound(
         if data is None:
             if not api_key:
                 raise RuntimeError("no ElevenLabs API key configured")
-            if kind == "bed":
+            if make is not None:
+                data = await make()
+                cost = length * settings.rc3_music_usd_per_sec
+            elif kind == "bed":
                 data = await render_bed(prompt, api_key)
                 cost = BED_SEC * settings.rc3_sound_effect_usd_per_sec
             elif kind == "effect":
@@ -200,6 +235,7 @@ async def lay_sound(
         files[key] = path
         return path
 
+    theme = _Theme(project_id, api_key, job, fetch, report)
     layers = []
     told = rc4_story_music if shared is None else rc4_music_sections
     for bed in laid["beds"]:
@@ -218,13 +254,20 @@ async def lay_sound(
                 if until - since > 0.1:
                     layers.append(video_cut.SoundLayer(path, since, until - since, video_cut.BED_VOLUME, loop=True, fade=gap["out"],
                                                        fade_out=gap["in"], source_start=since - bed["start"], kind="room"))
+    home = next((p for p in pieces or [] if (p.get("theme") or {}).get("home")), None) if laid["music"] else None
+    if home is not None:  # first: the others listen to it
+        shares = home.get("identity") or shared or []
+        await theme.begin(rc4_music_theme.stated(rc4_music_sections.composition(home, shares), shares))
     for piece in laid["music"] if pieces is not None else []:
         spans = told.spans(piece, silent or [])
         if not spans:
             continue  # silent from its start to its end: nothing is bought
         score = rc4_story_music.composition(piece, **({"clip": True} if get_settings().rc4_music_per_clip_enabled else {})) \
             if shared is None else rc4_music_sections.composition(piece, piece.get("identity") or shared)
-        path = await fetch("score", json.dumps(score, sort_keys=True), rc4_story_music.length_sec(score))
+        if home is not None and piece.get("theme"):
+            path = theme.path if piece is home else await theme.song(score, piece["theme"])
+        else:
+            path = await fetch("score", json.dumps(score, sort_keys=True), rc4_story_music.length_sec(score))
         layers.extend(
             video_cut.SoundLayer(path, span["start"], span["length"], video_cut.MUSIC_VOLUME, music=True,
                                  fade=span["fade"], fade_out=span.get("fade_out"), source_start=span["from"])
@@ -250,6 +293,87 @@ async def lay_sound(
     if effects is not None:
         report["effects"] = sum(x.kind == "made" for x in layers)
     return layers, report
+
+
+class _NotLinkedError(RuntimeError):
+    """The provider made no song with the theme to listen to."""
+
+
+class _Theme:
+    """The songs of a cut that share one theme (``rc4_music_theme``): the home song is made and kept first, and the others listen
+    to it. A song is cached by what it listens to, not by the provider's id of it, so a home sent again buys nothing again."""
+
+    def __init__(self, project_id: str, api_key: str, job: Any, fetch: Any, report: dict[str, Any]) -> None:
+        self.project_id, self.api_key, self.job, self.fetch, self.report = project_id, api_key, job, fetch, report
+        self.song_id: str | None = None
+        self.sent = False
+
+    async def begin(self, plan: dict[str, Any]) -> None:
+        prompt, self.length = json.dumps(plan, sort_keys=True), rc4_story_music.length_sec(plan)
+        self.key, self.range = cache_key(self.project_id, "score", prompt, self.length), rc4_music_theme.home_range(plan)
+        self.report["theme"] = {"linked": 0, "alone": 0, "sent": False}
+
+        async def make() -> bytes:
+            data, self.song_id = await render_home(plan, self.api_key)
+            await self._keep()
+            return data
+
+        self.path = await self.fetch("score", prompt, self.length, make)
+
+    async def _keep(self) -> None:
+        if self.song_id:
+            try:
+                await s3.upload_binary_object(f"{self.key}.song.json", json.dumps({"song_id": self.song_id}).encode(), content_type="application/json")
+            except Exception:
+                logger.warning("[RC3-SOUND] the id of the theme's song was not kept", exc_info=True)
+
+    async def _id(self) -> str:
+        if self.song_id is None and not self.sent:
+            kept = await _cached(f"{self.key}.song.json")
+            self.song_id = json.loads(kept).get("song_id") if kept else None
+        return self.song_id or await self._send()
+
+    async def _send(self) -> str:
+        """Once in a cut at most: it is paid."""
+        if self.sent:
+            raise RuntimeError("the provider does not keep the theme's song")
+        self.sent = self.report["theme"]["sent"] = True
+        self.song_id = await send_song(self.path, self.api_key)
+        cost = self.length * get_settings().rc3_music_usd_per_sec
+        with ledger_scope(cost_ledger.job_record(self.job, provider="elevenlabs", model=None, task="sound_theme", cost_usd=cost,
+                                                 estimated=True, seconds=self.length, source="rc3_sound")):
+            await book_rc3_cost(self.job, "elevenlabs", cost, estimated=True)
+        self.report["costUsd"] = round(self.report["costUsd"] + cost, 4)
+        await self._keep()
+        return self.song_id
+
+    async def song(self, plan: dict[str, Any], theme: dict[str, Any]) -> str:
+        plan, length = rc4_music_theme.said(plan, theme["says"]), rc4_story_music.length_sec(plan)
+
+        async def make() -> bytes:
+            def asked(song_id: str) -> dict[str, Any]:
+                return rc4_music_theme.listening(plan, song_id, self.range, theme["strength"])
+
+            try:
+                try:
+                    return await render_score(asked(await self._id()), self.api_key)
+                except ProviderRefusedError as exc:
+                    if self.sent or not (exc.status == 404 or exc.status in (400, 422) and "song" in exc.text.lower()):
+                        raise
+                    return await render_score(asked(await self._send()), self.api_key)  # it no longer keeps the song
+            except Exception as exc:
+                raise _NotLinkedError(str(exc)) from exc
+
+        listens = json.dumps({"plan": plan, "to": [self.key, self.range, theme["strength"]]}, sort_keys=True)
+        try:
+            path = await self.fetch("score", listens, length, make)
+            self.report["theme"]["linked"] += 1
+            return path
+        except _NotLinkedError as exc:  # nothing was made; a file that was made and not stored is not bought twice
+            logger.warning("[RC3-SOUND] a song is made without the theme to listen to", exc_info=True)
+            self.report["theme"]["alone"] += 1
+            self.report["theme"]["error"] = str(exc)[:200]
+            return await self.fetch("score", json.dumps(plan, sort_keys=True), length)
 
 
 VOCAL_SEC = 1.6
@@ -303,6 +427,11 @@ async def lay_vocals(
         report["laid"].append({"entityId": cue["entity_id"], "kind": cue["kind"], "event": cue.get("event"),
                                "startSec": cue["start"], "pan": cue.get("pan", 0.0)})
     return layers, report
+
+def _read(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
 
 def _write(path: str, data: bytes) -> None:
     with open(path, "wb") as f:
