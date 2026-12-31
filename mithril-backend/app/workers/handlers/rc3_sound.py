@@ -325,9 +325,9 @@ class _Theme:
 
             try:
                 path = await self.fetch("score", prompt, self.length, make)
-            except ProviderRefusedError as exc:
+            except (ProviderRefusedError, httpx.TransportError) as exc:
                 logger.warning("[RC3-SOUND] the theme was not made", exc_info=True)
-                said["error"] = str(exc)[:200]
+                said["error"] = (str(exc) or type(exc).__name__)[:200]
                 return
             found = await asyncio.to_thread(_notes, path)
             said.setdefault("tries", []).append({"player": player, **(

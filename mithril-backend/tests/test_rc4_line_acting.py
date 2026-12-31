@@ -48,6 +48,20 @@ def test_what_a_note_denies_is_left_out():
     assert la.read_note("Says it firmly, without shouting.") == [{"feelings": ["firm"]}]
 
 
+@pytest.mark.parametrize("note,read", [
+    ("화가에게 부드럽게 말한다", {"feelings": ["gently"]}), ("화가 풀린 목소리로 말한다", None), ("화가 잔뜩 난 목소리로 말한다", {"feelings": ["angry"]}),
+    ("숨이 가라앉은 뒤 차분히 말한다", {"feelings": ["calm"]}), ("거친 숨을 고르고 차분한 목소리로 말한다", {"feelings": ["calm"]}),
+    ("숨이 차서 말한다", {"breath": True}), ("Speaks even louder.", {"loudness": "loud"}), ("Speaks in an even voice.", {"feelings": ["calm"]}),
+    ("슬픔에 잠긴 목소리로 말한다", {"feelings": ["sad"]}), ("잠긴 목소리로 말한다", {"manners": ["hoarse"]}), ("화난 듯 끝까지 말한다", {"feelings": ["angry"]}),
+    ("안전한 곳으로 빠르게 달려간다", None), ("양말을 천천히 벗는다", None), ("컵을 천천히 건네며 웃는다", None),
+    ("Speaks in a sad voice.", {"feelings": ["sad"]}), ("놀란 목소리로 묻는다", {"feelings": ["surprised"]}), ("걱정스러운 목소리로 묻는다", {"feelings": ["worried"]}),
+    ("Asks in a weary voice.", {"feelings": ["tired"]}), ("불안정한 목소리로 말한다", None),
+    ("바깥에서 성난 목소리가 들리자 재빨리 엎드린다", None)])  # somebody else's voice
+def test_a_word_is_read_for_what_it_says_there(note, read):
+    # Independent review, 2027-01-01.
+    assert la.read_note(note) == ([read] if read else [])
+
+
 def test_a_stutter_stays_in_one_piece():
     assert la.segments_of("무, 무슨 짓이에요?!", True) == ["무, 무슨 짓이에요?!"]
     assert len(la.segments_of("이거 놔요! 신고할 거예요!", True)) == 2
@@ -167,6 +181,40 @@ async def test_two_mouths_in_one_shot_keep_the_record_of_the_second(monkeypatch,
                                                    plan_doc={"lineDirection": {}})
     assert seen == [{"lineDirection": {}}]
     assert voices[1] == {"speaker": "C_B", "voiceId": "voice-b", "directed": {"spoken": "[tender] 나도"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("one_take", [True, False])
+async def test_the_clip_uses_the_very_take_that_was_measured(monkeypatch, one_take):
+    # Review 2027-01-01: measured by its lines' notes and voiced without them, the line was paid for twice.
+    settings, asked = rc3_lipsync.get_settings(), []
+    _on(monkeypatch)
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "k")
+    monkeypatch.setattr(settings, "rc4_line_acting_enabled", True)
+    monkeypatch.setattr(settings, "rc3_voice_delivery_enabled", one_take)
+
+    async def none(*a, **k):
+        return None
+
+    async def voice(*a, **k):
+        return "v"
+
+    async def choose(*a, **k):
+        return "v", None
+
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts=None, **k):
+        asked.append(tag)
+        return rc3_lipsync.LineAudio(audio=b"a", words=[{"text": text, "start": 0.0, "end": 1.0}])
+
+    text = "Are you mad? Wait. A dream?"
+    monkeypatch.setattr(rc3_lipsync, "find_line", lambda *a: ({"text": text, "speaker": "P1", "beats": LINES}, None))
+    for name, made in {"speaker_gender": none, "listed_voice": voice, "choose_voice": choose, "v3_line": v3_line, "reference_url": voice,
+                       "take_reference_url": voice}.items():
+        monkeypatch.setattr(rc3_lipsync, name, made)
+    job, doc = {"job_id": "J", "shot_ids": ["SH1"]}, _doc(NOTES)
+    await rc3_lipsync.measure_lines(project_id="p", plan_jobs=[job], direction_doc=doc, script={})
+    await rc3_lipsync._prepare_rc4(project_id="p", plan_doc={}, plan_job=job, direction_doc=doc, script={}, duration_sec=8.0, tmpdir="/tmp", media=None)
+    assert len(asked) == 2 and len(set(asked)) == 1 and asked[0].startswith("acting1:")
 
 
 def test_the_first_speakers_take_uses_every_lines_note_only_when_on(monkeypatch):

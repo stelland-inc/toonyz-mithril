@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 
+import httpx
 import pytest
 
 from app.core import rc4_music_sections as m
@@ -191,12 +192,16 @@ async def test_a_theme_without_a_melody_is_written_once_more_before_any_song_is_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("why", ["no melody", "refused"])
+@pytest.mark.parametrize("why", ["no melody", "refused", "timed out"])
 async def test_without_a_theme_the_songs_are_those_of_the_switch_off(provider, monkeypatch, why):
     if why == "refused":
         async def refuse(plan, key):
             raise rc3_sound.ProviderRefusedError("/music", 422, "refused")
         monkeypatch.setattr(rc3_sound, "render_theme", refuse)
+    if why == "timed out":  # review 2027-01-01, M3: the film lost all its sound
+        async def fail(plan, key):
+            raise httpx.ReadTimeout("timed out")
+        monkeypatch.setattr(rc3_sound, "render_theme", fail)
     provider.melody = [[(0.0, 60)]]
     _, report = await provider.lay(t.linked(FILM, []))
     assert provider.songs == _plans(FILM) and why in report["theme"]["error"] and report["theme"]["linked"] == 0
@@ -283,3 +288,10 @@ def test_the_cut_links_its_songs_only_with_the_switch(monkeypatch, songs, on):
     assert any("theme" in p for p in found["pieces"]) == (songs and on)
     said = m.report(found)
     assert ([p.get("theme") for p in said["pieces"]][1] == "home") == (songs and on)
+
+
+def test_a_film_only_partly_told_by_its_feelings_still_has_its_theme():
+    # Review 2027-01-01, M2: such a song is called by a feeling, and the film lost all its sound.
+    pieces = [{**p, "kind": kind} for p, kind in zip(FILM, ("battle", "tender", "joy", "loss", "shock"), strict=True)]
+    says = [p["theme"]["says"] for p in t.linked(pieces, [])]
+    assert says[1] == t.FIRST and says[0] == t.RETURNS["tense"] and says[2] == t.RETURNS["plain"]

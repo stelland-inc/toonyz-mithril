@@ -497,3 +497,58 @@ async def test_a_track_made_by_hand_knows_the_lines_and_is_not_bought_for_a_sile
     await handler.process_rc3_music(env.job.id)
     assert len(plans) == 1 and env.briefs == [] and env.runs.track()["status"] == "failed"
     assert "silence" in env.runs.track()["error"]["message"]
+
+
+# --- Independent review, 2027-01-01 ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("note", [
+    "The music never stops under the fight.", "The music does not stop.", "The score doesn't drop out here.",
+    "음악이 멈추지 않고 계속 흐른다.", "배경 음악은 끊기지 않고 이어진다.", "음악은 없어서는 안 될 만큼 웅장하다."])
+def test_a_stop_that_does_not_come_is_no_silence(note):
+    read = m.read_shot(note, 8.0, [])
+    assert read["silent"] == [] and read["music"]
+
+
+@pytest.mark.parametrize("note,since,whole", [
+    ("The piano stops.", 0.0, False), ("첼로가 뚝 끊긴다.", 0.0, False), ("The strings cut out abruptly.", 0.0, False), ("피아노 소리가 멈춘다.", 0.0, False),
+    ("The music fades out.", 4.0, False), ("음악이 멈추지 않더니 뚝 끊긴다.", None, False),
+    ("As he finishes, all ambient sound drops away.", None, True)])
+def test_an_instrument_that_stops_and_music_that_fades_out_leave_a_silence(note, since, whole):
+    (gap,) = m.read_shot(note, 8.0, [])["silent"]
+    assert gap["end"] == 8.0 and gap["all"] == whole
+    assert since is None or gap["start"] <= max(since, 7.0) and (gap["start"] > 0) == (since > 0)
+
+
+def test_music_that_fades_out_is_heard_until_it_has():
+    read = m.read_shot("낮은 현악음이 서서히 잦아들고, 문이 열리는 소리 뒤로 밤의 침묵이 남는다.", 8.0, [])
+    assert read["music"][0]["start"] == 0.0 and read["music"][0]["styles"] == ["low sustained strings"]
+    assert 0 < read["silent"][0]["start"] < 8.0 == read["silent"][0]["end"]
+
+
+@pytest.mark.parametrize("note", [
+    "음악실 복도에 발소리만 울린다.", "기타 생활 소음만 들린다.", "코드를 뽑는 소리가 난다.", "마우스 패드를 치는 소리.", "테마파크의 함성이 들린다.",
+    "He pads across the floor in socks.", "The bass of the washing machine thumps.", "a resonant, final metallic slam"])
+def test_a_thing_that_shares_its_name_with_an_instrument_is_not_music(note):
+    assert m.read_shot(note, 8.0, [])["music"] == []
+
+
+@pytest.mark.parametrize("note,style", [("기타 선율이 흐른다.", "guitar"), ("신스 패드가 낮게 깔린다.", "synth pads"), ("Warm synth pads under the scene.", "synth pads")])
+def test_the_instruments_themselves_still_are(note, style):
+    assert style in m.read_shot(note, 8.0, [])["music"][0]["styles"]
+
+
+def test_a_song_shorter_than_the_provider_makes_does_not_play_over_the_next():
+    parts = [{"start": 0.0, "length": 3.0, "tension": 3, "moods": [], "dynamics": None, "rest": False, "speech": False}]
+    songs = [{"parts": [{"start": 10.0, "end": 11.5, "rest": False}]}, {"parts": [{"start": 11.5, "end": 30.0, "rest": False}]}]
+    last = {"start": 10.0, "length": 3.0, "parts": parts}
+    m._rings_over(songs, 0, last)
+    (span,) = m.spans(last, [])
+    assert span["length"] == pytest.approx(1.5 + m.OVER_SEC) and span["fade_out"] == m.OVER_SEC
+
+
+def test_a_line_after_the_end_of_the_clip_makes_no_silence_backwards_and_a_note_that_is_no_text_none_at_all():
+    doc = _doc([("a", "s1", "말이 끝난 뒤 음악이 멈춘다."), ("b", "s1", "")], {"s1": 3})
+    doc["direction"]["shots"][1]["audio_intent"] = 7
+    found = _score(doc, [6.0, 6.0], [[(1.0, 2.0), (9.0, 11.0)], []])
+    assert all(g["end"] > g["start"] for g in found["silent"])

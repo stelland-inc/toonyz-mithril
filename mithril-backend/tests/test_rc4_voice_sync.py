@@ -454,6 +454,40 @@ def test_a_long_pause_of_the_take_is_not_time_the_line_needs():
     assert vs.sec_without_pauses([{"text": "a", "end": 3.0}]) == 3.0  # not timed: as it is
 
 
+def test_a_long_pause_is_cut_to_what_was_counted_for_it():
+    laid = vs.shorter_pauses(TAKE_32, 5.0)
+    words = vs.laid_words(TAKE_32, laid)
+    assert len(laid) == 3 and words[-1]["end"] == pytest.approx(vs.sec_without_pauses(TAKE_32), abs=0.01)
+    assert [w["text"] for w in words] == [w["text"] for w in TAKE_32]
+    assert all(b["at"] >= a["at"] + a["end"] - a["start"] - 1e-6 for a, b in zip(laid, laid[1:], strict=False))
+    for a, b, was in zip(words, words[1:], zip(TAKE_32, TAKE_32[1:], strict=False), strict=False):
+        assert b["start"] - a["end"] == pytest.approx(min(was[1]["start"] - was[0]["end"], vs.PAUSE_SEC), abs=0.01)
+    late = _w(("I'm", 2.0, 2.4), ("back.", 2.5, 3.0))
+    assert vs.laid_words(late, vs.shorter_pauses(late, 3.2))[0]["start"] == pytest.approx(vs.PAUSE_SEC)
+    assert vs.shorter_pauses(_w(("I'm", 0.1, 0.4), ("back.", 0.5, 1.0)), 1.1) is None and vs.shorter_pauses([], 1.0) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mouth", [False, True])
+@pytest.mark.parametrize("fits", [True, False])
+async def test_a_line_laid_in_one_piece_is_heard_to_its_end(lip, monkeypatch, mouth, fits):  # noqa: F811
+    # Review 2027-01-01, High: over a closed mouth the take was laid whole, pause and all, and the clip cut its second sentence off.
+    words = _w(("I", 0.2, 0.6), ("waited.", 0.7, 1.4), ("You", 5.4, 5.7), ("never", 5.8, 6.4), ("came.", 6.5, 7.0 if fits else 10.5))
+    text = "I waited. You never came."
+    for name in ("rc4_line_acting_enabled", *(("rc4_mouth_voice_enabled", "rc4_clip_review_words_enabled") if mouth else ())):
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler, "FfmpegMedia", _WarpMedia)
+    lip.fakes.prepare_result = type(PREPARED)(**{**PREPARED.__dict__, "text": text, "line": LineAudio(audio=b"v3", words=words),
+                                                 "beats": [{"id": "B2", "text": text}]})
+    revoice_env(lip, monkeypatch, done_clip(durationSec=5, lipsyncStatus="fallback", lipsyncFallback="closed_mouth"))
+    out = await handler.process_rc3_clip("clip-SH1")
+    clip = lip.runs.clips["SH1"]
+    if fits:
+        assert clip["revoice"]["status"] == "done" and 3.0 < clip["dialogueTiming"][-1]["endSec"] <= 5.0
+    else:  # never sold as done with words missing
+        assert clip["revoice"]["error"]["code"] == "revoice_unavailable" and "line_too_long" in str(out)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("on", [True, False])
 async def test_a_take_with_a_long_pause_is_laid_on_its_finished_clip_only_with_the_switch(monkeypatch, on):

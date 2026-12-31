@@ -40,17 +40,18 @@ PLAIN = "speaking normally"  # ends a tag of the segment before, which the voice
 
 _QUOTED = re.compile(r"“[^”]*”|\"[^\"]*\"|(?<![A-Za-z])[‘'][^’'\n]*(?:(?<=[A-Za-z])[’'](?=[A-Za-z])[^’'\n]*)*[’'](?![A-Za-z])")
 _DENIED = re.compile(
-    r"\S+지\s*(?:도\s*)?(?:않|못|말)\S*|[가-힣]+(?:나|과|와)\s+[가-힣]+\s+없(?:이|는)|[가-힣]+에도(?=\s)|\S+에\s+(?:아랑곳|동요)\S*|비명을 삼\S+|\S+려던\s|"
+    r"\S*(?<!까)지\s*(?:도\s*)?(?:않|못|말(?=[고며아라]|\s|$))\S*|[가-힣]+(?:나|과|와)\s+[가-힣]+\s+없(?:이|는)|[가-힣]+에도(?=\s)|\S+에\s+(?:아랑곳|동요)\S*|비명을 삼\S+|\S+려던\s|"
     r"\b(?:without|instead of|rather than|never|not|no longer|avoiding)\b[^,.;]*", re.I)
 _STAGES = re.compile(r"다가\s*,?\s|\bthen\b", re.I)
 _CLAUSES = re.compile(r"[.;:!?]\s*|(?<![게히로고])(?<!ly),\s*|(?<=며)\s+|(?<=면서)\s+|(?<=면서도)\s+|(?<=채)\s+|\band\b(?=\s+(?:say|speak|ask|call|shout|whisper|bark|read|answer|croak)s?\b)", re.I)
 _VOICE = re.compile(
     r"목소리|음성|어조|어투|말투|톤으로|저음|언성|목청|고함|비명|외침|속삭임|중얼거림|되묻기|핏대|더듬|\bvoice\b|\btones?\b", re.I)
 _SPEAKS = re.compile(
-    r"말[한하을]|말한다|묻는|물으|되묻|대답|답한|답하|속삭|중얼|읊|외[치친]|소리[치친]|소리를 지|쏘아붙|따[지져진]|항의|호통|으름장|경고|당부|다짐|끝맺|약속|고백|청혼|"
-    r"[라다냐자]며|건넨|건네|덧붙|밝힌|밝히|부른|부르며|달래|애원|다그치|다그친|악을 쓰|전[한하]|입을 (?:[가-힣]+ )?[연열]|"
+    r"말[한하]|(?<![가-힣])말을|말한다|묻는|물으|되묻|대답|답한|답하|속삭|중얼|읊|외[치친]|소리[치친]|소리를 지|쏘아붙|따[지져진]|항의|호통|으름장|경고|당부|다짐|끝맺|약속|고백|청혼|"
+    r"[라다냐자]며|(?:말|인사|농담|위로|질문|한마디)[를을]?\s*(?:[가-힣]+\s+)?건[네넨넸]|덧붙|밝힌|밝히|부른|부르며|달래|애원|다그치|다그친|악을 쓰|(?<![가-힣])전[한하]|입을 (?:[가-힣]+ )?[연열]|"
     r"\b(?:say|speak|ask|answer|repl|whisper|mutter|murmur|shout|yell|scream|call|bark|snap|demand|warn|read|croak|deliver|"
     r"plead|beg|tell|announce|insist|stammer|growl|hiss|sob)(?:s|es|ies|y|ing|ed)?\b", re.I)
+_HEARS = re.compile(r"(?:\S+\s+)?(?:목소리|음성|고함|비명|외침)\S*\s+(?:[가-힣]+\s+)?(?:들리|들려|들린|듣)\S*|\b(?:hear(?:s|ing)?|listen(?:s|ing)? to)\b[^,.;]*", re.I)
 
 
 def _table(*rows: tuple[str, str]) -> tuple[tuple[str, re.Pattern[str]], ...]:
@@ -59,12 +60,16 @@ def _table(*rows: tuple[str, str]) -> tuple[tuple[str, re.Pattern[str]], ...]:
 
 # The first row that matches is the feeling; what is said about the voice comes before what the words do.
 FEELINGS = _table(
-    ("tearful", r"울먹|애원|눈물 (?:어린|섞인)|\btearful|\bplead|\bbeg(?:s|ging)?\b"),
+    ("tearful", r"울먹|울음|흐느|애원|눈물 (?:어린|섞인)|\btearful|\bsob(?:s|bing)?\b|\bplead|\bbeg(?:s|ging)?\b"),
     ("fearful", r"겁에 질|공포|두려[움운]|새파랗게 질|\bfearful|\bterrified|\bscared|\bfrightened"),
-    ("angry", r"화가|분노|격앙|험악|\bangr(?:y|ily)|\bfurious|\bharsh"),
+    ("angry", r"화가 (?:[가-힣]+ )?[난나치]|화난|화를 (?!풀|삭|가라)|성난|분노|격앙|험악|\bangr(?:y|ily)|\bfurious|\bharsh"),
     ("annoyed", r"짜증|\bannoyed|\birritat"),
     ("indignant", r"따[지져진]|억울|항의|어이없|기가 막|\bindignant"),
     ("urgent", r"다급|절박|필사적|급하게|\burgen|\bdesperate|\binsisten"),
+    ("sad", r"슬[픈프픔퍼]|서글|서럽|서러|침울|울적|비통|처연|\bsad(?:ly|ness)?\b|\bsorrow|\bmournful|\bheartbroken|\bgrie[fv]"),
+    ("surprised", r"놀[라란람랐]|깜짝|경악|충격|\bsurpris|\bastonish|\bstunned|\bshocked|\bstartled|\bdisbelie"),
+    ("worried", r"걱정|염려|불안(?!정)|초조|\bworr(?:y|ied|iedly)\b|\banxious|\bconcerned|\bnervous|\buneas"),
+    ("tired", r"지친|지쳐|피곤|피로|기운 없|힘없|맥없|맥 빠|\btired|\bweary|\bwearily|\bexhausted"),
     ("excited", r"들뜬|들떠|신[나난]|기쁨에|환희|\bexcited|\btriumphant"),
     ("playful", r"장난|\bplayful|\bteasing"),
     ("cheerful", r"밝은|밝게|쾌활|활기|경쾌|해맑|당차|\bcheer|\bbright"),
@@ -73,7 +78,7 @@ FEELINGS = _table(
     ("tender", r"다정|애정|애틋|그리움|감미|\btender|\baffection|\bloving"),
     ("hesitant", r"조심스|더듬|머뭇|확신 없|\bhesita|\bcautious|\bcareful|\bstammer|\bfalter"),
     ("cold", r"서늘|차갑|차가운|냉정|비정|\bcold(?:ly)?\b|\bicy\b"),
-    ("calm", r"차분|침착|담담|\bcalm|\beven(?:ly)?\b|\bsteady\b|\bsmooth"),
+    ("calm", r"차분|침착|담담|\bcalm|\bevenly\b|\beven (?:voice|tone)|\bsteady\b|\bsmooth"),
     ("firm", r"단호|단단|확고|결연|결의|확신에|단정한|\bfirm|\bresolut|\bunwavering|\bauthority"),
     ("solemn", r"진지|진중|엄중|심각|\bsolemn|\bgrave(?:ly)?\b|\bserious"),
     ("flatly", r"건조|무심|\bflat(?:ly)?\b|\bdeadpan|\bdry\b"),
@@ -88,7 +93,7 @@ PAIRS = {("calm", "firm"), ("tender", "firm"), ("fearful", "angry"), ("cold", "f
          ("tearful", "angry"), ("gently", "firm"), ("firm", "gently")}
 MANNERS = _table(
     ("sharply", r"날카롭|날 선|앙칼|카랑|뾰족|쏘아붙|\bsharp|\bsnap|\bbark|\bclipped|\bcurt"),
-    ("hoarse", r"잠긴|쉰 |목이 쉬|쇳소리|\bhoarse|\bhusky|\brasp|\bcroak"),
+    ("hoarse", r"(?<!에 )잠긴 (?:목|음성)|목이 잠|쉰 |목이 쉬|쇳소리|\bhoarse|\bhusky|\brasp|\bcroak"),
     ("trailing off", r"말끝을 흐|말을 흐|\btrail(?:s|ing)? off"),
     ("low voice", r"낮은|낮고|낮게|저음|중저음|묵직|\blow\b"),
 )
@@ -102,7 +107,7 @@ _LOUDNESS = _table(
 )
 _SLOW = re.compile(r"천천히|느리게|느린|속도를 늦|한 (?:마디|글자|음절|음|자)(?:씩| 한)|\bslow(?:ly)?\b|\bdeliberate", re.I)
 _FAST = re.compile(r"빠[르른]|빨리|거침없이|급[히하]|한 호흡|\bfast\b|\bquick(?:ly)?\b|\brapid|\brush|\bhurried", re.I)
-_WINDED = re.compile(r"숨을 몰아|헐떡|(?:거친|가쁜|거칠게) 숨|숨이 [차가]|\bout of breath|\bbreathing hard|\bpanting|\bbreathless", re.I)
+_WINDED = re.compile(r"숨을 몰아|헐떡|(?:거친|가쁜|거칠게) 숨(?!을 (?:[가-힣]+ )?(?:고르|가라앉|가다듬))|숨이 (?:턱까지 |턱 끝까지 )?(?:차|가쁘|가빠)|\bout of breath|\bbreathing hard|\bpanting|\bbreathless", re.I)
 # A composed voice does not also sound afraid or angry: what is staged inside then only leaks through.
 _COMPOSED = ("calm", "firm", "solemn", "flatly", "cold")
 _UPSET_FAMILIES = ("fear", "surprise", "cry", "anger")
@@ -120,8 +125,10 @@ def _spoken_clauses(note: str, voice_only: bool) -> list[str]:
         parts: list[str] = [""]
         for word in clause.split():
             parts[-1] += f" {word}"
-            if word.endswith("고") and not re.search(r"[라다자냐]고$", word) and not _is_manner(word):
+            if word.rstrip(",").endswith("고") and not re.search(r"[라다자냐]고$", word) and not _is_manner(word):
                 parts.append("")
+        # A voice this person hears is not their own.
+        parts = [p if voice_only else _HEARS.sub(" ", p) for p in parts]
         out += [p.strip() for p in parts if _VOICE.search(p) or (not voice_only and _SPEAKS.search(p))]
     return out
 

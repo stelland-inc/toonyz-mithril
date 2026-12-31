@@ -47,6 +47,12 @@ def _sounding(piece: dict[str, Any], silent: list[dict[str, Any]]) -> float:
     return sum(s["length"] for s in sections.spans(piece, silent))
 
 
+def _returns(kind: str) -> str:
+    """A song only partly told by its feelings may be called by one of them."""
+    own = feelings.FEELINGS.get(kind)
+    return RETURNS[kind if own is None else "tense" if own.mode == "minor" else "plain"]
+
+
 def linked(pieces: list[dict[str, Any]], silent: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The pieces, each with its part in the theme (``theme``: ``{home, says, strength}``). As they are where fewer than
     two are heard."""
@@ -69,7 +75,7 @@ def linked(pieces: list[dict[str, Any]], silent: list[dict[str, Any]]) -> list[d
         elif any(piece is p for p in heard):
             same = piece["kind"] == home["kind"]
             piece = {**piece, "theme": {
-                "home": False, "says": AGAIN if same else RETURNS[piece["kind"]],
+                "home": False, "says": AGAIN if same else _returns(piece["kind"]),
                 "strength": "high" if same else "low" if piece["kind"] == "still" else "medium"}}
         out.append(piece)
     return out

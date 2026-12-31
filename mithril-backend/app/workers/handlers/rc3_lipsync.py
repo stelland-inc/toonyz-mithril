@@ -276,8 +276,11 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
         cast = await runs.list_cast_voices(project_id)
         if identity in cast:
             return cast[identity]
-        # One voice for every age of the character: the one of its present day, the oldest age the glossary knows.
-        age = voice_bible.entity_age(voice_bible.entity_for(glossary, speaker))
+        # One voice for every age of the character: the one of its present day, the oldest age the glossary knows. A
+        # character of one age: the approved Step 3 age before the glossary's, as the Voice Bible's draft.
+        entity = voice_bible.entity_for(glossary, speaker)
+        approved = None if voice_bible.staged(entity) else (rc4_record_voice.of(speaker) or {}).get("ageCategory")
+        age = approved or voice_bible.entity_age(entity)
         choice = pick_voice(identity, gender, set(cast.values()), age=age)
         return await runs.claim_cast_voice(project_id, identity, choice, gender)
     except Exception:
@@ -935,7 +938,10 @@ async def _prepare_rc4(
         )
     else:
         # Audio V2: without a PD tag, the line is voiced from its compiled delivery.
-        delivery = None if override else line_delivery(direction_doc, plan_job, speaker, text, voice_id, profile)
+        delivery = None if override else line_delivery(
+            direction_doc, plan_job, speaker, text, voice_id, profile,
+            **({"beats": found["beats"], "plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}),
+        )
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
         override, performance_tag(direction_doc, plan_job, speaker), english=fixes
     )
@@ -950,7 +956,8 @@ async def _prepare_rc4(
         if rendered:
             limit_sec = max(limit_sec, duration_sec - rc3_dialogue.ONSET_ALLOWANCE_S - rc3_dialogue.MUX_TAIL_S)
             if settings.rc4_line_acting_enabled:
-                # The words go where the finished clip's mouth says them, so a long pause of the take takes no time (3-2).
+                # The words go where the finished clip's mouth says them, so a long pause of the take takes no time (3-2);
+                # laid in one piece, the take's long pauses are cut to that (``rc4_voice_sync.shorter_pauses``).
                 line_sec = rc4_voice_sync.sec_without_pauses(line.words)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max) and not (rendered and line_sec <= limit_sec):
             return Skipped(

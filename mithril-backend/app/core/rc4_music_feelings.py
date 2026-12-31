@@ -154,7 +154,7 @@ _WHAT_A_NOTE_NAMES = (  # a style read from an approved note, and the forbidden 
     (re.compile(r"brass"), re.compile(r"brass", re.I)), (re.compile(r"piano"), re.compile(r"piano", re.I)),
     (re.compile(r"music box"), re.compile(r"music box", re.I)), (re.compile(r"strings"), re.compile(r"strings", re.I)),
     (re.compile(r"grand"), re.compile(r"full orchestra|epic|brass|heroic|uplifting", re.I)),
-    (re.compile(r"synth"), re.compile(r"drone", re.I)))
+    (re.compile(r"synth|drone"), re.compile(r"drone", re.I)))
 
 
 def near(a: str, b: str) -> bool:
@@ -189,8 +189,8 @@ def payload(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None)
     reading = doc.get("reading") if isinstance(doc.get("reading"), dict) else {}
     shots = [s for s in (doc.get("direction") or {}).get("shots") or [] if isinstance(s, dict) and s.get("shot_id")]
     scenes = {s.get("scene_id"): s for s in reading.get("scenes") or [] if isinstance(s, dict)}
-    if not shots or any(s.get("scene_id") not in scenes for s in shots):
-        return None
+    if not shots or any((scenes.get(s.get("scene_id")) or {}).get("tension") not in (1, 2, 3, 4, 5) for s in shots):
+        return None  # no music is made by feelings without it (``rc4_music_sections.score``), so nothing is asked
     beats = {b.get("beat_id"): b for s in (script or {}).get("scenes") or [] if isinstance(s, dict)
              for b in s.get("beats") or [] if isinstance(b, dict)}
     effects: dict[str, list[str]] = {}

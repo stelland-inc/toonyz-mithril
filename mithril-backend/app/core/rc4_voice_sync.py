@@ -358,3 +358,23 @@ def sec_without_pauses(words: list[dict]) -> float:
         out += min(max(start - at, 0.0), PAUSE_SEC) + max(end - max(start, at), 0.0)
         at = max(at, end)
     return round(out, 3)
+
+
+def shorter_pauses(words: list[dict], take_sec: float) -> list[dict[str, Any]] | None:
+    """The take cut so that every pause longer than ``PAUSE_SEC`` is that long, as ``mix_args`` lays it: what makes
+    ``sec_without_pauses`` true where no mouth says when each word comes. ``None``: no such pause, or a word has no time."""
+    if not words or any(w.get("start") is None or w.get("end") is None for w in words):
+        return None
+    out: list[dict[str, Any]] = []
+    start = at = heard = 0.0  # where the piece begins in the take, where it is laid, and when the last word ended
+    for i, (begin, end) in enumerate(sorted((float(w["start"]), float(w["end"])) for w in words)):
+        if begin - heard > PAUSE_SEC + 1e-6:
+            keep = PAUSE_SEC / 2 if i else 0.0  # half after the word before the cut, half before the next
+            if i:
+                out.append({"start": start, "end": round(heard + keep, 3), "at": round(at, 3)})
+                at += heard + keep - start
+            start = round(begin - (PAUSE_SEC - keep), 3)
+        heard = max(heard, end)
+    if not out and start == 0.0:
+        return None
+    return [*out, {"start": start, "end": round(max(take_sec, heard), 3), "at": round(at, 3)}]

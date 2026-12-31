@@ -299,9 +299,49 @@ def test_a_feeling_without_a_melody_is_not_asked_for_a_theme(feeling):
         assert recurring != ("melody" in chunk["negative_styles"])
 
 
-def test_a_song_with_a_feeling_without_a_beat_is_asked_for_no_beat_anywhere():
-    for kinds, still in ((["shock", "mystery"], True), (["loss", "shock"], True), (["battle", "chase"], False)):
-        (piece,) = _pieces(kinds)
-        assert (f.STILL in piece["identity"]) == still
-        assert all(("steady pulse" in c["negative_styles"]) == (f.FEELINGS[k].tempo == f.STILL)
-                   for k, c in zip(kinds, m.composition(piece, piece["identity"])["chunks"], strict=False))
+@pytest.mark.parametrize("kinds,seconds", [
+    (["shock", "mystery"], 12.0), (["loss", "shock"], 12.0), (["battle", "chase"], 12.0),
+    (["battle"] * 4 + ["shock"] + ["battle"] * 4, 6.0), (["joy"] * 3 + ["suspense"], 6.0), (["suspense"] * 3 + ["joy"], 6.0)])
+def test_a_feeling_without_a_beat_is_asked_for_none_and_takes_none_from_the_song_around_it(kinds, seconds):
+    # Review 2027-01-01, H1: six seconds of shock took the beat from the whole battle.
+    (piece,) = _pieces(kinds, seconds)
+    seen = set()
+    for chunk in m.composition(piece, piece["identity"])["chunks"]:
+        own = next(x for x in f.FEELINGS.values() if x.name == chunk["text"].strip("[]"))
+        still = own.tempo == f.STILL
+        seen.add(own.name)
+        assert (f.STILL in chunk["positive_styles"]) == still == ("steady pulse" in chunk["negative_styles"])
+        assert sum("BPM" in x or x == f.STILL for x in chunk["positive_styles"]) == 1
+    assert seen == {f.FEELINGS[k].name for k in kinds}
+
+
+def test_near_feelings_with_a_beat_keep_one_tempo():
+    (piece,) = _pieces(["battle", "chase"])
+    assert all("about 144 BPM, driving" in c["positive_styles"] or "about 132 BPM, always pushing on" in c["positive_styles"]
+               for c in m.composition(piece, piece["identity"])["chunks"])
+    assert len({x for c in m.composition(piece, piece["identity"])["chunks"] for x in c["positive_styles"] if "BPM" in x}) == 1
+
+
+def test_a_note_that_asks_for_a_drone_does_not_get_it_forbidden():
+    assert "dark drone" in f.never("hurt", []) and "dark drone" not in f.never("hurt", ["very low sustained drone"])
+
+
+@pytest.mark.parametrize("tension", [None, 0, "3"])
+def test_nothing_is_asked_of_a_story_whose_music_cannot_use_it(tension):
+    assert f.payload(_doc([("a", "1", "")], tension=3), {}) is not None
+    assert f.payload(_doc([("a", "1", "")], tension=tension), {}) is None
+
+
+def test_a_moment_neither_ends_a_song_nor_carries_it_into_another():
+    assert [p["kind"] for p in _pieces(["battle"] * 4 + ["shock"] + ["battle"] * 4, 6.0)] == ["battle"]
+    assert [p["kind"] for p in _pieces(["suspense", "suspense", "shock", "loss", "loss"], 6.0)] == ["suspense", "loss"]
+
+
+def test_a_second_or_two_before_a_silence_makes_no_song_of_its_own():
+    # Review 2027-01-01, M1: a song of 1.7 s was made as long as the provider's least and played over the next.
+    pieces = _pieces(["longing", "longing", "loss"], 10.0, {2: "음악이 멎는다."}, scenes=["1", "1", "2"])
+    assert [p["kind"] for p in pieces] == ["longing"]
+    parts = [{"start": 0.0, "end": 20.0, "rest": False, "feeling": "longing", "tension": 3}, {"start": 20.0, "end": 21.5, "rest": False, "feeling": "loss", "tension": 3},
+             {"start": 21.5, "end": 30.0, "rest": True, "tension": 3}, {"start": 30.0, "end": 45.0, "rest": False, "feeling": "loss", "tension": 3}]
+    song = {"kind": "longing", "parts": parts[:1]}
+    assert not m._new_song(song, parts, 1, True) and m._new_song({**song, "parts": parts[:2]}, parts, 3, True)

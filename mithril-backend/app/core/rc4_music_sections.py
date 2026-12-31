@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from app.core import rc4_clip_joins
@@ -79,20 +80,36 @@ _NOT_A_TONE = re.compile(r"(?:(?<!악기)(?<!현악)의\s+(?:[가-힣]+\s+){0,3}
                          r"(?:알람|벨|발소리|발걸음|웃음|문|충돌|타격|효과음|비명|총성)[가-힣]*\s*(?:소리[가-힣]*\s*)?(?:잔향|공명)|(?:잔향|공명)\s*이펙트", re.I)
 _NOT_THE_SCORE = re.compile(  # music the story itself plays, or the word in another sense
     r"(?:라디오|텔레비전|티비|TV|휴대폰|스피커|이어폰|카페|가게|옆집)[가-힣]*\s*(?:[가-힣]+\s*)?(?:노래(?:[와과]\s*음악)?|음악)|벨\s*소리|알람|"
-    r"\b(?:radio|television|tv|phone|jukebox|speaker|car stereo)(?:'s|s)?\b[^.,;]*\b(?:music|song|tune)\b|\bbass voice\b|\bbottom line\b", re.I)
+    r"\b(?:radio|television|tv|phone|jukebox|speaker|car stereo)(?:'s|s)?\b[^.,;]*\b(?:music|song|tune)\b|\bbass voice\b|\bbottom line\b|"
+    # A word that is a thing here, not an instrument.
+    r"음악\s*(?:실|선생|교사|시간|학원|방송|회관)|테마\s*파크|기타(?=\s*(?:등|생활|소음|잡음|소지품|물건|여러|다른|잡다|환경|주변|사람|사항))|"
+    r"(?:마우스|어깨|무릎|브레이크|키|터치|요가|게임|발)\s*패드|패드(?=[를을]?\s*(?:누르|눌|치|두드))|"
+    r"(?:전원|전기|충전|비밀번호|도어|바|QR|소스|비상|콘센트)\s*코드|코드(?=[를을]?\s*(?:뽑|꽂|입력|찍|스캔|누르|눌))|"
+    r"\b(?:he|she|it|they|cat|dog)\s+pads?\b|\bpads?\b(?=\s+(?:across|over|along|down|up|toward|towards|through|barefoot|of)\b)|"
+    r"\b(?:mouse|knee|brake|yoga|launch|landing|key|note)\s*pads?\b|\bbass of (?:the|a|an|his|her|their)\b|\bstrings?\b(?=\s+(?:hanging|dangling|tied|attached)\b)|"
+    r"\btheme park\b|\b(?:door|zip|bar|area|dress|pass) ?codes?\b|"
+    r"\bresonant$|\bresonan\w*(?:\s+[\w-]+){0,3}\s+(?:slam|thud|clang|clank|click|boom|bang|crash|knock|thump|creak|snap|footsteps?)\b", re.I)
 _PLACE_NOISE = r"(?:생활|주변|복도|거리|배경|교실|도시|바깥|실내|주위)[가-힣]*\s*(?:[가-힣]+\s*)?(?:소음|소리|음향|잡음)"
 _GOES = r"(?:비워|비우|비운|사라|빠지|빠진|빠져|멎|멈추|멈춘|멈췄|끊|잦아든|잦아들|사그라|걷히|꺼지|꺼진|차단|소거|음소거|없는|없이)"
-_TUNE = r"(?:배경\s*음악?|음악|선율|반주|멜로디|BGM)"
+_TUNE = (r"(?:배경\s*음악?|음악|선율|반주|멜로디|BGM|(?:피아노|첼로|바이올린|기타|오르골|플루트|하프|드럼|신시사이저|신스)(?:\s*(?:소리|선율|연주|음))?|"
+         r"현악(?:음|기)?|현음|타악(?:기)?|드론|스트링|브라스)")
+_TUNE_EN = (r"\b(?:music|score|underscore|melody|theme|piano|strings(?! of\b)|cellos?|violins?|guitar|flute|harp|drones?|synths?|percussion|drums|"
+            r"orchestra|music box)\b")
+# What is said of a stop that does not come ("the music never stops").
+_GOES_ON = re.compile(
+    r"(?:멈추|멎|끊|사라|빠|잦아|그치|꺼|비우|비워|줄어|차단|사그라|걷히)[가-힣]{0,2}지(?:는|도)?\s*(?:않|못|말)[가-힣]*|\b(?:멈출|그칠|끊일)\s*줄(?:을|도)?\s*모르[가-힣]*|"
+    r"(?<![가-힣])안\s+(?:멈추|멎|끊)[가-힣]*|(?:없어서|빠져서|빼놓아서|빼놓을)(?:는|도)?\s*(?:안|수\s*없)[가-힣]*|"
+    r"(?:\b(?:never|not|without|cannot)|n['’]t)\s+(?:(?:once|quite|ever|even|really|fully)\s+)?(?:stop|ceas|cut|drop|fall|fad|halt|vanish|disappear|die|let)\w*(?:\s+(?:out|off|away|up|silent))?", re.I)
 _UNTIL = r"(?:(?!소리[가는]|목소리|말이|대사가|숨[이소])[^.,;!?]){0,28}?"
 # The music, or all sound, stops at that moment ...
 _STOPS = re.compile(
     rf"(?:{_TUNE}|잔향|저음|현음|비트)(?:이|가|은|는|을|를|도|과|와){_UNTIL}(?:비워|비우|빠지|빠진|빠져|멎|멈추|멈춘|멈췄|멈춰|끊|완전히 사라|갑자기 사라|차단)|"
     rf"모든\s*(?:배경\s*)?(?:[가-힣]+\s*)?(?:소리|소음|음향|음악?)(?:이|가|은|는|을|를|과|와){_UNTIL}{_GOES}|"
     r"(?:^|순간|동시에|일제히|일순간|일순|채)\s*소리(?:가|는|를)?\s*(?:[가-힣]+\s+){0,2}(?:끊|멎|사라|꺼지|꺼진)|"
-    r"\b(?:music|score|underscore|melody)\b(?:\s+\w+){0,2}\s+(?:stops?|stopped|cuts? (?:out|off)|drops? (?:out|away)|falls? silent|"
+    rf"{_TUNE_EN}(?:\s+(?!and\b|then\b|as\b)\w+){{0,2}}\s+(?:stops?|stopped|cuts? (?:out|off)|drops? (?:out|away)|falls? silent|"
     r"falls? away|is gone|goes silent|"
     r"vanish\w*|ceases?|halts?|disappears?|is cut)\b|"
-    r"(?:\b(?:all|every|the)\s+|^)(?:background )?(?:sounds?|everything|background|noise)\b(?!\s+of\b)(?:\s+\w+)?\s+(?:stops?|"
+    r"(?:\b(?:all|every|the)\s+|^)(?:(?:background|ambient|surrounding|other) )?(?:sounds?|everything|background|ambien(?:ce|t)|noise)\b(?!\s+of\b)(?:\s+\w+)?\s+(?:stops?|"
     r"cuts? (?:out|off)|drops? (?:out|away)|"
     r"falls? silent|falls? away|is gone|goes silent|vanish\w*|ceases?|halts?|is cut)\b|\bcuts? to silence\b", re.I)
 # ... or there is none, for as long as the shot lasts ...
@@ -101,7 +118,7 @@ _NONE = re.compile(
     r"\bno (?:background )?(?:music|score|underscore)\b|\bwithout (?:any )?(?:background )?(?:music|score)\b", re.I)
 # ... or it dies away slowly and is over ("twice it sinks" is no end).
 _FADES_OUT = re.compile(
-    rf"{_TUNE}(?:이|가|은|는|의\s*볼륨이){_UNTIL}(?:잦아|사그라|사라|줄어)|\b(?:music|score|underscore|melody)\b(?:\s+\w+){{0,2}}\s+(?:fades?|dies|"
+    rf"{_TUNE}(?:이|가|은|는|의\s*볼륨이){_UNTIL}(?:잦아|사그라|사라|줄어)|{_TUNE_EN}(?:\s+(?!and\b|then\b|as\b)\w+){{0,2}}\s+(?:fades?|dies|"
     rf"recedes?)(?: (?:out|away))?\b(?! in)", re.I)
 _DIPS = re.compile(r"(?:한|두|세|몇)\s*번|\b(?:once|twice|briefly)\b", re.I)
 _BACKGROUND_GOES = re.compile(
@@ -114,6 +131,7 @@ _SILENCE = re.compile(
     r"\b(?:complete|dead|total|utter|absolute|sudden|heavy) silence\b|\bsilence (?:falls|settles|hangs|follows|holds|remains)\b|"
     r"\bbeat of silence\b", re.I)
 _ALL = re.compile(r"배경\s*(?:음(?!악)|소리|소음)|모든|(?:소리|소음)(?:이|가|는)?\s|무음|\b(?:all|every\w*|sounds?|background)\b", re.I)
+_ITS_SOUND = re.compile(r"(?:피아노|첼로|바이올린|기타|오르골|플루트|하프|드럼|신시사이저|신스)\s*소리")  # not all sound
 _ABRUPT = re.compile(r"뚝|툭|갑자기|돌연|일순|순식간|단번에|한순간|확 |끊|\babrupt\w*|\bsudden\w*|\bcuts?\b|\binstantly\b|\bstops? dead\b", re.I)
 _BRIEF = re.compile(r"잠시|잠깐|한\s*박자|짧은|\bfor a (?:moment|beat|second)\b|\bbriefly\b|\bmomentar\w+|\bbeat of\b", re.I)
 _ENTERS = re.compile(r"시작|들어오|들어온|다시|이어서|깔리기|스며|\bbegins?\b|\bstarts?\b|\benters?\b|\bcomes? (?:back )?in\b|\breturns?\b|\bresumes?\b|\bfades? in\b|"
@@ -186,13 +204,15 @@ def clauses(note: str) -> list[dict[str, Any]]:
     for a, b in [*ends, (len(text), len(text))]:
         said = text[start:a].strip()
         if said:
-            fades = None if _DIPS.search(said) else _FADES_OUT.search(said)
-            none = _NONE.search(said)
-            stop = _STOPS.search(said) or none or _BACKGROUND_GOES.search(said) or _SILENCE.search(said) or fades
+            ends_here = _GOES_ON.sub(lambda m: " " * len(m.group()), said)  # as long as it was: where a stop is counts
+            fades = None if _DIPS.search(said) else _FADES_OUT.search(ends_here)
+            none = _NONE.search(ends_here)
+            stop = _STOPS.search(ends_here) or none or _BACKGROUND_GOES.search(ends_here) or _SILENCE.search(ends_here) or fades
             if stop and (base._UNBROKEN.search(said) or _A_PERSONS.search(said)):
                 stop = None
             voice = bool(_VOICE.search(said))
-            rest = _NOT_A_TONE.sub(" ", _NOT_THE_SCORE.sub(" ", said if not stop or stop is fades else said[stop.end():]))
+            dying = bool(stop) and stop is fades and not re.match(r"진|든", said[stop.end():])  # heard as it goes, not gone already
+            rest = _NOT_A_TONE.sub(" ", _NOT_THE_SCORE.sub(" ", said if not stop or dying else said[stop.end():]))
             rest = base._NOT_HEARD.sub(" ", base._NO_LONGER.sub(" ", rest))
             music = None
             if voice:
@@ -203,8 +223,8 @@ def clauses(note: str) -> list[dict[str, Any]]:
             out.append({
                 "text": said, "at": start / len(text), "to": a / len(text), "voice": voice and not _ALL_LINES_OVER.search(said),
                 "over": bool(_ALL_LINES_OVER.search(said)), "music": music,
-                "stop": {"cue": said[:stop.start()], "all": bool(_ALL.search(stop.group()) or _BACKGROUND_GOES.search(said)), "abrupt": bool(_ABRUPT.search(said)),
-                         "brief": bool(_BRIEF.search(said)), "share": 0.0 if stop is none else 0.5 if stop is fades and not re.match(r"진|든", said[stop.end():]) else _share(said, stop),
+                "stop": {"cue": said[:stop.start()], "all": bool(_ALL.search(_ITS_SOUND.sub(" ", stop.group())) or _BACKGROUND_GOES.search(said)), "abrupt": bool(_ABRUPT.search(said)),
+                         "brief": bool(_BRIEF.search(said)), "share": 0.0 if stop is none else 0.5 if dying else _share(said, stop), "dying": dying,
                          "always": stop is none and not music and not re.search(r"뒤|직후|부터|\bafter\b|\bthen\b", said)} if stop else None,
                 "with": bool(re.search(r"함께$|\bwith\b", said)), "moment": bool(_AT.search(said)),
             })
@@ -283,7 +303,7 @@ def read_shot(note: str, length: float, lines: list[tuple[float, float]] | None 
     for i, (clause, (a, b)) in enumerate(zip(read, times, strict=True)):
         if clause["stop"]:
             # A shot that opens in it is silent from its cut; else from where the note is by then.
-            first = clause["stop"]["always"] and not any(c["music"] for c in read[:i]) or i == 0 or (i == 1 and clause["stop"]["abrupt"] and read[0]["at"] == 0 and b <= 0.6)
+            first = clause["stop"]["always"] and not any(c["music"] for c in read[:i]) or (i == 0 and not clause["stop"]["dying"]) or (i == 1 and clause["stop"]["abrupt"] and read[0]["at"] == 0 and b <= 0.6)
             start = 0.0 if first else a + (b - a) * clause["stop"]["share"]
             if start and i == len(read) - 1 and not lines:
                 start = min(start, length - min(base.END_SILENCE_SEC, length / 2))
@@ -429,7 +449,7 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
     spans: list[dict[str, Any]] = []
     t = 0.0
     for i, (shot_id, length) in enumerate(zip(shot_ids, durations, strict=True)):
-        said = [(max(a, 0.0), min(b, length)) for a, b in (lines or [[]] * len(shot_ids))[i]]
+        said = [(max(a, 0.0), min(b, length)) for a, b in (lines or [[]] * len(shot_ids))[i] if a < length]
         own = heard[i] if i < len(heard or []) else {}
         events = [e for e in own.get("moments") or [] if 0 <= e < length]
         sounds = [(at, rise) for at, rise in own.get("sounds") or [] if 0 <= at < length]
@@ -462,11 +482,12 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
         if jump:
             asked, scene_since = None, span["start"]
         previous = span["shot"]
-        told = read_shot(shot.get("audio_intent") or "", span["length"], span["lines"], span["moments"], span["sounds"])
+        note = shot["audio_intent"] if isinstance(shot.get("audio_intent"), str) else ""
+        told = read_shot(note, span["length"], span["lines"], span["moments"], span["sounds"])
         at, end = span["start"], span["start"] + span["length"]
         silent += [{"shot": span["shot"], "start": at + g["start"], "end": at + g["end"], "all": g["all"], "out": g["out"], "in": g["in"]}
                    for g in told["silent"]]
-        if not told["silent"] and not _STILL.search(shot.get("audio_intent") or ""):
+        if not told["silent"] and not _STILL.search(note):
             for beat in shot.get("primary_beat_ids") or []:
                 lands = _lands(beat, shot, kinds, span["length"], span["lines"], span["moments"]) if beat in taken else None
                 if lands:
@@ -663,13 +684,27 @@ CLOSE_NEVER = ("percussion", "drums", "marching rhythm", "pounding bass", "epic 
 OVER_SEC = 1.5  # one song rings on under the beginning of the next
 
 
+def _unbroken(parts: Iterable[dict[str, Any]]) -> float:
+    """How long the music goes on before the next rest."""
+    lasts = 0.0
+    for part in parts:
+        if part["rest"]:
+            break
+        lasts += part["end"] - part["start"]
+    return lasts
+
+
 def _new_song(before: dict[str, Any], parts: list[dict[str, Any]], i: int, turns: bool) -> bool:
     """Whether another song begins with section ``i``. By feelings: where the feeling is far from the one before, after a pause or
     a change of place at once, else only if both last long enough to be music."""
     part, last = parts[i], next(p for p in reversed(before["parts"]) if not p["rest"])
+    if parts[i - 1] is last and min(_unbroken(reversed(before["parts"])), _unbroken(parts[i:])) < base.MIN_PART_SEC:
+        return False  # a second or two before a silence, or after one, is the music beside it going out or coming in
     if not (part.get("feeling") and last.get("feeling")):
         return turns and _kind(part) != before["kind"]
-    if feelings_of.near(part["feeling"], last["feeling"]):
+    # After a moment the song itself counts, not the moment: back to the same battle, or on from a standoff to a loss.
+    stands = last["feeling"] if last["end"] - last["start"] >= feelings_of.MIN_SPLIT_SEC else _leads(before["parts"])
+    if feelings_of.near(part["feeling"], stands):
         return False
     lasts = 0.0
     for p in parts[i:]:
@@ -679,15 +714,27 @@ def _new_song(before: dict[str, Any], parts: list[dict[str, Any]], i: int, turns
     return turns or min(lasts, last["end"] - before["parts"][0]["start"]) >= feelings_of.MIN_SPLIT_SEC
 
 
+def _leads(parts: list[dict[str, Any]]) -> str | None:
+    """The feeling these sections are in the longest; a moment only where there is no other."""
+    lasts: dict[str, float] = {}
+    for part in (p for p in parts if not p["rest"] and p.get("feeling")):
+        lasts[part["feeling"]] = lasts.get(part["feeling"], 0.0) + part["end"] - part["start"]
+    return max(lasts, key=lambda f: (f != feelings_of.MOMENT, lasts[f]), default=None)
+
+
 def _by_feeling(song: dict[str, Any], key: str, named: list[str]) -> tuple[str, list[str]]:
     """The feeling a song is of (the one it is in the longest) and what its sections share."""
-    lasts: dict[str, float] = {}
-    for part in (p for p in song["parts"] if not p["rest"]):
-        lasts[part["feeling"]] = lasts.get(part["feeling"], 0.0) + part["end"] - part["start"]
-    feeling = max(lasts, key=lambda f: (f != feelings_of.MOMENT, lasts[f]))
+    feeling = _leads(song["parts"])
     own = feelings_of.FEELINGS[feeling]
-    still = any(feelings_of.FEELINGS[f].tempo == feelings_of.STILL for f in lasts)  # one tempo is said for the whole song
-    return feeling, [f"in {key} {own.mode}", feelings_of.STILL if still else own.tempo, f"led by {max(dict.fromkeys(named), key=named.count) if named else own.lead}"]
+    return feeling, [f"in {key} {own.mode}", own.tempo, f"led by {max(dict.fromkeys(named), key=named.count) if named else own.lead}"]
+
+
+def _in_its_time(shared: list[str], song: str, feeling: str) -> list[str]:
+    """What a song's sections share, for one of them: the song's tempo, but the feeling's own where one of the two has no beat or
+    the two are far apart. A frozen moment in a battle has no beat, and takes none from the battle."""
+    lead, own = feelings_of.FEELINGS[song].tempo, feelings_of.FEELINGS[feeling].tempo
+    keeps = feelings_of.near(song, feeling) and (lead == feelings_of.STILL) == (own == feelings_of.STILL)
+    return shared if keeps else [own if x == lead else x for x in shared]
 
 
 def _kind(part: dict[str, Any]) -> str:
@@ -741,15 +788,19 @@ def _songs(sections: list[dict[str, Any]], total: float, project_id: str) -> lis
 
 def _rings_over(songs: list[dict[str, Any]], i: int, last: dict[str, Any]) -> None:
     follows = songs[i + 1]["parts"][0]["start"] if i + 1 < len(songs) else None
-    if follows is not None and abs(follows - songs[i]["parts"][-1]["end"]) < 1e-6:
+    ends = songs[i]["parts"][-1]["end"]
+    if follows is not None and last["start"] + last["length"] > ends + 1e-6:
+        last["until"] = ends - last["start"]  # made longer than it is needed: the provider's least
+    if follows is not None and abs(follows - ends) < 1e-6:
         last["over"] = OVER_SEC
 
 
 def spans(piece: dict[str, Any], silent: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """``rc4_story_music.spans`` with how it comes in and goes: a stop the note calls sudden is sudden, a return is not."""
-    end = piece["start"] + piece["length"]
+    length = piece.get("until", piece["length"])
+    end = piece["start"] + length
     out = []
-    for a, b in base.heard(piece["start"], piece["length"], silent):
+    for a, b in base.heard(piece["start"], length, silent):
         after = next((g for g in silent if abs(g["end"] - a) < 1e-6), None)
         before = next((g for g in silent if abs(g["start"] - b) < 1e-6), None)
         out.append({"start": round(a, 3), "length": round(b - a, 3), "from": round(a - piece["start"], 3),
@@ -829,7 +880,7 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
             if piece.get("feeling"):
                 own = feelings_of.FEELINGS[part["feeling"]]
                 add(own.name, [*feelings_of.styles(part["feeling"], part["tension"], faint), *styles_said(part), _enters(before, part),
-                               *([ROOM] if part["speech"] else []), *shared, *_always(own)],
+                               *([ROOM] if part["speech"] else []), *_in_its_time(shared, piece["kind"], part["feeling"]), *_always(own)],
                     length_ms, (*base.FLAT, *feelings_of.never(part["feeling"], part["moods"], part["dynamics"] == FULL)))
             elif piece.get("close"):
                 add("Faint" if faint else "Quiet suspense", [CLOSE_SAID, *styles], length_ms, (*base.FLAT, *CLOSE_NEVER))
@@ -841,7 +892,7 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
         close = bool(piece.get("close"))
         if piece.get("feeling"):
             own = feelings_of.FEELINGS[last["feeling"]]
-            add(own.name, [*own.said, *styles_said(last), *base.GOES_ON, *shared, *_always(own)], round(TAIL_SEC * 1000),
+            add(own.name, [*own.said, *styles_said(last), *base.GOES_ON, *_in_its_time(shared, piece["kind"], last["feeling"]), *_always(own)], round(TAIL_SEC * 1000),
                 (*base.NO_END, *feelings_of.never(last["feeling"], last["moods"], last["dynamics"] == FULL)))
             return {"chunks": chunks}
         add("Quiet suspense" if close else base.TENSION[last["tension"]][0], [*last["moods"], *base.GOES_ON, *shared, *ALWAYS],

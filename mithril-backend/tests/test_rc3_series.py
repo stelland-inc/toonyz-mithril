@@ -254,3 +254,24 @@ async def test_prepare_uses_the_series_voice_only_with_the_gate(monkeypatch):
     monkeypatch.setattr(settings, "rc3_series_voices_enabled", False)
     await rc3_lipsync.prepare(**kwargs)
     assert voices[0] == "voice-series" and voices[1] != "voice-series"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stages,approved,age", [(["young_adult"], "elderly", "elderly"), (["young_adult"], None, "young_adult"),
+                                                 (["young_child", "young_adult"], "young_child", "young_adult")])
+async def test_a_series_voice_is_cast_for_the_approved_age(monkeypatch, stages, approved, age):
+    # Review 2027-01-01: the approved Step 3 age before the glossary's; a character of several ages keeps the present day's.
+    variants = [{"id": f"C_{i}", "gender": "male", "ageCategory": stage} for i, stage in enumerate(stages)]
+
+    class Own:
+        async def get_data(self, project_id):
+            return {"glossary": [{"name": "덕수", "type": "CHARACTER", "variants": variants}]}
+
+    seen = []
+    monkeypatch.setattr(rc3_lipsync, "get_id_converter_service", lambda: Own())
+    monkeypatch.setattr(rc3_lipsync, "get_rc3_run_service", lambda: Cast())
+    monkeypatch.setattr(rc3_lipsync, "pick_voice", lambda *a, age=None: seen.append(age) or "v")
+    facts = {"C_0": {"gender": "male", "ageCategory": approved}} if approved else None
+    with rc3_lipsync.rc4_record_voice.use(facts):
+        assert await rc3_lipsync.cast_voice("p", "C_0", "male", "hashed") == "v"
+    assert seen == [age]
