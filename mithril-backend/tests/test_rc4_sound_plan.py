@@ -419,3 +419,27 @@ def test_the_plan_acts_only_with_what_lays_it(monkeypatch, off):
     assert handler._plan_on()
     monkeypatch.setattr(handler.get_settings(), off, False)
     assert not handler._plan_on()
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("아무도 없는 복도에 발소리가 울린다", ["footsteps"]), ("아무런 대답 없이 문이 쾅 닫힌다", ["door_slam"]), ("노크 소리에도 대답하지 않는다", ["knock"]),
+    ("전화벨을 받지 않는다", ["phone_ring"]), ("알람 소리에 눈을 뜨지 못한다", ["alarm"]), ("Nobody answers the doorbell", ["doorbell"]),
+    ("The knock does not wake him", ["knock"]), ("She does not notice the footsteps behind her", ["footsteps"]),
+    ("발소리 외에는 아무 소리도 들리지 않는다", ["footsteps"]), ("단검이 바닥에 쨍그랑 떨어진다", ["metal_clatter"]),
+])
+def test_a_sound_nobody_answers_is_still_a_sound(text, found):
+    assert _names(text) == found
+
+
+@pytest.mark.parametrize("text", ["불어오는 바람 소리", "창밖에는 바람이 분다", "풀잎 스치는 바람 소리"])
+def test_wind_is_wind_after_any_word(text):
+    assert p.places([text]) and p.places(["빗소리 외에는 아무 소리도 들리지 않는다"]) == ["steady rain"]
+
+
+@pytest.mark.parametrize(("note", "deed"), [
+    ("교실 소음이 사라지고 그의 목소리만 또렷하다.", "문을 쾅 닫는다"), ("모든 소리가 멎었다가 문소리와 함께 다시 돌아온다.", "문을 쾅 닫는다"),
+    ("완전한 정적을 깨고 그가 소리친다", "문을 쾅 닫는다"),
+])
+def test_a_quieter_room_or_a_broken_silence_leaves_the_door(note, deed):
+    found = _plan(_doc(("A", note, [deed])), [6.0], [{"levels": _levels(6), "asked": {"door_slam": 2.0}}])
+    assert [m["kind"] for m in p.to_make(found)] == ["door_slam"]

@@ -47,11 +47,19 @@ _CLAUSES = re.compile(r"[.;:!?]\s*|(?<![게히로고])(?<!ly),\s*|(?<=며)\s+|(?
 _VOICE = re.compile(
     r"목소리|음성|어조|어투|말투|톤으로|저음|언성|목청|고함|비명|외침|속삭임|중얼거림|되묻기|핏대|더듬|\bvoice\b|\btones?\b", re.I)
 _SPEAKS = re.compile(
-    r"말[한하]|(?<![가-힣])말을|말한다|묻는|물으|되묻|대답|답한|답하|속삭|중얼|읊|외[치친]|소리[치친]|소리를 지|쏘아붙|따[지져진]|항의|호통|으름장|경고|당부|다짐|끝맺|약속|고백|청혼|"
-    r"[라다냐자]며|(?:말|인사|농담|위로|질문|한마디)[를을]?\s*(?:[가-힣]+\s+)?건[네넨넸]|덧붙|밝힌|밝히|부른|부르며|달래|애원|다그치|다그친|악을 쓰|(?<![가-힣])전[한하]|입을 (?:[가-힣]+ )?[연열]|"
+    r"말[한하]|(?<![가-힣])(?:혼잣|반|존댓|거짓|귓속|끝|첫)?말을|말한다|묻는|물으|되묻|대답|답한|답하|속삭|중얼|읊|외[치친]|소리[치친]|소리를 지|쏘아붙|따[지져진]|항의|호통|으름장|경고|당부|다짐|끝맺|약속|고백|청혼|"
+    r"[라다냐자]며|(?:말|인사|농담|위로|질문|한마디|대사|안부|사과|축하|감사|조언|격려|대답|제안|부탁)[를을]?\s*(?:[가-힣]+\s+)?건[네넨넸]|덧붙|밝힌|밝히|부른|부르며|달래|애원|다그치|다그친|악을 쓰|(?<![가-힣])전[한하]|입을 (?:[가-힣]+ )?[연열]|"
     r"\b(?:say|speak|ask|answer|repl|whisper|mutter|murmur|shout|yell|scream|call|bark|snap|demand|warn|read|croak|deliver|"
     r"plead|beg|tell|announce|insist|stammer|growl|hiss|sob)(?:s|es|ies|y|ing|ed)?\b", re.I)
-_HEARS = re.compile(r"(?:\S+\s+)?(?:목소리|음성|고함|비명|외침)\S*\s+(?:[가-힣]+\s+)?(?:들리|들려|들린|듣)\S*|\b(?:hear(?:s|ing)?|listen(?:s|ing)? to)\b[^,.;]*", re.I)
+_HEARS = re.compile(
+    r"(?:\S+\s+)?(?:목소리|음성|고함|비명|외침)\S*\s+(?:[가-힣]+\s+)?(?:듣|들(?:리|려오)(?:자|는\s*(?:쪽|곳|방향)))\S*|"
+    r"들(?:린|려온|려오는|리는)\s+(?:[가-힣]+\s+){0,2}(?:목소리|음성|고함|비명|외침)(?:에|를|을)(?=\s)|"
+    r"(?<!we )(?<!you )\b(?:hear(?:s|ing)?|listen(?:s|ing)? to)\s+(?:(?!(?:he|she|they|I)\b)[\w'’]+\s+){0,3}?(?:voices?|shouts?|screams?|cr(?:y|ies)|whispers?)\b[^,.;]*", re.I)
+# How somebody else feels, whom the words are for: "he soothes the startled child".
+_ANOTHERS = re.compile(
+    r"(?:깜짝\s+)?(?:놀란|지친|슬퍼하는|슬픈|화난|성난|걱정하는|불안해하는|겁먹은|겁에 질린|우는|울먹이는)\s+"
+    r"(?!목소리|음성|표정|얼굴|말투|어조|기색|숨|눈|몸|어깨|고개|마음|손|듯|채)[가-힣]+(?:를|을|에게|한테)(?=\s)|"
+    r"\b(?:the|a|an|his|her|their) (?:startled|frightened|scared|terrified|tired|exhausted|sad|angry|worried|crying) (?!voice|tone|face|eyes|whisper|cry|shout)\w+\b", re.I)
 
 
 def _table(*rows: tuple[str, str]) -> tuple[tuple[str, re.Pattern[str]], ...]:
@@ -62,13 +70,13 @@ def _table(*rows: tuple[str, str]) -> tuple[tuple[str, re.Pattern[str]], ...]:
 FEELINGS = _table(
     ("tearful", r"울먹|울음|흐느|애원|눈물 (?:어린|섞인)|\btearful|\bsob(?:s|bing)?\b|\bplead|\bbeg(?:s|ging)?\b"),
     ("fearful", r"겁에 질|공포|두려[움운]|새파랗게 질|\bfearful|\bterrified|\bscared|\bfrightened"),
-    ("angry", r"화가 (?:[가-힣]+ )?[난나치]|화난|화를 (?!풀|삭|가라)|성난|분노|격앙|험악|\bangr(?:y|ily)|\bfurious|\bharsh"),
+    ("angry", r"(?<![가-힣])화가 (?:[가-힣]+ )?(?:난|나(?!타|이|머)|치|섞|묻|실[린려]|어[린려]|끓)|화난|(?<![가-힣])화를 (?!풀|삭|가라|면|피)|성난|분노|격앙|험악|\bangr(?:y|ily)|\bfurious|\bharsh"),
     ("annoyed", r"짜증|\bannoyed|\birritat"),
     ("indignant", r"따[지져진]|억울|항의|어이없|기가 막|\bindignant"),
     ("urgent", r"다급|절박|필사적|급하게|\burgen|\bdesperate|\binsisten"),
     ("sad", r"슬[픈프픔퍼]|서글|서럽|서러|침울|울적|비통|처연|\bsad(?:ly|ness)?\b|\bsorrow|\bmournful|\bheartbroken|\bgrie[fv]"),
-    ("surprised", r"놀[라란람랐]|깜짝|경악|충격|\bsurpris|\bastonish|\bstunned|\bshocked|\bstartled|\bdisbelie"),
-    ("worried", r"걱정|염려|불안(?!정)|초조|\bworr(?:y|ied|iedly)\b|\banxious|\bconcerned|\bnervous|\buneas"),
+    ("surprised", r"놀(?:라(?!울|운)|란|람|랐)|깜짝|경악|충격|\bsurpris(?!ingly)|\bastonish|\bstunned|\bshocked|\bstartled|\bdisbelie"),
+    ("worried", r"걱정(?!\s*(?:말|마))|염려|불안(?!정)|초조|\bworr(?:y|ied|iedly)\b|\banxious|\bconcerned|\bnervous|\buneas"),
     ("tired", r"지친|지쳐|피곤|피로|기운 없|힘없|맥없|맥 빠|\btired|\bweary|\bwearily|\bexhausted"),
     ("excited", r"들뜬|들떠|신[나난]|기쁨에|환희|\bexcited|\btriumphant"),
     ("playful", r"장난|\bplayful|\bteasing"),
@@ -88,12 +96,13 @@ FEELINGS = _table(
     ("tense", r"\btight(?:ly)?\b|\btense"),
     ("puzzled", r"의아|\bpuzzled|\bquestioning"),
 )
+_OF_THE_PERSON = ("sad", "surprised", "worried", "tired")  # said of the one who speaks as often as of the voice
 # Two feelings of one note that say more together ("차분하고 단호한"); any other second one is left out.
 PAIRS = {("calm", "firm"), ("tender", "firm"), ("fearful", "angry"), ("cold", "firm"), ("firm", "solemn"), ("calm", "solemn"),
          ("tearful", "angry"), ("gently", "firm"), ("firm", "gently")}
 MANNERS = _table(
     ("sharply", r"날카롭|날 선|앙칼|카랑|뾰족|쏘아붙|\bsharp|\bsnap|\bbark|\bclipped|\bcurt"),
-    ("hoarse", r"(?<!에 )잠긴 (?:목|음성)|목이 잠|쉰 |목이 쉬|쇳소리|\bhoarse|\bhusky|\brasp|\bcroak"),
+    ("hoarse", r"(?<!에 )잠긴 (?:듯한 )?(?:목|음성)|목이 잠|쉰 |목이 쉬|쇳소리|\bhoarse|\bhusky|\brasp|\bcroak"),
     ("trailing off", r"말끝을 흐|말을 흐|\btrail(?:s|ing)? off"),
     ("low voice", r"낮은|낮고|낮게|저음|중저음|묵직|\blow\b"),
 )
@@ -127,8 +136,8 @@ def _spoken_clauses(note: str, voice_only: bool) -> list[str]:
             parts[-1] += f" {word}"
             if word.rstrip(",").endswith("고") and not re.search(r"[라다자냐]고$", word) and not _is_manner(word):
                 parts.append("")
-        # A voice this person hears is not their own.
-        parts = [p if voice_only else _HEARS.sub(" ", p) for p in parts]
+        # A voice this person hears is not their own, nor is what the other feels.
+        parts = [p if voice_only else _ANOTHERS.sub(" ", _HEARS.sub(" ", p)) for p in parts]
         out += [p.strip() for p in parts if _VOICE.search(p) or (not voice_only and _SPEAKS.search(p))]
     return out
 
@@ -138,14 +147,19 @@ def _is_manner(word: str) -> bool:
 
 
 def _reading(note: str, voice_only: bool) -> dict[str, Any]:
-    text = " / ".join(_spoken_clauses(note, voice_only))
-    feelings = [tag for tag, words in FEELINGS if words.search(text)]
+    spoken = _spoken_clauses(note, voice_only)
+    text, voice = " / ".join(spoken), " / ".join(c for c in spoken if _VOICE.search(c))
+    at = {tag: m.start() for tag, words in FEELINGS if (m := words.search(text))}
+    # What stands nearest to the voice is how it sounds: "startled, he answers calmly", "a calm but sad voice".
+    of_voice = {tag for tag, words in FEELINGS if words.search(voice)}
+    feelings = [tag for tag in at if tag not in _OF_THE_PERSON or (tag in of_voice or not of_voice) and all(
+        at[tag] > at[other] for other in at if other not in _OF_THE_PERSON)]
     pair = next(((a, b) for i, a in enumerate(feelings) for b in feelings[i + 1:] if (a, b) in PAIRS), None)
     out: dict[str, Any] = {}
     if feelings:
         out["feelings"] = list(pair) if pair and pair[0] == feelings[0] else feelings[:1]
     manners = [tag for tag, words in MANNERS if words.search(text)]
-    if any(_TREMBLES.search(c) for c in _spoken_clauses(note, voice_only) if _VOICE.search(c)):
+    if any(_TREMBLES.search(c) for c in spoken if _VOICE.search(c)):
         manners.insert(0, "voice trembling slightly")
     if manners:
         out["manners"] = manners

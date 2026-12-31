@@ -189,12 +189,12 @@ def carried(layers: list[video_cut.SoundLayer], clips: list[video_cut.CutClip]) 
     steps, out = {c.path: c.level_steps for c in clips}, []
     for x in layers:
         own, end = steps.get(x.path) or [], x.source_start + x.length
-        marks = [x.source_start]
-        for at, _ in own:
-            if at - marks[-1] > JOINT and end - at > JOINT and gain_at(own, at) != gain_at(own, marks[-1]):
+        marks, gains = [x.source_start], [gain_at(own, min(x.source_start + JOINT, end))]
+        for at, gain in own:
+            if at - marks[-1] > JOINT and end - at > JOINT and gain != gains[-1]:
                 marks.append(at)
-        for i, (a, b) in enumerate(zip(marks, [*marks[1:], end], strict=True)):
-            gain = gain_at(own, a if i else min(a + JOINT, end))
+                gains.append(gain)
+        for i, (a, b, gain) in enumerate(zip(marks, [*marks[1:], end], gains, strict=True)):
             out.append(replace(x, kind="line", start=round(x.start + a - x.source_start, 3), length=round(b - a, 3), source_start=round(a, 3),
                                volume=round(x.volume * db(gain), 4), **({"fade": 0.01} if i else {}), **({"fade_out": 0.01} if b < end else {})))
     return out

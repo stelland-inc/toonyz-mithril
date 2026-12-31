@@ -65,7 +65,7 @@ class Kind:
 
 
 # A question, an order, a rumour or a newspaper ends in the same syllable as a door.
-_DOOR = (r"(?:현관문|유리문|철문|방문(?!객|자|한|하)|대문|교실문|"
+_DOOR = (r"(?:현관문|유리문|철문|방문(?!객|자|한|하)|대문|교실문|출입문|병원문|회전문|"
          r"(?<![질소주의논신전본지작공반설영한원비심자가부학인천항례도내때입명훈선언과방])문(?!장|자|득|제|서|화|의|양|구|을\s*두))(?:짝)?(?:이|을|은|도)?")
 _EN_DOOR = r"\b(?:door|gate|hatch)\b"
 KINDS: tuple[Kind, ...] = (
@@ -91,7 +91,7 @@ KINDS: tuple[Kind, ...] = (
     Kind("slap", HIT, r"찰싹|짝\s*소리|뺨을?\s*(?:때리|후려)|\bslap(?:s|ped)?\b[^.,]{0,16}\b(?:cheek|face)\b", "a sharp slap on a cheek",
          r"뺨을?\s*(?:때리|때린|후려|내리)|\bslaps?\b[^.,]{0,12}\b(?:cheek|face|him|her)\b"),
     Kind("punch", HIT, r"주먹[^.,]{0,10}(?:꽂|박히|때리|소리)|\bpunch(?:es)?\b", "a hard punch landing on a body", r"주먹을\s*[^.,]{0,14}(?:날리|날린|꽂|휘두)|주먹으로\s*[^.,]{0,10}(?:때리|때린|후려|가격)|\bpunch(?:es)?\b"),
-    Kind("metal_clatter", HIT, r"(?:숟가락|젓가락|은검|(?<![가-힣])검(?!은|정|게|고)|칼(?!같)|열쇠|냄비|(?<![가-힣])쇠)[^.,]{0,20}(?:쨍그랑|떨어지)|\b(?:spoon|fork|knife|sword|keys?|metal)\b[^.,]{0,16}\bclatter\w*", "a metal object clattering on a hard floor"),
+    Kind("metal_clatter", HIT, r"(?:숟가락|젓가락|은검|(?<![가-힣])(?:단|장|목|보|쌍)?검(?!은|정|게|고)|칼(?!같)|열쇠|냄비|(?<![가-힣])쇠)[^.,]{0,20}(?:쨍그랑|떨어지)|\b(?:spoon|fork|knife|sword|keys?|metal)\b[^.,]{0,16}\bclatter\w*", "a metal object clattering on a hard floor"),
     Kind("glass_break", HIT, r"쨍그랑|유리[^.,]{0,10}(?:깨|박살)|(?:컵|잔(?!향|잔|디|해)|접시|화병)[이가]?\s*[^.,]{0,6}깨|\b(?:glass|window|plate|vase|cup)\b[^.,]{0,12}(?:\bshatter\w*|\bbreak(?:s|ing)\b)|\bshattering (?:glass|window)",
          "glass shattering on a hard floor", r"(?:유리|컵|잔(?!향|잔|디|해)|접시|화병)[을를이가]?\s*[^.,]{0,10}(?:깨뜨|깨트|박살|산산)|\bsmash(?:es)?\b[^.,]{0,14}\b(?:glass|cup|plate|vase|window)\b"),
     Kind("gunshot", HIT, r"총성|총소리|\bgunshots?\b", "a single gunshot", r"방아쇠를?\s*당기|\bfires? (?:the|his|her) (?:gun|pistol|rifle)\b"),
@@ -146,7 +146,7 @@ _NAMED = tuple((kind, re.compile(kind.words, re.I), re.compile(kind.deed, re.I) 
 
 # What a place sounds of, in the words of its shots' notes.
 PLACES = tuple((said, re.compile(words, re.I)) for said, words in (
-    ("a light wind in the grass and trees", r"(?<!그 )(?<!는 )바람(?!둥이|피)|(?<=부는 )바람|\bwind\b|\bbreeze\b"), ("distant birdsong", r"새소리|새들|지저귀|\bbirds?(?:ong)?\b|\bchirp\w*"),
+    ("a light wind in the grass and trees", r"바람(?!둥이|피)(?!(?<=[는그] 바람)(?<![부치오드]는 바람)에(?:\s|$))|\bwind\b|\bbreeze\b"), ("distant birdsong", r"새소리|새들|지저귀|\bbirds?(?:ong)?\b|\bchirp\w*"),
     ("insects", r"풀벌레|매미|귀뚜라미|벌레\s*소리|\b(?:crickets?|cicadas?|insects?)\b"), ("steady rain", r"빗소리|비가\s*(?:내리|쏟)|빗방울|\brain(?:fall|drops?)?\b"),
     ("sea waves", r"파도|\bwaves\b"), ("a running stream", r"시냇물|계곡물|물\s*흐르는|\bstream\b(?! of)"),
     ("distant street traffic", r"차\s*소리|차량|자동차\s*(?:소리|소음)|도로\s*소음|도시(?:의)?\s*소음|거리\s*소음|\btraffic\b|\bcity (?:noise|hum)\b"),
@@ -157,10 +157,17 @@ PLACES = tuple((said, re.compile(words, re.I)) for said, words in (
 ))
 _GONE = re.compile(r"(?:이|가|도|은|는|을|를|마저)?\s*(?:완전히\s*|모두\s*|전혀\s*|뚝\s*|점차\s*|서서히\s*)?(?:없|사라|사그라|멎|멈추|멈춘|그치|그친|잦아든|잦아들|비워|걷히|끊기|끊긴|끊겨)|^\s*(?:stops?|fades?|dies|is gone|falls silent|vanish\w*|ceases?)\b", re.I)
 _NOT = re.compile(
-    r"\b(?:no|without|not a|instead of|never)\s+(?:\w+\s+){0,2}$|아무(?:도|런|\s*소리도)[^.,]{0,14}$|"
-    r"(?:\b(?:not|never|nobody|no one|nothing|refuses? to|fails? to|cannot)\b|n['’]t\b)(?!\s+only)(?:(?!\b(?:but|only|except|until|and|as|when|while|because)\b)[^.,;]){0,30}$", re.I)
+    r"\b(?:no(?! one\b)|without|not a|instead of|never)\s+(?:\w+\s+){0,2}$|"
+    # The very next word is what does not happen, not what somebody fails to notice or to answer.
+    r"(?:\b(?:not|never|nobody|no one|refuses? to|fails? to|cannot)|n['’]t)\s+(?:(?:even|ever|quite|really|once|yet)\s+)?"
+    r"(?:(?:ring|sound|make|fire|slam|shut|close|let|set off)\s+(?:\w+\s+){0,2})?$", re.I)
+_SOUNDING = (r"(?:울리|울려\s*퍼지|들리|들려오|나|나오|내|치|때리|닫|닫히|열|열리|터지|터뜨리|이어지|퍼지|부딪히|부딪치|깨지|떨어지|하|쏘|당기|두드리|누르|멎게\s*하)")
 _DENIED = re.compile(  # said right after it: "does not ring", "it is no gunshot"
-    r"^(?:(?!고 |며 |자 |지만|서 |는데|면 )[^.,]){0,12}?지(?:는|도)?\s*(?:않|못|말)|^(?:\s*소리)?(?:가|이|은|는)?\s*아니|^\s*(?:does|do|did|is|are|was|has|will|can)(?:\s+not|n['’]t|\s+never)\b", re.I)
+    rf"^(?:\s*(?:소리|음))?(?:가|이|은|는|도|를|을|조차|마저)?\s*(?:(?:더\s*이상|아직|전혀|결코|끝내|크게|다시|한\s*번도)\s*)?{_SOUNDING}?지(?:는|도|조차)?\s*(?:않|못|말)|"
+    r"^(?:\s*소리)?(?:가|이|은|는)?\s*아니|"
+    r"^\s*(?:does|do|did|has|will|can)(?:\s+not|n['’]t|\s+never)\s+(?:\w+ly\s+)?(?:ring|sound|slam|shut|close|open|come|go off|echo|break|fire|land|start|work|crash|rung|come)\b|"
+    r"^\s*(?:is|are|was|were)(?:\s+not|n['’]t|\s+never)\s+(?:heard|there|audible|ringing|sounding|to be heard|a)\b", re.I)
+_BUT_IT = re.compile(r"^\s*(?:소리)?\s*(?:외에|밖에|말고|뿐|만(?![가-힣]))")  # "nothing is heard but the rain"
 _DENIED_IN = re.compile(r"\b(?:not|never)\b|n['’]t\b|지\s*않", re.I)
 # "Is about to", "as if", "without a sound": not heard.
 _ONLY_MEANT = re.compile(r"^(?:[으이히리]?려(?!\s*(?:오|온|나오|들))|[히는]?\s*듯|기\s*(?:전|직전)|기도\s*전)")
@@ -212,13 +219,14 @@ def denied(text: str, m: re.Match[str]) -> bool:
     """What is named is said not to happen: "the bell does not ring", "nobody applauds", "it was no gunshot". A sound that does
     not stop is heard."""
     after = notes._GOES_ON.sub(" ", text[m.end():])
-    return bool(_NOT.search(text[:m.start()]) or _DENIED.match(after) or _DENIED_IN.search(m.group()))
+    return not _BUT_IT.match(after) and bool(
+        _NOT.search(text[:m.start()]) or _DENIED.match(after) or _DENIED_IN.search(notes._GOES_ON.sub(" ", m.group())))
 
 
 def _is_gone(text: str, m: re.Match[str]) -> bool:
     """"The alarm stops", "the birdsong has died down": said of the sound, not heard. One that is cut off was heard."""
     rest = re.sub(r"^\s*(?:소리|음)", "", notes._GOES_ON.sub(" ", text[m.end():]))
-    return bool(_GONE.match(rest) or re.match(r"[^.,]{0,12}(?:내지|나지|들리지)\s*않", rest))
+    return not _BUT_IT.match(rest) and bool(_GONE.match(rest) or re.match(r"[^.,]{0,12}(?:내지|나지|들리지)\s*않", rest))
 
 
 _NOR = re.compile(r"^(?:\s*소리)?(?:도|이나|나)\s*(?:[가-힣]+\s*(?:소리)?(?:도|이나|나)\s*){0,3}없|"
@@ -394,12 +402,17 @@ def _place_hits(hits: list[dict[str, Any]], length: float, lines: list[tuple[flo
 
 def _still(note: str, read: list[dict[str, Any]], length: float, lines: list[tuple[float, float]],
            sounds: list[tuple[float, float]] | None) -> list[tuple[float, float]]:
-    """Where the note wants nothing at all to be heard, not only no music."""
-    whole = any(c["stop"] and _NOTHING.search(c["text"]) for c in read)
-    return [(g["start"], g["end"]) for g in notes.read_shot(note, length, lines, None, sounds)["silent"] if g["all"] or whole]
+    """Where the note wants nothing at all to be heard, not only no music or a quieter room. A silence that is broken in the shot
+    leaves the moment open: an approved action may be what breaks it."""
+    if _BROKEN.search(note) or not any(c["stop"] and _NOTHING.search(c["text"]) for c in read):
+        return []
+    return [(g["start"], g["end"]) for g in notes.read_shot(note, length, lines, None, sounds)["silent"]]
 
 
-_NOTHING = re.compile(r"(?:완전한|완벽한|깊은|무거운)\s*(?:[가-힣]+\s*)?(?:정적|침묵|적막)|무음|\b(?:complete|dead|total|utter|absolute) silence\b|\bno sounds?\b", re.I)
+_BROKEN = re.compile(r"(?:정적|침묵|적막|고요)(?:을|를)?\s*(?:깨|가르|뚫)|돌아오|돌아온|\bbreak(?:s|ing)? the (?:silence|quiet)\b|\bsilence (?:is |gets )?(?:broken|shattered|breaks)\b|"
+                     r"\bbroken by\b|\breturns?\b|\bcomes? back\b", re.I)
+_NOTHING = re.compile(r"모든\s*(?:[가-힣]+\s*)?(?:소리|소음|음향)|아무\s*소리도|\b(?:all|every) sounds?\b|\beverything (?:falls|goes) silent\b|\bcuts? to silence\b|"
+                      r"(?:완전한|완벽한|깊은|무거운)\s*(?:[가-힣]+\s*)?(?:정적|침묵|적막)|무음|\b(?:complete|dead|total|utter|absolute) silence\b|\bno sounds?\b", re.I)
 
 
 def _hush(cue: dict[str, Any], still: list[tuple[float, float]]) -> None:

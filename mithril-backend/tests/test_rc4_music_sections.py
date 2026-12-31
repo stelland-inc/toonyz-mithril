@@ -552,3 +552,18 @@ def test_a_line_after_the_end_of_the_clip_makes_no_silence_backwards_and_a_note_
     doc["direction"]["shots"][1]["audio_intent"] = 7
     found = _score(doc, [6.0, 6.0], [[(1.0, 2.0), (9.0, 11.0)], []])
     assert all(g["end"] > g["start"] for g in found["silent"])
+
+
+@pytest.mark.parametrize("note", [
+    "잔잔한 피아노가 타악기 없이 흐른다", "낮은 현악만 깔리고 드럼은 없다", "피아노가 사라지고 현악이 들어온다", "The drums drop out, leaving a lone cello",
+    "피아노가 잔잔히 깔리고 시간이 멈춘 듯 고요하다", "현악이 낮게 깔리고 그의 발걸음이 멈춘다", "음악이 흐르고 그가 걸음을 멈춘다", "첼로가 끊어질 듯 이어진다",
+])
+def test_one_instrument_or_another_thing_that_stops_does_not_stop_the_music(note):
+    read = m.read_shot(note, 6.0)
+    assert read["silent"] == [] and read["music"]
+
+
+@pytest.mark.parametrize("note", ["배경 음악이 서서히 잦아든다", "피아노 선율이 천천히 사라진다", "The music slowly fades out"])
+def test_music_that_fades_now_is_heard_first(note):
+    read = m.read_shot(note, 6.0)
+    assert [g["start"] for g in read["silent"]] == [3.0] and read["music"][0]["start"] == 0.0

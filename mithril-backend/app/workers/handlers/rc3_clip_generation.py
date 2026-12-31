@@ -3324,6 +3324,8 @@ async def _revoice_in(
                 take.words, prepared.beats, _heard_words(report) or _heard_words(old_report),
                 float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
                 await _take_sec(take, tmpdir, media))
+            if laid_lines and clip_sec and max(w["end"] for w in rc4_voice_sync.laid_words(take.words, laid_lines)) > clip_sec + 0.05:
+                laid_lines = None  # apart they run past the clip; in one piece the take fits it
         if laid_lines:
             take_path = os.path.join(tmpdir, "sync_take.mp3")
             with open(take_path, "wb") as f:

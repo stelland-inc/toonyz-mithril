@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -97,6 +98,9 @@ def test_a_line_carried_over_a_cut_keeps_its_gain():
     two = mix.carried([video_cut.SoundLayer("/t/a.mp4", 2.0, 1.4, 1.0, source_start=3.2)], [clip])
     assert [(x.start, x.length, x.source_start) for x in two] == [(2.0, 0.8, 3.2), (2.8, 0.6, 4.0)]
     assert [x.volume for x in two] == [pytest.approx(mix.db(g), abs=1e-3) for g in (-6.0, 6.0)]
+    late = replace(clip, level_steps=[(0.0, -6.0), (2.0, 4.0), (3.4, -6.0)])
+    cut_in = mix.carried([video_cut.SoundLayer("/t/a.mp4", 0.0, 3.0, 1.0, source_start=1.97)], [late])
+    assert [(x.start, round(x.volume, 2)) for x in cut_in] == [(0.0, round(mix.db(4.0), 2)), (1.43, round(mix.db(-6.0), 2))]
 
 
 def test_a_line_inside_another_does_not_end_it():

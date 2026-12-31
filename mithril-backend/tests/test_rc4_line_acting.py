@@ -226,3 +226,18 @@ def test_the_first_speakers_take_uses_every_lines_note_only_when_on(monkeypatch)
     assert rc3_lipsync.line_delivery(*args, perf2=True, beats=LINES, plan_doc={}) == plain
     monkeypatch.setattr(settings, "rc4_line_acting_enabled", True)
     assert "[muttering]" in rc3_lipsync.line_delivery(*args, perf2=True, beats=LINES, plan_doc={}).spoken
+
+
+@pytest.mark.parametrize(("note", "feeling"), [
+    ("대화를 이어가듯 차분하게 말한다", ["calm"]), ("화가 잔뜩 묻어난 목소리로 쏘아붙인다", ["angry"]), ("단호하게 대사를 건넨다", ["firm"]),
+    ("In a surprisingly calm voice he answers", ["calm"]), ("걱정 말라며 다정하게 말한다", ["tender"]), ("깜짝 놀란 아이를 달래며 부드럽게 말한다", ["gently"]),
+    ("걱정하는 듯한 심각하고 차분한 목소리로 말한다", ["calm", "solemn"]), ("깜짝 놀라 말한다", ["surprised"]), ("수화기 너머로 다급한 목소리가 들린다", ["urgent"]),
+    ("Hearing his name he whispers angrily", ["angry"]),
+])
+def test_the_feeling_is_the_speaker_s_own(note, feeling):
+    assert la.read_note(note)[0]["feelings"] == feeling
+
+
+def test_words_about_something_else_are_no_feeling():
+    assert la.read_note("바깥에서 들린 성난 목소리에 천천히 말한다") == [{"pace": "slow"}]
+    assert la.read_note("화가가 말한다") == [] and la.read_note("양말을 신는다") == []

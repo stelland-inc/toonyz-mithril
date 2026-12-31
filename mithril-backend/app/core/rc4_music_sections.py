@@ -82,17 +82,20 @@ _NOT_THE_SCORE = re.compile(  # music the story itself plays, or the word in ano
     r"(?:라디오|텔레비전|티비|TV|휴대폰|스피커|이어폰|카페|가게|옆집)[가-힣]*\s*(?:[가-힣]+\s*)?(?:노래(?:[와과]\s*음악)?|음악)|벨\s*소리|알람|"
     r"\b(?:radio|television|tv|phone|jukebox|speaker|car stereo)(?:'s|s)?\b[^.,;]*\b(?:music|song|tune)\b|\bbass voice\b|\bbottom line\b|"
     # A word that is a thing here, not an instrument.
-    r"음악\s*(?:실|선생|교사|시간|학원|방송|회관)|테마\s*파크|기타(?=\s*(?:등|생활|소음|잡음|소지품|물건|여러|다른|잡다|환경|주변|사람|사항))|"
+    r"음악\s*(?:실|선생|교사|시간|학원|방송|회관)|테마\s*파크|기타(?=\s*(?:등(?!장)|생활|소음|잡음|소지품|물건|여러|다른|잡다|환경|주변|사람|사항))|"
     r"(?:마우스|어깨|무릎|브레이크|키|터치|요가|게임|발)\s*패드|패드(?=[를을]?\s*(?:누르|눌|치|두드))|"
     r"(?:전원|전기|충전|비밀번호|도어|바|QR|소스|비상|콘센트)\s*코드|코드(?=[를을]?\s*(?:뽑|꽂|입력|찍|스캔|누르|눌))|"
-    r"\b(?:he|she|it|they|cat|dog)\s+pads?\b|\bpads?\b(?=\s+(?:across|over|along|down|up|toward|towards|through|barefoot|of)\b)|"
+    r"\b(?:he|she|it|they|cat|dog)\s+pads?\b|\bpads?\b(?=\s+(?:across|over to|along|down|up|toward|towards|through|barefoot|of)\b)|"
     r"\b(?:mouse|knee|brake|yoga|launch|landing|key|note)\s*pads?\b|\bbass of (?:the|a|an|his|her|their)\b|\bstrings?\b(?=\s+(?:hanging|dangling|tied|attached)\b)|"
     r"\btheme park\b|\b(?:door|zip|bar|area|dress|pass) ?codes?\b|"
     r"\bresonant$|\bresonan\w*(?:\s+[\w-]+){0,3}\s+(?:slam|thud|clang|clank|click|boom|bang|crash|knock|thump|creak|snap|footsteps?)\b", re.I)
 _PLACE_NOISE = r"(?:생활|주변|복도|거리|배경|교실|도시|바깥|실내|주위)[가-힣]*\s*(?:[가-힣]+\s*)?(?:소음|소리|음향|잡음)"
 _GOES = r"(?:비워|비우|비운|사라|빠지|빠진|빠져|멎|멈추|멈춘|멈췄|끊|잦아든|잦아들|사그라|걷히|꺼지|꺼진|차단|소거|음소거|없는|없이)"
-_TUNE = (r"(?:배경\s*음악?|음악|선율|반주|멜로디|BGM|(?:피아노|첼로|바이올린|기타|오르골|플루트|하프|드럼|신시사이저|신스)(?:\s*(?:소리|선율|연주|음))?|"
-         r"현악(?:음|기)?|현음|타악(?:기)?|드론|스트링|브라스)")
+_WHOLE = r"(?:배경\s*음악?|음악|선율|반주|멜로디|BGM)"
+_PLAYER = (r"(?:(?:피아노|첼로|바이올린|기타|오르골|플루트|하프|드럼|신시사이저|신스)(?:\s*(?:소리|선율|연주|음))?|"
+           r"현악(?:음|기)?|현음|타악(?:기)?|드론|스트링|브라스)")
+_TUNE = rf"(?:{_WHOLE}|{_PLAYER})"
+_ONE = re.compile(rf"^(?:(?!{_WHOLE}|모든|배경|소리[가는]).)*{_PLAYER}|^\s*(?:the )?(?:piano|strings|cellos?|violins?|guitar|flute|harp|drones?|synths?|percussion|drums|music box)\b", re.I)
 _TUNE_EN = (r"\b(?:music|score|underscore|melody|theme|piano|strings(?! of\b)|cellos?|violins?|guitar|flute|harp|drones?|synths?|percussion|drums|"
             r"orchestra|music box)\b")
 # What is said of a stop that does not come ("the music never stops").
@@ -101,9 +104,12 @@ _GOES_ON = re.compile(
     r"(?<![가-힣])안\s+(?:멈추|멎|끊)[가-힣]*|(?:없어서|빠져서|빼놓아서|빼놓을)(?:는|도)?\s*(?:안|수\s*없)[가-힣]*|"
     r"(?:\b(?:never|not|without|cannot)|n['’]t)\s+(?:(?:once|quite|ever|even|really|fully)\s+)?(?:stop|ceas|cut|drop|fall|fad|halt|vanish|disappear|die|let)\w*(?:\s+(?:out|off|away|up|silent))?", re.I)
 _UNTIL = r"(?:(?!소리[가는]|목소리|말이|대사가|숨[이소])[^.,;!?]){0,28}?"
+# ... and no further than to what else the clause speaks of ("the strings play and his steps stop").
+_ITSELF = r"(?:(?!소리[가는]|목소리|말이|대사가|숨[이소]|(?<![가-힣])[가-힣]*[가-힣](?<!없)(?<!같)(?<!깊)(?<!높)(?:이|가|을|를)\s)[^.,;!?]){0,28}?"
+_AS_IF = r"(?![가-힣]*\s*(?:듯|것\s*(?:같|처럼)))"
 # The music, or all sound, stops at that moment ...
 _STOPS = re.compile(
-    rf"(?:{_TUNE}|잔향|저음|현음|비트)(?:이|가|은|는|을|를|도|과|와){_UNTIL}(?:비워|비우|빠지|빠진|빠져|멎|멈추|멈춘|멈췄|멈춰|끊|완전히 사라|갑자기 사라|차단)|"
+    rf"(?:{_TUNE}|잔향|저음|현음|비트)(?:(?:이|가|은|는|을|를)(?=\s){_ITSELF}|(?:도|과|와){_UNTIL})(?:비워|비우|빠지|빠진|빠져|멎|멈추|멈춘|멈췄|멈춰|끊|완전히 사라|갑자기 사라|차단){_AS_IF}|"
     rf"모든\s*(?:배경\s*)?(?:[가-힣]+\s*)?(?:소리|소음|음향|음악?)(?:이|가|은|는|을|를|과|와){_UNTIL}{_GOES}|"
     r"(?:^|순간|동시에|일제히|일순간|일순|채)\s*소리(?:가|는|를)?\s*(?:[가-힣]+\s+){0,2}(?:끊|멎|사라|꺼지|꺼진)|"
     rf"{_TUNE_EN}(?:\s+(?!and\b|then\b|as\b)\w+){{0,2}}\s+(?:stops?|stopped|cuts? (?:out|off)|drops? (?:out|away)|falls? silent|"
@@ -114,13 +120,13 @@ _STOPS = re.compile(
     r"falls? silent|falls? away|is gone|goes silent|vanish\w*|ceases?|halts?|is cut)\b|\bcuts? to silence\b", re.I)
 # ... or there is none, for as long as the shot lasts ...
 _NONE = re.compile(
-    rf"{_TUNE}(?:이나|이|은|는|도|과|을)?\s*(?:[가-힣]+(?:도|과|이나)?\s+){{0,3}}(?:없|비운|넣지)|무음|음소거|"
+    rf"{_WHOLE}(?:이나|이|은|는|도|과|을)?\s*(?:[가-힣]+(?:도|과|이나)?\s+){{0,3}}(?:없|비운|넣지)|무음|음소거|"
     r"\bno (?:background )?(?:music|score|underscore)\b|\bwithout (?:any )?(?:background )?(?:music|score)\b", re.I)
 # ... or it dies away slowly and is over ("twice it sinks" is no end).
 _FADES_OUT = re.compile(
-    rf"{_TUNE}(?:이|가|은|는|의\s*볼륨이){_UNTIL}(?:잦아|사그라|사라|줄어)|{_TUNE_EN}(?:\s+(?!and\b|then\b|as\b)\w+){{0,2}}\s+(?:fades?|dies|"
+    rf"{_TUNE}(?:이|가|은|는|의\s*볼륨이)(?=\s){_ITSELF}(?:잦아|사그라|사라|줄어){_AS_IF}|{_TUNE_EN}(?:\s+(?!and\b|then\b|as\b)\w+){{0,2}}\s+(?:fades?|dies|"
     rf"recedes?)(?: (?:out|away))?\b(?! in)", re.I)
-_DIPS = re.compile(r"(?:한|두|세|몇)\s*번|\b(?:once|twice|briefly)\b", re.I)
+_DIPS = re.compile(r"(?:한|두|세|몇)\s*번|(?:들리|전달되|살아나)(?:게|도록)|\b(?:once|twice|briefly)\b|\bso (?:that )?(?:\w+\s+){1,3}(?:is|can be|comes?|carr\w+|stands?)\b", re.I)
 _BACKGROUND_GOES = re.compile(
     rf"{_PLACE_NOISE}(?:이|가|은|는|을|를)\s*(?:[가-힣]+\s+){{0,3}}{_GOES}", re.I)
 _SILENCE = re.compile(
@@ -210,8 +216,11 @@ def clauses(note: str) -> list[dict[str, Any]]:
             stop = _STOPS.search(ends_here) or none or _BACKGROUND_GOES.search(ends_here) or _SILENCE.search(ends_here) or fades
             if stop and (base._UNBROKEN.search(said) or _A_PERSONS.search(said)):
                 stop = None
+            one = bool(stop) and bool(_ONE.search(stop.group()))
+            if one and _MUSIC.search(ends_here[stop.end():]):  # one instrument gives way to another
+                stop, fades = None, None
             voice = bool(_VOICE.search(said))
-            dying = bool(stop) and stop is fades and not re.match(r"진|든", said[stop.end():])  # heard as it goes, not gone already
+            dying = bool(stop) and stop is fades and not re.match(r"(?:진|든)(?!다)", said[stop.end():])  # heard as it goes, not gone already
             rest = _NOT_A_TONE.sub(" ", _NOT_THE_SCORE.sub(" ", said if not stop or dying else said[stop.end():]))
             rest = base._NOT_HEARD.sub(" ", base._NO_LONGER.sub(" ", rest))
             music = None
@@ -226,11 +235,13 @@ def clauses(note: str) -> list[dict[str, Any]]:
                 "stop": {"cue": said[:stop.start()], "all": bool(_ALL.search(_ITS_SOUND.sub(" ", stop.group())) or _BACKGROUND_GOES.search(said)), "abrupt": bool(_ABRUPT.search(said)),
                          "brief": bool(_BRIEF.search(said)), "share": 0.0 if stop is none else 0.5 if dying else _share(said, stop), "dying": dying,
                          "always": stop is none and not music and not re.search(r"뒤|직후|부터|\bafter\b|\bthen\b", said)} if stop else None,
-                "with": bool(re.search(r"함께$|\bwith\b", said)), "moment": bool(_AT.search(said)),
+                "one": one, "with": bool(re.search(r"함께$|\bwith\b", said)), "moment": bool(_AT.search(said)),
             })
         start = b
     # "In complete silence a low string note flows": quiet around the music, not a stop. Nor is what a voice is heard in.
     for now, after in zip(out, out[1:], strict=False):
+        if now["one"] and now["stop"] and after["music"] and not after["stop"]:  # "the drums drop out, leaving a lone cello"
+            now["stop"] = None
         if after["music"] and not after["stop"] and _QUIET.search(now["text"]) and re.search(r"(?:속에서?|가운데|위로)$|^in\b", now["text"], re.I):
             now["stop"] = None
             after["music"]["dynamics"] = after["music"]["dynamics"] or FAINT
@@ -805,8 +816,9 @@ def spans(piece: dict[str, Any], silent: list[dict[str, Any]]) -> list[dict[str,
         before = next((g for g in silent if abs(g["start"] - b) < 1e-6), None)
         out.append({"start": round(a, 3), "length": round(b - a, 3), "from": round(a - piece["start"], 3),
                     "fade": after["in"] if after else None, "fade_out": before["out"] if before else None if b < end else None})
-    if out and piece.get("over") and abs(out[-1]["start"] + out[-1]["length"] - end) < 0.01:
-        out[-1] = {**out[-1], "length": round(out[-1]["length"] + piece["over"], 3), "fade_out": piece["over"]}
+    over = min([piece.get("over") or 0.0, *(g["start"] - end for g in silent if g["end"] > end)])  # never into a silence
+    if out and over >= 0.1 and abs(out[-1]["start"] + out[-1]["length"] - end) < 0.01:
+        out[-1] = {**out[-1], "length": round(out[-1]["length"] + over, 3), "fade_out": round(over, 3)}
     return out
 
 
