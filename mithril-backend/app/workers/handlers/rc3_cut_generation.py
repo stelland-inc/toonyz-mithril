@@ -41,6 +41,7 @@ from app.core import (
     rc3_visual_qa,
     rc4_cut_joins,
     rc4_first_frame_voice,
+    rc4_music_sections,
     rc4_story_music,
     story_position,
     video_cut,
@@ -376,9 +377,13 @@ async def process_rc3_cut(job_id: str) -> dict:
                 duration_sec=bed_duration,
                 muted=[item["shot_id"] in muted_ids for item in requested],
             )
-            if get_settings().rc4_music_per_clip_enabled:
+            if get_settings().rc4_music_per_clip_enabled or _sections_on():
                 music = dataclasses.replace(music, duck_gain=video_cut.CLIP_DUCK_GAIN)
-            if get_settings().rc4_story_music_enabled:
+            told = _sections(await runs.get_direction(*ids[:3]), await _run_doc(runs, ids), requested, cut_clips, clips_by_shot,
+                             job.project_id) if _sections_on() else None
+            if told:
+                music = dataclasses.replace(music, silent=[(g["start"], g["end"], g["out"], g["in"]) for g in told["silent"]])
+            elif get_settings().rc4_story_music_enabled:
                 # Step 6 story audit, part 3: the track stops where the approved sound notes say it does.
                 music = dataclasses.replace(music, silent=[
                     (gap["start"], gap["end"]) for gap in _silences(await runs.get_direction(*ids[:3]), requested, cut_clips)])
@@ -1066,10 +1071,12 @@ async def _lay_sound(
         if story_music:
             # Step 6 story audit, part 3: the music and its silences from the approved Direction.
             run_doc = await _run_doc(runs, ids)
-            told = {"silent": _silences(direction_doc, requested, cut_clips), "pieces": rc4_story_music.pieces(
-                direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
-                [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
-                **_per_clip())}
+            sections = _sections(direction_doc, run_doc, requested, cut_clips, clips_by_shot, job.project_id) if _sections_on() else None
+            told = {"silent": sections["silent"], "pieces": sections["pieces"], "shared": sections["identity"]} if sections else {
+                "silent": _silences(direction_doc, requested, cut_clips), "pieces": rc4_story_music.pieces(
+                    direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
+                    [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
+                    **_per_clip())}
         if vocal and plan:
             from app.core import rc3_vocal_plan
 
@@ -1111,7 +1118,8 @@ async def _lay_sound(
                 layers.extend(bed_layers)
                 report.update(bed_report)
                 if told.get("pieces") is not None and not music_bed:
-                    report["story"] = rc4_story_music.report(told["pieces"], told["silent"])
+                    report["story"] = rc4_music_sections.report(sections) if sections else rc4_story_music.report(
+                        told["pieces"], told["silent"])
         layers = [*layers, *(extra_layers or [])]
         if not layers:
             return {**report, "mixed": False, "error": None}
@@ -1136,6 +1144,23 @@ async def _lay_sound(
 def _per_clip() -> dict[str, bool]:
     """Owner review 2026-12-21: the music read per clip (``rc4_music_per_clip_enabled``); {} when off."""
     return {"clip": True} if get_settings().rc4_music_per_clip_enabled else {}
+
+
+def _sections_on() -> bool:
+    """Owner, 2026-12-31: the music by sections of the story (``rc4_music_sections_enabled``), in place of per clip."""
+    return get_settings().rc4_story_music_enabled and get_settings().rc4_music_sections_enabled
+
+
+def _sections(direction_doc: dict[str, Any] | None, run_doc: dict[str, Any], requested: list[dict[str, Any]],
+              cut_clips: list[video_cut.CutClip], clips_by_shot: dict[str, dict[str, Any]] | None,
+              project_id: str) -> dict[str, Any] | None:
+    """The music of this cut and where it is silent, with each clip's lines at their times in the cut."""
+    lines = [rc4_music_sections.line_times(_dialogue_timing(item, (clips_by_shot or {}).get(item["shot_id"])),
+                                           clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate))
+             for item, clip in zip(requested, cut_clips, strict=True)]
+    return rc4_music_sections.score(direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
+                                    [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
+                                    lines, project_id=project_id)
 
 
 def _silences(direction_doc: dict[str, Any] | None, requested: list[dict[str, Any]],

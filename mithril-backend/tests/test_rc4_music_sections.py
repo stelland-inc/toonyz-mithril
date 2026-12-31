@@ -1,0 +1,304 @@
+"""The music by sections of the story, and its silences (owner 2026-12-31, ``rc4_music_sections_enabled``). Offline, $0:
+nothing is composed."""
+
+import dataclasses
+import json
+import re
+
+import pytest
+
+from app.core import rc4_clip_joins, video_cut
+from app.core import rc4_music_sections as m
+from app.core import rc4_story_music as base
+from app.workers.handlers import rc3_cut_generation as cut_handler
+from app.workers.handlers import rc3_sound
+from tests import test_rc3_cut_handler as cut_tests
+from tests.test_rc3_music_handler import env  # noqa: F401
+from tests.test_rc3_sound import sound  # noqa: F401
+from tests.test_rc4_story_music import PLAN, _cut, _told, scored  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def nothing_goes_on(monkeypatch):
+    monkeypatch.setattr(rc4_clip_joins, "going_on", lambda *a: {})
+
+
+def _doc(shots, tensions, land=(), turns=None):
+    """``shots``: (id, scene, note)."""
+    return {"direction": {"shots": [{"shot_id": s, "scene_id": scene, "audio_intent": note, "primary_beat_ids": [f"beat_{s}"]}
+                                    for s, scene, note in shots]},
+            "reading": {"scenes": [{"scene_id": s, "tension": t, "turn": (turns or {}).get(s, "")} for s, t in tensions.items()],
+                        "must_land": [{"beat_id": f"beat_{s}"} for s in land]}}
+
+
+def _score(doc, seconds, lines=None, **kw):
+    return m.score(doc, {}, None, [s["shot_id"] for s in doc["direction"]["shots"]], seconds, lines, **kw)
+
+
+def _music(note):
+    return [(c["music"]["styles"], c["music"]["dynamics"]) for c in m.clauses(note) if c["music"]]
+
+
+def _gaps(note, length=10.0, lines=None):
+    return [(round(g["start"], 1), round(g["end"], 1), g["all"], g["out"]) for g in m.read_shot(note, length, lines)["silent"]]
+
+
+# --- what of a note is music --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("note", "said"), [
+    ("아이들의 맑은 웃음소리와 바람 소리가 섞인다.", []),
+    ("가슴팍에 쿵 부딪히는 소리, 귓가에 속삭임.", []),
+    ("Children laugh and a door slams; she whispers.", []),
+    ("은호의 차가운 중저음 목소리가 복도에 울린다.", []),  # a deep voice is no drone
+    ("백은호의 묵직한 저음이 울려 퍼진다.", []),
+    ("a silence broken only by the jingle of the brass key", []),
+    ("거실 라디오에서 옛 노래와 음악이 흘러나온다.", []),  # music of the story, not its score
+    ("The radio plays a slow song.", []),
+    ("따뜻한 피아노 선율이 흐른다.", [(["warm", "solo piano"], None)]),
+    ("Low strings swell under the scene.", [(["low sustained strings"], "builds")]),
+    ("무거운 저음의 잔향이 희미하게 깔린다.", [(["very low sustained drone", "a long echoing tail"], "faint")]),
+    ("새소리가 들리다가, 낮은 현음이 얇게 깔린다.", [(["low sustained strings"], "faint")]),
+    ("The door slams, then a thin high string note creeps in.", [(["a thin high string note"], "faint")]),
+])
+def test_only_what_is_said_of_the_music_is_music(note, said):
+    assert _music(note) == said
+
+
+# --- where it is silent -------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("note", "where"), [
+    ("새소리가 들린다.", []),
+    ("현악 선율이 끊김 없이 이어진다.", []),
+    ("나린의 외침이 뚝 끊긴다.", []),  # a voice stops, not the music
+    ("백은호의 침묵이 무겁게 내려앉는다.", []),
+    ("The chair scrapes and stops.", []),
+    ("음악은 없다.", [(0, 10, False, m.SOFT_OUT)]),
+    ("Rain against the windows. No music.", [(0, 10, False, m.SOFT_OUT)]),
+    ("배경 음악이 전혀 없는 팽팽한 정적 속에 단호한 목소리.", [(0, 10, False, m.SOFT_OUT)]),
+    ("배경음이 뚝 끊긴다.", [(0, 10, True, m.HARD)]),  # all the shot says: it is cut off as the shot begins
+    ("Footsteps fade down the hall. The music cuts out.", [(6.1, 10, False, m.HARD)]),
+    ("완전한 정적이 흐른다.", [(0, 10, False, m.SOFT_OUT)]),
+])
+def test_where_a_note_stops_the_music(note, where):
+    assert _gaps(note) == where
+
+
+def test_a_silence_lies_between_the_lines_the_note_puts_it_between():
+    lines = [(1.0, 3.0), (7.0, 9.0)]
+    note = "나린의 외침이 울린다. 잠시 정적이 흐른 뒤, 나린의 중얼거림과 함께 낮은 현음이 깔린다."
+    read = m.read_shot(note, 12.0, lines)
+    (gap,), (music,) = read["silent"], read["music"]
+    assert 3.0 <= gap["start"] < 5.5 and gap["end"] == music["start"] == 7.0 and not gap["open"]
+    english = m.read_shot("Her voice rings out. Then heavy silence falls. Her whisper returns, with low strings underneath.", 12.0, lines)
+    assert english["silent"][0]["start"] == pytest.approx(3.0, abs=0.6) and english["music"][0]["styles"] == ["low sustained strings"]
+    # The last word is where the note says it is, however many lines there are.
+    assert m.read_shot("소년의 목소리만 남는다. 마지막 말이 끝날 무렵 높은 현음이 깔린다.", 12.0, lines)["music"][0]["start"] >= 9.0
+
+
+def test_music_in_a_silence_is_faint_music():
+    read = m.read_shot("완전한 정적 속에 저음의 잔향이 희미하게 깔린다.", 8.0)
+    assert read["silent"] == [] and read["music"][0]["dynamics"] == m.FAINT
+
+
+# --- the whole cut ------------------------------------------------------------------------------------------------------
+
+
+SHOTS = [("A1", "A", "잔잔한 현악 선율이 흐른다."), ("A2", "A", "새소리가 들린다."), ("A3", "A", "발소리."),
+         ("B1", "B", "복도의 생활 소음이 완전히 비워지고 정적이 흐른다."), ("B2", "B", "문이 열린다."),
+         ("B3", "B", "배경음이 사라진 공간에서 속삭임이 들린다."), ("B4", "B", "낮은 현음이 서서히 고조된다.")]
+DOC = _doc(SHOTS, {"A": 2, "B": 5}, land=("B4",))
+SECONDS = [6.0, 5.0, 4.0, 5.0, 5.0, 4.0, 9.0]
+
+
+def test_clips_that_ask_for_the_same_are_one_section_and_a_snippet_between_silences_stays_silent():
+    told = _score(DOC, SECONDS)
+    (piece,) = told["pieces"]
+    assert [(p["start"], p["length"], p["rest"]) for p in piece["parts"]] == [(0, 15, False), (15, 14, True), (29, 9, False)]
+    assert [(g["start"], g["end"]) for g in told["silent"]] == [(15, 29)]
+    # The place itself is heard again between the two (B2).
+    assert [(g["start"], g["end"]) for g in m.quiet_place(told["silent"])] == [(15, 20), (25, 29)]
+    # A long stretch between them is music again.
+    assert len(_score(DOC, [6.0, 5.0, 4.0, 5.0, 12.0, 4.0, 9.0])["silent"]) == 2
+
+
+def test_the_peak_is_where_a_moment_must_land():
+    shots = DOC["direction"]["shots"]
+    level = m.levels(shots, {"A": 2, "B": 5}, {"beat_B3"})
+    assert [level[s] for s in ("A1", "B1", "B2", "B3", "B4")] == [2, 2, 4, 5, 4]
+    assert set(m.levels(shots, {"A": 2, "B": 5}, set()).values()) == {2, 5}  # nothing must land: the scene's own
+
+
+def test_music_no_note_asks_for_takes_the_scenes_feeling_but_never_calm_at_a_height():
+    doc = _doc([("A1", "A", "발소리."), ("A2", "A", "문소리.")], {"A": 3}, turns={"A": "따뜻한 인사가 불안으로 바뀐다"})
+    assert _score(doc, [8.0, 8.0])["pieces"][0]["parts"][0]["moods"] != []
+    calm = _doc([("A1", "A", "발소리.")], {"A": 5}, turns={"A": "따뜻한 하루"})
+    assert _score(calm, [9.0])["pieces"][0]["parts"][0]["moods"] == []
+
+
+def test_no_section_is_too_short_when_it_can_join():
+    notes = ["피아노 선율.", "긴장감 있는 낮은 현음.", "피아노 선율.", "긴장감 있는 낮은 현음."]
+    doc = _doc([(f"A{i}", "A", n) for i, n in enumerate(notes)], {"A": 3})
+    parts = _score(doc, [4.0, 3.0, 4.0, 3.0])["pieces"][0]["parts"]
+    assert all(p["length"] >= m.MIN_SECTION_SEC for p in parts) and sum(p["length"] for p in parts) == 14
+
+
+def test_a_direction_without_tensions_says_nothing_and_a_silent_story_buys_nothing():
+    doc = _doc(SHOTS, {"A": 2, "B": 5})
+    assert _score({**doc, "reading": {}}, SECONDS) is None
+    quiet = _score(_doc([("A1", "A", "No music."), ("A2", "A", "음악은 없다.")], {"A": 2}), [5.0, 5.0])
+    assert quiet["pieces"] == [] and [(g["start"], g["end"]) for g in quiet["silent"]] == [(0, 10)]
+
+
+def test_a_clip_split_in_two_is_one_shot_and_a_clip_outside_the_plan_plays_on():
+    once = _score(DOC, SECONDS)
+    ids = [s[0] for s in SHOTS]
+    split = m.score(DOC, {}, None, [ids[0], *ids], [2.0, 4.0, *SECONDS[1:]])
+    assert split["pieces"] == once["pieces"] and split["silent"] == once["silent"]
+    foreign = m.score(DOC, {}, None, ["A1", "X", "A2"], [6.0, 3.0, 6.0])
+    assert [(p["start"], p["length"]) for p in foreign["pieces"][0]["parts"]] == [(0, 15)]
+
+
+# --- what the music model is asked --------------------------------------------------------------------------------------
+
+
+def test_every_section_shares_key_tempo_and_lead_and_the_provider_can_make_it():
+    told = _score(DOC, SECONDS, project_id="p1")
+    plan = m.composition(told["pieces"][0], told["identity"])
+    assert len(told["identity"]) == 3 and re.match(r"in [A-G] (minor|major)$", told["identity"][0])
+    assert _score(DOC, SECONDS, project_id="p1")["identity"] == told["identity"]
+    chunks = plan["chunks"]
+    assert all(set(told["identity"]) <= set(c["positive_styles"]) for c in chunks)
+    assert all(3000 <= c["duration_ms"] <= 120000 and c["duration_ms"] % 500 == 0 for c in chunks)
+    assert [c["text"] for c in chunks] == ["[Light]", "[Rest]", "[Peak]", "[Peak]"]
+    assert "comes in out of silence" in chunks[2]["positive_styles"]
+    assert not re.search("[가-힣]", json.dumps(plan, ensure_ascii=False))  # nothing of the story is sent
+
+
+def test_a_faint_peak_is_not_asked_to_grip_and_a_spoken_section_leaves_room():
+    doc = _doc([("A1", "A", "저음이 희미하게 깔린다.")], {"A": 5})
+    (chunk, _) = m.composition(_score(doc, [10.0], [[(2.0, 4.0)]])["pieces"][0], [])["chunks"]
+    assert chunk["text"] == "[Faint]" and m.UNDER in chunk["positive_styles"] and m.ROOM in chunk["positive_styles"]
+    assert m.FEEL[5] not in chunk["positive_styles"]
+
+
+def test_a_cut_longer_than_the_provider_makes_is_more_than_one_piece():
+    doc = _doc([(f"A{i}", "A", "피아노 선율." if i % 2 else "긴장감 있는 낮은 현음.") for i in range(16)], {"A": 3})
+    told = _score(doc, [60.0] * 16)
+    assert len(told["pieces"]) == 2 and sum(p["length"] for p in told["pieces"]) == 960
+    for piece in told["pieces"]:
+        chunks = m.composition(piece, told["identity"])["chunks"]
+        assert len(chunks) <= base.MAX_PARTS and sum(c["duration_ms"] for c in chunks) <= 600_000
+
+
+def test_one_section_longer_than_the_provider_makes_is_split_too():
+    told = _score(_doc([("A1", "A", "피아노 선율.")], {"A": 3}), [700.0])
+    assert [round(p["length"]) for p in told["pieces"]] == [583, 117]
+    for piece in told["pieces"]:
+        assert base.length_sec(m.composition(piece, [])) <= 600
+
+
+# --- the mix ------------------------------------------------------------------------------------------------------------
+
+
+def test_the_track_goes_as_fast_as_the_note_says_and_comes_back_slowly():
+    old = video_cut.music_envelope([10.0], [[]], [], 10.0, [(2.0, 4.0)])
+    assert video_cut._trapezoid(2.0, 4.0, video_cut.MUTE_RAMP_SEC) in old
+    new = video_cut.music_envelope([10.0], [[]], [], 10.0, [(2.0, 4.0, 0.12, 1.0)])
+    gain = lambda t: _at(new, t) / _at(video_cut.music_envelope([10.0], [[]], [], 10.0), t)  # noqa: E731
+    assert [round(gain(t), 2) for t in (1.85, 1.94, 2.0, 4.0, 4.5, 5.0)] == [1.0, 0.5, 0.0, 0.0, 0.5, 1.0]
+
+
+def _at(expression, t):
+    return eval(expression, {"clip": lambda x, a, b: min(max(x, a), b), "min": min, "max": max, "t": t})  # noqa: S307
+
+
+def test_a_layer_may_end_faster_than_it_begins():
+    layer = video_cut.SoundLayer("a", 1.0, 6.0, 0.2, music=True, fade=1.0)
+    old = " ".join(video_cut.sound_mix_args("v", [layer], "o"))
+    assert "afade=t=in:st=0:d=1.0" in old and "afade=t=out:st=5.0" in old
+    new = " ".join(video_cut.sound_mix_args("v", [dataclasses.replace(layer, fade_out=0.12)], "o"))
+    assert "afade=t=in:st=0:d=1.0" in new and "afade=t=out:st=5.88" in new and ":d=0.12" in new
+
+
+def test_a_clips_lines_are_read_where_the_cut_has_them():
+    timing = [{"startSec": 1.0, "endSec": 3.0}, {"startSec": 5.0, "endSec": 6.0}, {"beatId": "x"}]
+    assert m.line_times(timing) == [(1.0, 3.0), (5.0, 6.0)] and m.line_times(None) == []
+    assert m.line_times(timing, 2.0, 2.0) == [(0.0, 0.5), (1.5, 2.0)]
+
+
+@pytest.mark.asyncio
+async def test_the_sound_bed_lays_the_sections_and_the_place_falls_silent_only_where_it_does(scored):  # noqa: F811
+    told, ids = _score(DOC, SECONDS), [s[0] for s in SHOTS]
+    plan = {"scenes": [{**PLAN["scenes"][0], "shot_ids": ids}]}
+    layers, report = await rc3_sound.lay_sound(
+        job=None, project_id="p1", plan=plan, shot_ids=ids, durations=SECONDS, tmpdir=scored.tmp,
+        pieces=told["pieces"], silent=told["silent"], shared=told["identity"])
+    assert scored.scores == [m.composition(told["pieces"][0], told["identity"])] and scored.music == []
+    assert [(x.start, x.length, x.source_start) for x in layers if x.music] == [(0, 15, 0), (29, 9, 29)]
+    assert [(x.start, x.length) for x in layers if x.loop] == [(0, 15), (20, 5), (29, 9)]
+    assert next(x for x in layers if x.music).fade_out == m.SOFT_OUT
+
+
+# --- off and on in the jobs ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_cut_is_scored_by_sections_only_with_the_switch(monkeypatch, on):
+    cut_env, seen = _cut(monkeypatch, True)
+    monkeypatch.setattr(cut_handler.get_settings(), "rc4_music_sections_enabled", on)
+    await _told(cut_env)
+    await cut_handler.process_rc3_cut("cut-1234567890")
+    assert ("shared" in seen[0]) == on
+    assert cut_env.runs.cut()["soundBed"]["story"]["version"] == (m.VERSION if on else base.VERSION)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_hand_made_track_stops_as_the_note_says_only_with_the_switch(monkeypatch, on):
+    cut_env, _ = _cut(monkeypatch, True)
+    monkeypatch.setattr(cut_handler.get_settings(), "rc4_music_sections_enabled", on)
+    await _told(cut_env)
+    cut_env.runs.tracks = {"trk-1": {"status": "completed", "audioKey": "k/music/trk-1.mp3"}}
+    job = cut_tests.make_job([cut_tests.item("SH1"), cut_tests.item("SH2")])
+    job.rc3_cut_music = {"track_id": "trk-1", "muted_shot_ids": []}
+    cut_env.install(job)
+    beds, real = [], video_cut.music_mix_args
+    monkeypatch.setattr(video_cut, "music_mix_args", lambda *a, **k: (beds.append(a[3]), real(*a, **k))[1])
+    await cut_handler.process_rc3_cut("cut-1234567890")
+    assert beds and {len(gap) for b in beds for gap in b.silent} == ({4} if on else {2})
+    assert {b.duck_gain for b in beds} == {video_cut.CLIP_DUCK_GAIN if on else video_cut.DUCK_GAIN}
+
+
+@pytest.mark.asyncio
+async def test_a_track_made_by_hand_knows_the_lines_and_is_not_bought_for_a_silent_story(env, monkeypatch):  # noqa: F811
+    from app.workers.handlers import rc3_music_generation as handler
+
+    plans, doc = [], _doc([("A1", "A", "나린의 외침 뒤, 낮은 현음이 깔리기 시작한다."), ("A2", "A", "발소리.")], {"A": 4})
+
+    async def compose(prompt, length_sec, api_key, **plan):
+        plans.append(plan["composition_plan"])
+        return b"mp3"
+
+    async def get_direction(*ids):
+        return doc
+
+    async def list_clips(*ids):
+        return [{"shotId": "A1", "dialogueTiming": [{"startSec": 1.0, "endSec": 7.0}]}]
+
+    monkeypatch.setattr(handler, "_compose", compose)
+    env.runs.get_direction, env.runs.list_clips = get_direction, list_clips
+    env.settings.rc4_story_music_enabled = env.settings.rc4_music_sections_enabled = True
+    env.job.rc3_music_length_sec = 20
+    env.job.rc3_music_shots = [{"shot_id": "A1", "sec": 14.0}, {"shot_id": "A2", "sec": 6.0}]
+    await handler.process_rc3_music(env.job.id)
+    assert env.briefs == [] and [c["duration_ms"] for c in plans[0]["chunks"]][0] == 7000  # the first line's end
+    assert "low sustained strings" in plans[0]["chunks"][1]["positive_styles"]
+
+    doc["direction"]["shots"] = _doc([("A1", "A", "No music."), ("A2", "A", "음악은 없다.")], {"A": 4})["direction"]["shots"]
+    env.queue.job = env.job
+    await handler.process_rc3_music(env.job.id)
+    assert len(plans) == 1 and env.briefs == [] and env.runs.track()["status"] == "failed"
+    assert "silence" in env.runs.track()["error"]["message"]

@@ -118,6 +118,7 @@ def env(monkeypatch):
         rc4_music_scene_times_enabled=False,
         rc4_story_music_enabled=False,
         rc4_music_per_clip_enabled=False,
+        rc4_music_sections_enabled=False,
     )
     e.settings = settings
     monkeypatch.setattr(handler, "get_settings", lambda: settings)

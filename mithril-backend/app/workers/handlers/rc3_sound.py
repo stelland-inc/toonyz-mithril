@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.core import rc4_story_music, video_cut
+from app.core import rc4_music_sections, rc4_story_music, video_cut
 from app.core.http_retry import send_with_retries
 from app.core.rate_limiter import distributed_rate_limit
 from app.services import cost_ledger, s3
@@ -121,12 +121,14 @@ async def lay_sound(
     bed_lead: float = 0.0,
     pieces: list[dict[str, Any]] | None = None,
     silent: list[dict[str, Any]] | None = None,
+    shared: list[str] | None = None,
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
 
     ``music=False``: the #1044 music bed owns the cut's music (#1057), so no music cue is rendered, paid or laid.
     ``pieces``: the music read from the story (``rc4_story_music``), in place of the plan's cues. ``silent``: where the
-    story says the sound stops: the pieces stop there, and the ambience too where the whole background does.
+    story says the sound stops: the pieces stop there, and the ambience too where the whole background does. ``shared``:
+    the pieces are sections of the story (``rc4_music_sections``), and this is what they have in common.
 
     Returns the layers for ``video_cut.sound_mix_args`` and the report stored on the cut:
     beds, music cues, how many files were rendered or reused, and the estimated cost.
@@ -191,24 +193,26 @@ async def lay_sound(
         return path
 
     layers = []
+    told = rc4_story_music if shared is None else rc4_music_sections
     for bed in laid["beds"]:
         path = await fetch("bed", bed["prompt"], BED_SEC)
-        stops = [gap for gap in silent or [] if gap["all"]]
-        for span in rc4_story_music.spans(bed, stops) if stops else [None]:
+        stops = [gap for gap in silent or [] if gap["all"]] if shared is None else rc4_music_sections.quiet_place(silent or [])
+        for span in told.spans(bed, stops) if stops else [None]:
             if span is None:
                 layers.append(video_cut.SoundLayer(path, bed["start"], bed["length"], video_cut.BED_VOLUME, loop=True))
             else:
                 layers.append(video_cut.SoundLayer(path, span["start"], span["length"], video_cut.BED_VOLUME, loop=True,
-                                                   fade=span["fade"], source_start=span["from"]))
+                                                   fade=span["fade"], fade_out=span.get("fade_out"), source_start=span["from"]))
     for piece in laid["music"] if pieces is not None else []:
-        spans = rc4_story_music.spans(piece, silent or [])
+        spans = told.spans(piece, silent or [])
         if not spans:
             continue  # silent from its start to its end: nothing is bought
-        score = rc4_story_music.composition(piece, **({"clip": True} if get_settings().rc4_music_per_clip_enabled else {}))
+        score = rc4_story_music.composition(piece, **({"clip": True} if get_settings().rc4_music_per_clip_enabled else {})) \
+            if shared is None else rc4_music_sections.composition(piece, shared)
         path = await fetch("score", json.dumps(score, sort_keys=True), rc4_story_music.length_sec(score))
         layers.extend(
             video_cut.SoundLayer(path, span["start"], span["length"], video_cut.MUSIC_VOLUME, music=True,
-                                 fade=span["fade"], source_start=span["from"])
+                                 fade=span["fade"], fade_out=span.get("fade_out"), source_start=span["from"])
             for span in spans)
     for cue in laid["music"] if pieces is None else []:
         path = await fetch("music", cue["prompt"], music_length(cue["length"]))

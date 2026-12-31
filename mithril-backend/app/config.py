@@ -1973,6 +1973,13 @@ class Settings(BaseSettings):
     # staying sparse and the same; "배경 음악이 전혀 없는" is read as a stop; under a line the track steps back to half
     # (-6 dB) instead of a quarter. Off: byte-identical (tests/test_rc4_music_per_clip.py).
     rc4_music_per_clip_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_music_sections.py): with rc4_story_music_enabled, in place of the music per clip. The
+    # music is directed by sections of the story: only what a sound note says of the music sets its sound (laughter, a door
+    # or a voice no longer does); the peak is where the Direction says a moment must land; all sections share a key, a tempo
+    # and a leading instrument. It is silent where a note says so, at the line or the moment in the shot it says (read from
+    # the finished clips' line times), going and coming back as the note tells. No model call. Off: byte-identical
+    # (tests/test_rc4_music_sections.py).
+    rc4_music_sections_enabled: bool = False
     # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
     # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
     # with the approved story; the cut then says which scenes and moments came through and at which second the story
