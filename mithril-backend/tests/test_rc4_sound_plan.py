@@ -84,6 +84,15 @@ def test_a_silent_clip_gets_the_blow_at_the_second_its_check_gave():
     assert cue["start"] == 3.4 and cue["do"] == "make"
 
 
+@pytest.mark.parametrize("note", ["문 경첩이 돌아가는 소리 위로 그의 목소리가 울린 뒤, 문이 찰칵 닫힌다.", "Hinges creak under his voice, then the door clicks shut."])
+def test_hinges_told_before_a_door_shuts_turn_just_before_it_does(note):
+    cues = p.shot(note, 8.0, sounds=[(5.0, 30.0)], levels=_levels(8, (5, 5.4, -30)), motion=_moving(8, (0, 1), (4, 5.4)))
+    hinge = _cue(cues, "door_hinge")
+    assert (hinge["start"], hinge["end"]) == (4.0, 5.0) and "open" not in hinge["prompt"]
+    assert _names("문이 열리는 경첩 소리") == ["door_open", "door_hinge"]
+    assert [c["kind"] for c in p.shot("문이 열리는 경첩 소리.", 4.0, levels=_levels(4))] == ["door_open"]
+
+
 def test_nothing_is_laid_where_the_picture_stands_still():
     note = "이불이 확 젖혀지는 소리가 난다."
     still = p.shot(note, 4.0, levels=_levels(4), motion=_moving(4))
@@ -171,6 +180,35 @@ def test_a_made_sound_begins_where_its_file_does():
     assert rc4_clip_sounds.onset([-90.0] * 20 + [-15.0] * 5) == pytest.approx(0.38)
     assert rc4_clip_sounds.onset([]) == rc4_clip_sounds.onset([-120.0] * 9) == 0.0
     assert rc4_clip_sounds.parse_motion("\n".join(f"lavfi.signalstats.YDIF={x}" for x in (0, 3, 6, 1, 1))) == [3.0, 1.0]
+
+
+def test_a_bang_in_the_sound_of_a_place_is_cut_out_and_what_is_steady_or_made_of_moments_stays():
+    corridor = _levels(20, (6.0, 6.4, -20), floor=-45.0)
+    (_, a), (b, end) = rc4_clip_sounds.steady(corridor)
+    assert a == pytest.approx(5.7) and b == pytest.approx(6.7) and end == 20.0
+    assert rc4_clip_sounds.steady(_levels(20, floor=-45.0)) is None and rc4_clip_sounds.steady([]) is None
+    birds = _levels(20, *((t, t + 0.4, -30) for t in range(20)), floor=-45.0)
+    assert rc4_clip_sounds.steady(birds) is None
+
+
+@pytest.mark.asyncio
+async def test_only_the_file_of_a_place_is_made_steady_and_one_that_cannot_be_read_stays(monkeypatch):
+    from app.workers.handlers import rc3_cut_generation as handler
+
+    ran = []
+
+    async def stderr(args):
+        ran.append(args)
+        if "/t/bad.mp3" in args:
+            raise RuntimeError("no ffmpeg")
+        return _astats(_levels(20, (6.0, 6.4, -20), floor=-45.0))
+
+    monkeypatch.setattr(handler, "_ffmpeg_stderr", stderr)
+    bed, bad = (video_cut.SoundLayer(x, 0.0, 9.0, 0.2, loop=True) for x in ("/t/bed.mp3", "/t/bad.mp3"))
+    song = video_cut.SoundLayer("/t/song.mp3", 0.0, 9.0, 0.2, music=True)
+    out = await handler._steady_places([bed, song, bad, bed], "/t")
+    assert [x.path for x in out] == ["/t/steady_0.wav", "/t/song.mp3", "/t/bad.mp3", "/t/steady_0.wav"]
+    assert len(ran) == 3 and "acrossfade" in " ".join(ran[1])
 
 
 def test_the_check_of_a_clip_is_asked_when_and_its_answer_is_no_finding():

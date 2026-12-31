@@ -1276,7 +1276,7 @@ async def _lay_sound(
                         "places": rc4_sound_plan.places_of(direction_doc, (plan or {}).get("scenes") or [])} if sound_plan else {}),
                 )
                 if sound_plan:
-                    bed_layers = [await _from_its_beginning(x) if x.kind == "made" else x for x in bed_layers]
+                    bed_layers = [await _from_its_beginning(x) if x.kind == "made" else x for x in await _steady_places(bed_layers, tmpdir)]
                 layers.extend(bed_layers)
                 report.update(bed_report)
                 if told.get("pieces") is not None and not music_bed:
@@ -1413,6 +1413,21 @@ def _lifted(plan: dict[str, Any], requested: list[dict[str, Any]], cut_clips: li
             clip.level_steps, windows, _line_spans(item, clips_by_shot.get(item["shot_id"])), since + length * rate)) if windows else clip)
         t += length
     return out
+
+
+async def _steady_places(layers: list[video_cut.SoundLayer], tmpdir: str) -> list[video_cut.SoundLayer]:
+    """The sound of a place without a bang the model put in it (``rc4_clip_sounds.steady``). A file that cannot be read stays."""
+    files: dict[str, str] = {}
+    for path in dict.fromkeys(x.path for x in layers if x.loop):
+        try:
+            parts = rc4_clip_sounds.steady(rc4_clip_sounds.parse_levels(await _ffmpeg_stderr(rc4_clip_sounds.measure_args(path))))
+            if parts:
+                out = os.path.join(tmpdir, f"steady_{len(files)}.wav")
+                await _ffmpeg_stderr(["-hide_banner", "-nostats", *rc4_clip_sounds.steady_args(path, parts, out)])
+                files[path] = out
+        except Exception:
+            logger.warning("[RC3-CUT] could not read the sound of a place", exc_info=True)
+    return [dataclasses.replace(x, path=files[x.path]) if x.loop and x.path in files else x for x in layers]
 
 
 async def _from_its_beginning(layer: video_cut.SoundLayer) -> video_cut.SoundLayer:

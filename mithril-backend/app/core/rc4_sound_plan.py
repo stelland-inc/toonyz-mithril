@@ -81,8 +81,9 @@ KINDS: tuple[Kind, ...] = (
     Kind("door_close", HIT, rf"{_DOOR}[^.,]{{0,16}}(?:닫히|닫혀|닫힌|닫는|닫힐|찰칵|(?<!둔)탁(?!자|한))|{_EN_DOOR}[^.,]{{0,16}}(?:\bclos\w+|\bshuts?\b|\bclicks?\b)",
          "a door closing with a solid click", rf"{_DOOR}\s*(?:[가-힣]+\s+)?닫(?:는|고|아)|\b(?:closes?|shuts?) the {_EN_DOOR}"),
     Kind("lock", HIT, rf"도어[락록]|잠금장치|잠금음|자물쇠|걸쇠|{_DOOR}[^.,]{{0,8}}잠기|철컥|\bdeadbolt\b|\block (?:clicks?|turns?)|\blatch\b", "a door lock clicking"),
-    Kind("door_open", BODY, rf"{_DOOR}[^.,]{{0,12}}(?:열리|열려|열린|여는)|경첩|{_EN_DOOR}[^.,]{{0,16}}(?:\bopen(?:s|ing)?\b|\bcreaks?\b|\bswing\w*)|\bhinges?\b", "a door swinging open on its hinges",
+    Kind("door_open", BODY, rf"{_DOOR}[^.,]{{0,12}}(?:열리|열려|열린|여는)|{_EN_DOOR}[^.,]{{0,16}}(?:\bopen(?:s|ing)?\b|\bcreaks?\b|\bswing\w*)", "a door swinging open on its hinges",
          rf"{_DOOR}\s*활짝\s*(?:열|연)"),
+    Kind("door_hinge", BODY, r"경첩|\bhinges?\b", "the hinges of a door turning slowly"),  # it opens or closes: the words do not say
     Kind("knock", HIT, r"노크|똑똑(?!\s*떨어)|두드리는\s*소리|\bknock(?:s|ing)?\b", "knuckles knocking on a door", r"문을?\s*(?:[가-힣]+\s+){0,2}두드리|노크(?:하|를)|\bknocks? on\b"),
     Kind("doorbell", HIT, r"초인종|\bdoorbell\b", "a doorbell ringing once", r"초인종을?\s*누르|\brings? the (?:door)?bell\b"),
     Kind("slap", HIT, r"찰싹|짝\s*소리|뺨을?\s*(?:때리|후려)|\bslap(?:s|ped)?\b[^.,]{0,16}\b(?:cheek|face)\b", "a sharp slap on a cheek",
@@ -261,6 +262,8 @@ def shot(note: str, length: float, *, lines: list[tuple[float, float]] | None = 
         for kind, _ in found:
             if kind.name == "knock_against" and (blows or len(now) > 1):
                 continue  # how the blow just told sounds, not another one
+            if kind.name == "door_hinge" and any(k.name == "door_open" for k, _ in found):
+                continue  # one door
             last = next((c for c in reversed(cues) if c["kind"] == kind.name), None)
             if last and kind.way != HIT and a - last["end"] < 1.0:
                 last["end"], last["level"] = max(b, last["end"]), max(last["level"], level_of(kind, clause["text"]))
@@ -287,6 +290,9 @@ def shot(note: str, length: float, *, lines: list[tuple[float, float]] | None = 
         hits = [c for c in cues if c["way"] == HIT and c["known"] and c["from"] == cue["from"] == "note"]
         until = min((c["start"] for c in hits if order[id(c)] > order[id(cue)]), default=length)
         since = max((c["start"] + STRUCK_SEC for c in hits if order[id(c)] < order[id(cue)]), default=0.0)
+        shut = next((c["start"] for c in hits if order[id(c)] > order[id(cue)] and c["kind"] in ("door_close", "door_slam")), None)
+        if cue["kind"] == "door_hinge" and shut is not None:  # the door turns just before it shuts
+            cue["start"], cue["end"] = max(shut - NEAR_SEC, 0.0), shut
         asks = cue["end"] - cue["start"]
         cue["start"], cue["end"] = max(cue["start"], since), min(cue["end"], until)
         if cue["way"] == RUN and until < length and until - cue["end"] <= 1.0:
@@ -313,7 +319,7 @@ def shot(note: str, length: float, *, lines: list[tuple[float, float]] | None = 
     return cues
 
 
-_FAMILY = ({"door_slam", "door_close", "door_blocked", "door_burst", "door_open", "lock"}, {"applause", "clapping", "clap"}, {"collide", "fall", "knock_against"}, {"alarm", "phone_ring", "phone_buzz"}, {"running", "footsteps"}, {"bedding", "bed_springs"},
+_FAMILY = ({"door_slam", "door_close", "door_blocked", "door_burst", "door_open", "door_hinge", "lock"}, {"applause", "clapping", "clap"}, {"collide", "fall", "knock_against"}, {"alarm", "phone_ring", "phone_buzz"}, {"running", "footsteps"}, {"bedding", "bed_springs"},
            {"glass_break", "drop", "metal_clatter"})
 
 
