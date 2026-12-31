@@ -56,7 +56,7 @@ def _tones(seconds, *notes, rate=16000, decay=0.6):
     for start, length, midi in notes:
         x = np.arange(int(length * rate)) / rate
         tone = sum(np.sin(2 * np.pi * 440 * 2 ** ((midi - 69) / 12) * h * x) / h ** 1.5 for h in (1, 2, 3))
-        tone *= np.minimum(x / 0.01, 1) * np.exp(-x / decay) * np.minimum((length - x) / 0.02, 1)
+        tone *= np.minimum(x / 0.01, 1) * np.exp(-x / decay) * np.minimum((length - x) / 0.15, 1)  # let go, not cut off: a cut is a click
         out[int(start * rate) :][: len(tone)] += 0.2 * tone[: len(out) - int(start * rate)]
     return out
 
@@ -68,6 +68,9 @@ def test_a_melody_is_told_from_held_chords():
     assert [p for _, p in found] == [n for _, _, n in tune] and t.is_melody(found, 14)
     held = [(start, 3.6, note) for start, chord in ((0, (60, 64, 67)), (3.6, (59, 62, 67)), (7.2, (57, 60, 64)), (10.8, (60, 65, 69))) for note in chord]
     assert not t.is_melody(t.notes(_tones(14, *held, decay=9), 16000), 14)
+    again = [(0.5 * i, 0.5, m_) for i, m_ in enumerate([64, 64, 64, 72, 69, 69, 69, 69, 71, 67, 67, 64, 72, 72, 72, 64])]
+    found = t.notes(_tones(14, *again, decay=2), 16000)  # the demo's theme: a note played again is a note
+    assert [p for _, p in found] == [n for _, _, n in again] and t.is_melody(found, 14)
     trill = [(0.45 * i, 0.45, 60 + 2 * (i % 2)) for i in range(30)]
     assert not t.is_melody(t.notes(_tones(14, *trill), 16000), 14)  # moves, but on two notes
     assert t.notes([0.0] * 100, 16000) == [] and not t.is_melody([], 0)

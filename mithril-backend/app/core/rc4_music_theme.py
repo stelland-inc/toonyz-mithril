@@ -22,6 +22,9 @@ from app.core import rc4_music_sections as sections
 THEME_SEC = 14
 # Who plays it alone. A piano first: each note is struck, so there are notes. The second only where the first has no melody.
 PLAYERS = ("a solo piano", "a solo violin")
+# dB: how much louder all pitches together get where a note is played. From five recordings (2027-01-01): a piano's theme gives 16
+# notes in 14 s, a violin on one note 8, held chords 8 and 0 in 31 s; at 1.5 the swelling of held chords counts as notes.
+STRIKE = 3.0
 MOVES, PITCHES = 6.0, 4  # a melody: at least so many new notes in 10 s, on so many pitches (held chords: 2 in 10 s)
 HEARD_SEC = 8.0  # a theme needs this long to be heard as one
 # Where the theme is first heard: music with a melody that has room to be heard; the threat and the drone answer it.
@@ -76,24 +79,32 @@ def written(identity: list[str], player: str) -> dict[str, Any]:
 
 
 def notes(samples: Any, rate: int) -> list[tuple[float, int]]:
-    """When a new note begins, and which (MIDI): a pitch that rises over its own last half second, near the loudest of its moment."""
+    """When a note is played, and which (MIDI). A note begins where many pitches get louder at once, so one played again counts
+    too; which one is the strongest of those that got louder there."""
     import numpy as np
 
-    size, hop, low = 4096, round(rate * 0.05), 48
-    if len(samples) < size + 6 * hop:
+    size, hop, low = 2048, round(rate * 0.02), 48
+    if len(samples) < size + 20 * hop:
         return []
     window, bins, rows = np.hanning(size), np.fft.rfftfreq(4 * size, 1 / rate), []
-    of = [(bins >= 440 * 2 ** ((m - 69.4) / 12)) & (bins <= 440 * 2 ** ((m - 68.6) / 12)) for m in range(low, 96)]
-    for at in range(0, len(samples) - size, hop):
-        spectrum = np.abs(np.fft.rfft(samples[at : at + size] * window, 4 * size))
+    of = [(bins >= 440 * 2 ** ((m - 69.5) / 12)) & (bins <= 440 * 2 ** ((m - 68.5) / 12)) for m in range(low, 96)]
+    padded = np.concatenate([np.zeros(size), np.asarray(samples)])  # a note at the very beginning is one too
+    for at in range(0, len(padded) - size, hop):
+        spectrum = np.abs(np.fft.rfft(padded[at : at + size] * window, 4 * size))
         rows.append([spectrum[x].max() for x in of])
-    levels = 20 * np.log10(np.array(rows) + 1e-9)
-    loudest, out = levels.max(), []
-    for i in range(3, len(levels) - 2):
-        top = levels[i].max()
-        new = (levels[i : i + 3].min(axis=0) > levels[max(0, i - 10) : i - 1].max(axis=0) + 7) & (levels[i] > top - 9)
-        if top > loudest - 40 and new.any() and (not out or (i * hop / rate) - out[-1][0] > 0.18):
-            out.append((round(i * hop / rate, 2), low + int(np.where(new, levels[i], -999).argmax())))
+    levels = np.array(rows)
+    levels = 20 * np.log10(levels / (levels.max() + 1e-12) + 1e-3)  # nothing under -60 dB is heard
+    gap = 4
+    rise = np.clip(levels[gap:] - levels[:-gap], 0, 20).mean(axis=1)
+    out: list[tuple[float, int]] = []
+    for i in range(len(rise)):
+        near = rise[max(0, i - 6) : i + 7]
+        if rise[i] < STRIKE or rise[i] < near.max() or levels[i + gap].max() < -35 or (out and (i * hop / rate) - out[-1][0] < 0.18):
+            continue
+        after, before = levels[i + gap : i + gap + 6].mean(axis=0), levels[max(0, i - 2) : i + 1].mean(axis=0)
+        louder = after - before > 1.5
+        if louder.any():
+            out.append((round(max((i + gap) * hop - size / 2, 0) / rate, 2), low + int(np.where(louder, after, -999).argmax())))
     return out
 
 
