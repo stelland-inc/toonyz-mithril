@@ -19,6 +19,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -40,6 +41,7 @@ from app.core import (
     rc3_sound_plan,
     rc3_visual_qa,
     rc4_cut_joins,
+    rc4_final_mix,
     rc4_first_frame_voice,
     rc4_music_sections,
     rc4_story_music,
@@ -314,7 +316,11 @@ async def process_rc3_cut(job_id: str) -> dict:
         if inner_trims:
             join_fields["innerCutTrims"] = inner_trims
         audio_joins = get_settings().rc4_cut_audio_joins_enabled
-        if audio_joins:
+        final_mix = get_settings().rc4_final_mix_enabled
+        if final_mix:
+            # Owner, 2026-12-31: every line at one level, before a J or L cut lays part of one clip's sound over another.
+            cut_clips, join_fields["audioLevels"] = await _level_lines(requested, clips_by_shot, cut_clips)
+        elif audio_joins:
             # Every voice at one level, before a J or L cut lays part of one clip's sound over another.
             cut_clips, join_fields["audioLevels"] = await _match_levels(requested, clips_by_shot, cut_clips)
         if get_settings().rc3_transitions_enabled and get_settings().rc3_scene_graph_enabled:
@@ -344,6 +350,8 @@ async def process_rc3_cut(job_id: str) -> dict:
         ):
             # Batch 18: J and L cuts at dialogue boundaries.
             cut_clips, jl_layers, jl_report = await _jl_cuts(runs, ids, requested, clips_by_shot, cut_clips)
+            if final_mix:
+                jl_layers = rc4_final_mix.carried(jl_layers, cut_clips)
         if audio_joins:
             cut_clips = rc4_cut_joins.with_edge_fades(
                 cut_clips, [r["shot_id"] for r in requested], (jl_report or {}).get("overlaps") or [])
@@ -398,7 +406,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             # A shared scene sound carries the scene, so each clip's own background steps back under it.
             cut_clips = [_low_background(r, clips_by_shot.get(r["shot_id"]), c)
                          for r, c in zip(requested, cut_clips, strict=True)]
-        post_sound = bool(bed_on or jl_layers or vocal_on)
+        post_sound = bool(bed_on or jl_layers or vocal_on or final_mix)
         # Owner decision (2026-11-24, #1057): #1044 owns the music and the cut's last loudness step. When rc4 mixes
         # layers after the render (sound bed, J/L, vocal), the bed is laid after that mix, not in the render graph.
         in_graph_music = music if not post_sound else None
@@ -497,6 +505,8 @@ async def process_rc3_cut(job_id: str) -> dict:
             sound_fields["dialogueCheck"] = dialogue_check
         # RC4 SA-P4 P4-C-4: the message when the verified scene state could not be read for the sound.
         state_unavailable: str | None = None
+        to_mix: list[video_cut.SoundLayer] | None = [] if final_mix else None
+        mastered: dict[str, Any] | None = None
         if bed_on or jl_layers or vocal_on:
             # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps; audio V7:
             # the vocal layer. Fail-open.
@@ -509,6 +519,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 vocal=vocal_on,
                 music_bed=music is not None,
                 clips_by_shot=clips_by_shot,
+                **({"collect": to_mix} if to_mix is not None else {}),
             )
             state_unavailable = mixed.pop(_STATE_UNAVAILABLE_MARK, None)
             if vocal_on:
@@ -521,7 +532,22 @@ async def process_rc3_cut(job_id: str) -> dict:
                 jl_report.update({"mixed": mixed.get("mixed", False), "error": mixed.get("error")})
         if jl_report is not None:
             sound_fields["jlCuts"] = jl_report
-        if music is not None and post_sound:
+        if to_mix is not None:
+            await check_cancelled()
+            mastered = await _final_mix(
+                output_path, tmpdir, render.total_sec, to_mix, music, requested, cut_clips, clips_by_shot,
+                _sections(await runs.get_direction(*ids[:3]), await _run_doc(runs, ids), requested, cut_clips, clips_by_shot,
+                          job.project_id) if _sections_on() else None)
+            if mastered["error"] and to_mix:
+                # The older mix, so no sound is lost.
+                mixed_path = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])
+                try:
+                    await _run_ffmpeg(video_cut.sound_mix_args(output_path, to_mix, mixed_path, loudnorm=music is None),
+                                      render.total_sec, _ignore_progress)
+                    os.replace(mixed_path, output_path)
+                except CutFailedError:
+                    logger.warning(f"[RC3-CUT] {job.id}: the sound layers could not be laid", exc_info=True)
+        if music is not None and post_sound and (mastered is None or mastered["error"]):
             # #1057 owner decision: the #1044 bed and its loudness are the cut's last audio step.
             premix = os.path.join(tmpdir, "premusic" + os.path.splitext(output_path)[1])
             os.replace(output_path, premix)
@@ -533,7 +559,9 @@ async def process_rc3_cut(job_id: str) -> dict:
                 "captionsTooShort": caption_report[:50],
                 "captionsTooShortCount": len(caption_report),
             }
-        if get_settings().rc3_master_loudness_enabled and music is not None:
+        if mastered is not None and (not mastered["error"] or music is not None or not get_settings().rc3_master_loudness_enabled):
+            sound_fields["loudness"] = mastered
+        elif get_settings().rc3_master_loudness_enabled and music is not None:
             # #1057 owner decision: one normalisation per cut; the #1044 music pass already set it.
             sound_fields["loudness"] = {"skipped": "music_bed", "error": None}
         elif get_settings().rc3_master_loudness_enabled:
@@ -803,6 +831,111 @@ async def _match_levels(
     return rc4_cut_joins.with_levels(cut_clips, gains), report
 
 
+async def _loudness_rows(path: str) -> list[tuple[float, float]]:
+    return rc4_final_mix.parse_rows(await _ffmpeg_stderr(rc4_final_mix.measure_args(path)))
+
+
+async def _level_lines(
+    requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]], cut_clips: list[video_cut.CutClip],
+) -> tuple[list[video_cut.CutClip], list[dict[str, Any]]]:
+    """Every line at the film's loudness (``rc4_final_mix.clip_steps``), measured where it is spoken. A clip that speaks at a
+    time nobody knows is one line; a file that cannot be measured keeps its level."""
+    rows: dict[str, list[tuple[float, float]]] = {}
+    for path in dict.fromkeys(c.path for c in cut_clips if c.has_audio):
+        try:
+            rows[path] = await _loudness_rows(path)
+        except Exception:
+            logger.warning("[RC3-CUT] could not measure a clip's loudness", exc_info=True)
+    heard: list[rc4_final_mix.Heard | None] = []
+    for item, clip in zip(requested, cut_clips, strict=True):
+        kept = video_cut.clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
+        lines = _line_spans(item, clips_by_shot.get(item["shot_id"])) or (
+            [kept] if _speaks(item, clips_by_shot.get(item["shot_id"])) else [])
+        heard.append(rc4_final_mix.Heard(rows[clip.path], kept, lines) if rows.get(clip.path) else None)
+    steps, said = rc4_final_mix.clip_steps(heard, get_settings().rc3_master_lufs)
+    report = []
+    for item, own, lines in zip(requested, steps, said, strict=True):
+        measured = [x["lufs"] for x in lines if x["lufs"] is not None]
+        report.append({"shotId": item["shot_id"], "lufs": round(sum(measured) / len(measured), 1) if measured else None,
+                       "gainDb": lines[0]["gainDb"] if lines else own[0][1] if own else 0.0, "lines": lines})
+    return [dataclasses.replace(c, level_steps=own) for c, own in zip(cut_clips, steps, strict=True)], report
+
+
+async def _final_mix(
+    output_path: str, tmpdir: str, total_sec: float, layers: list[video_cut.SoundLayer], music: video_cut.MusicBed | None,
+    requested: list[dict[str, Any]], cut_clips: list[video_cut.CutClip], clips_by_shot: dict[str, dict[str, Any]],
+    sections: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The cut's last mix, in place (``rc4_final_mix``): every layer measured and laid under the voices, then the whole at its
+    target. Never raises: on a failure the file is as it was and the report says why."""
+    settings = get_settings()
+    target, peak = settings.rc3_master_lufs, settings.rc3_master_true_peak
+    try:
+        at, speech, muted = 0.0, [], []
+        for i, (item, clip) in enumerate(zip(requested, cut_clips, strict=True)):
+            length = video_cut.effective_duration(clip)
+            shown = clips_by_shot.get(item["shot_id"])
+            lines = rc4_music_sections.line_times(_dialogue_timing(item, shown), clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate))
+            lines = lines or ([(0.0, length)] if _speaks(item, shown) else [])
+            if clip.volume != 0:
+                speech += [(at + a, at + min(b, length)) for a, b in lines if a < length]
+            if music is not None and i < len(music.muted) and music.muted[i]:
+                muted.append((at, at + length))
+            at += length
+        speech += [(x.start, x.start + x.length) for x in layers if x.kind == "line"]
+        rows = {path: await _loudness_rows(path) for path in dict.fromkeys(
+            [x.path for x in layers if x.kind != "line"] + ([music.path] if music is not None else []))}
+        parts = rc4_final_mix.section_levels((sections or {}).get("pieces"))
+        laid, levels = [], []
+        for layer in layers:
+            if layer.music:
+                span = (layer.start, layer.start + layer.length)
+                steps = rc4_final_mix.music_steps(rows[layer.path], span, layer.start - layer.source_start, target, speech, parts, [])
+                laid.append(rc4_final_mix.Laid(layer, steps, []))
+            elif layer.kind == "line":
+                laid.append(rc4_final_mix.Laid(layer, [], []))
+            else:
+                gain = rc4_final_mix.layer_gain(layer, rows[layer.path], target)
+                laid.append(rc4_final_mix.Laid(layer if gain is None else dataclasses.replace(
+                    layer, volume=rc4_final_mix.db(gain)), [], []))
+        if music is not None:
+            length = min(total_sec, music.duration_sec)
+            silent = [*music.silent, *muted]
+            bed = video_cut.SoundLayer(music.path, 0.0, length, video_cut.BED_GAIN, music=True, fade=video_cut.FADE_IN_SEC,
+                                       fade_out=video_cut.FADE_OUT_SEC)
+            laid.append(rc4_final_mix.Laid(bed, rc4_final_mix.music_steps(
+                rows[music.path], (0.0, length), 0.0, target, speech, parts, [(gap[0], gap[1]) for gap in silent]), silent))
+        levels = [{"kind": "music" if x.layer.music else "place" if x.layer.loop else x.layer.kind or "effect",
+                   "startSec": round(x.layer.start, 2),
+                   "gainDb": [g for _, g in x.steps] or [round(20 * math.log10(max(x.layer.volume, 1e-4)), 2)]} for x in laid]
+
+        async def measure(args: list[str]) -> dict[str, Any]:
+            return rc3_audio_qa.parse(await _ffmpeg_stderr(args))
+
+        before = await measure(rc4_final_mix.mix_args(output_path, laid, None))
+        gain = rc4_final_mix.final_gain(before["lufs"], target)
+        mixed = os.path.join(tmpdir, "final_mix" + os.path.splitext(output_path)[1])
+        for again in (True, False):
+            await _run_ffmpeg(rc4_final_mix.mix_args(output_path, laid, mixed, gain_db=gain, peak=peak), total_sec, _ignore_progress)
+            after = await measure(rc4_final_mix.mix_args(mixed, [], None))
+            off = rc4_final_mix.final_gain(after["lufs"], target)
+            if not again or abs(off) <= 0.5:
+                break
+            gain += off  # the limiter took some of it
+        os.replace(mixed, output_path)
+        return {"target": {"lufs": target, "truePeak": peak, "lra": settings.rc3_master_lra},
+                "before": {"lufs": _finite(before["lufs"]), "truePeak": _finite(before["truePeak"])},
+                "lufs": _finite(after["lufs"]), "truePeak": _finite(after["truePeak"]), "lra": _finite(after["lra"]),
+                "mode": rc4_final_mix.VERSION, "gainDb": round(gain, 2), "layers": levels[:60], "error": None}
+    except Exception as exc:
+        logger.warning(f"[RC3-CUT] final mix failed: {exc}", exc_info=True)
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _finite(value: float | None) -> float | None:
+    return value if value is not None and math.isfinite(value) else None
+
+
 def _low_background(item: dict[str, Any], clip: dict[str, Any] | None, cut_clip: video_cut.CutClip) -> video_cut.CutClip:
     """The video model's own background a step lower. A clip that speaks at a moment nobody knows is left alone, so its
     voice never steps back."""
@@ -1050,12 +1183,13 @@ async def _lay_sound(
     vocal: bool = False,
     music_bed: bool = False,
     clips_by_shot: dict[str, dict[str, Any]] | None = None,
+    collect: list[video_cut.SoundLayer] | None = None,
 ) -> dict[str, Any]:
     """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
     Never raises: on any failure the cut ships unmixed and the report says why.
 
     ``music_bed``: the #1044 bed follows (owner decision 2026-11-24, #1057), so no music cue is made or laid and
-    this mix leaves the loudness to the bed's pass."""
+    this mix leaves the loudness to the bed's pass. ``collect``: the layers go there, and ``_final_mix`` lays them."""
     # A clip the video model gave its own sound already has its door and its footsteps, and the breaths of whoever
     # speaks in it: nothing is laid over them a second time.
     native = {s: c for s, c in (clips_by_shot or {}).items() if c.get("audioSource") == rc3_native_audio.SOURCE_NATIVE}
@@ -1123,6 +1257,9 @@ async def _lay_sound(
         layers = [*layers, *(extra_layers or [])]
         if not layers:
             return {**report, "mixed": False, "error": None}
+        if collect is not None:
+            collect += layers
+            return {**report, "mixed": True, "error": None}
         mixed = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])
         await _run_ffmpeg(
             video_cut.sound_mix_args(output_path, layers, mixed, loudnorm=not music_bed), total_sec, _ignore_progress

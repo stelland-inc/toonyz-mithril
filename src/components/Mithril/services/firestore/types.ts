@@ -5073,7 +5073,11 @@ export interface Rc3Cut {
   seams?: { after: string; before: string; kind: string; similarity: number | null; weak: boolean }[];
   /** Steps 6-7 audit: the dips between two scenes, and the level each clip's sound was brought to. */
   sceneJoins?: { after: string; before: string; dipSec: number }[];
-  audioLevels?: { shotId: string; lufs: number | null; gainDb: number }[];
+  /** `lines` (the last mix): each line as it was measured and what it was turned up or down by. */
+  audioLevels?: {
+    shotId: string; lufs: number | null; gainDb: number;
+    lines?: { startSec: number; endSec: number; lufs: number | null; gainDb: number }[];
+  }[];
   createdBy: string;
   createdAt: Timestamp | null;
 }

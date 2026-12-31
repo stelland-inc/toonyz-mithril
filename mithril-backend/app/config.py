@@ -1980,6 +1980,13 @@ class Settings(BaseSettings):
     # the finished clips' line times), going and coming back as the note tells. No model call. Off: byte-identical
     # (tests/test_rc4_music_sections.py).
     rc4_music_sections_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_final_mix.py): the cut's last mix, in one pass. Each line is measured and brought to one
+    # loudness (half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
+    # the voices, the music steps back under a line, and the film ends at rc3_master_lufs / rc3_master_true_peak with one gain
+    # and a limiter, whoever made its music (it was -14 with a track and -16 without). Takes the place of the volume matching
+    # of rc4_cut_audio_joins_enabled and of the two older loudness passes; if it fails, those do it. ffmpeg only, no model
+    # call. Off: byte-identical (tests/test_rc4_final_mix.py).
+    rc4_final_mix_enabled: bool = False
     # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
     # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
     # with the approved story; the cut then says which scenes and moments came through and at which second the story

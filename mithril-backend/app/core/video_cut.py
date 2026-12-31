@@ -255,6 +255,17 @@ def background_filter(gain: float, speech: list[tuple[float, float]]) -> str:
     return f",volume='{_num(gain)}+{_num(1 - gain)}*{said}':eval=frame"
 
 
+def level_steps_filter(clip: CutClip, trim_in: float, rate: float) -> str:
+    """The gains of ``clip.level_steps`` over the clip as rendered; nothing without them."""
+    if not clip.level_steps:
+        return ""
+    from app.core import rc4_final_mix as mix
+
+    steps = [(max((at - trim_in) / rate, 0.0), gain) for at, gain in clip.level_steps]
+    first = max((i for i, (at, _) in enumerate(steps) if at <= 0), default=0)
+    return f",volume='{mix.step_expression(steps[first:], mix.LINE_RAMP)}':eval=frame"
+
+
 def edge_fade_filter(clip: CutClip, duration: float) -> str:
     """The sound fades of a hard cut; none where the clip already fades at that end."""
     out = ""
@@ -309,6 +320,8 @@ class CutClip:
     edge_fade_out: float = 0.0
     background_gain: float = 1.0
     speech: list[tuple[float, float]] = field(default_factory=list)
+    # What each stretch of its sound is turned up or down by (rc4_final_mix): (from second of the file, dB).
+    level_steps: list[tuple[float, float]] = field(default_factory=list)
 
 
 # --- Music bed (#1044) --------------------------------------------------------------------
@@ -427,11 +440,18 @@ def music_envelope(
         parts = [_trapezoid(a, b, DUCK_RAMP_SEC) for a, b in _merge_windows(duck) if b > a]
         if parts:
             gain += f"*(1-{1 - duck_gain}*{_max_tree(parts)})"
-    timed = [_trapezoid(*gap) for gap in ((g[0], g[1], g[2], g[3]) for g in silent or [] if len(g) == 4)]
+    timed = [gap for gap in silent or [] if len(gap) == 4]
     if mute or timed:
-        parts = [_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in _merge_windows(mute)] + timed
-        gain += f"*(1-{_max_tree(parts)})"
+        gain += f"*(1-{silence_expression([*mute, *timed])})"
     return gain
+
+
+def silence_expression(silent: list[tuple[float, ...]]) -> str:
+    """1 where the music is silent, 0 where it is not: windows of two numbers ramp over ``MUTE_RAMP_SEC``, of four as they
+    say (how long it takes to go, and to come back)."""
+    plain = _merge_windows([(gap[0], gap[1]) for gap in silent if len(gap) == 2])
+    return _max_tree([_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in plain] + [
+        _trapezoid(gap[0], gap[1], gap[2], gap[3]) for gap in silent if len(gap) == 4])
 
 
 def _clip_speech(clip: CutClip, trim_in: float, trimmed: float, rate: float, duration: float):
@@ -620,6 +640,7 @@ def build_cut_plan(
             # Audio V7: the room and pan go before apad + atrim, so the clip keeps its exact length.
             f"{rate_audio}{space_filter(clip.reverb, clip.pan)},apad,atrim=duration={_num(duration)},"
             f"asetpts=PTS-STARTPTS{background_filter(clip.background_gain, clip.speech)}"
+            f"{level_steps_filter(clip, trim_in, rate)}"
             f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}"
             f"{edge_fade_filter(clip, duration)}[a{i}]"
         )
@@ -819,6 +840,8 @@ class SoundLayer:
     source_start: float = 0.0
     # Audio V7: stereo position, -1 (left) to 1 (right).
     pan: float = 0.0
+    # What it is where the last mix needs to know (rc4_final_mix): "line" is a voice carried over a cut.
+    kind: str | None = None
 
 
 def sound_mix_args(

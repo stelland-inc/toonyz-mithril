@@ -222,7 +222,7 @@ async def lay_sound(
         path = await fetch("foley", cue["prompt"], FOLEY_SEC)
         length = min(FOLEY_SEC, max(0.1, total - cue["start"]))
         layers.append(
-            video_cut.SoundLayer(path, cue["start"], length, video_cut.FOLEY_VOLUME, fade=video_cut.FOLEY_FADE_SEC)
+            video_cut.SoundLayer(path, cue["start"], length, video_cut.FOLEY_VOLUME, fade=video_cut.FOLEY_FADE_SEC, kind="effect")
         )
     return layers, report
 
@@ -275,7 +275,7 @@ async def lay_vocals(
         await asyncio.to_thread(_write, path, data)
         length = min(VOCAL_SEC, max(0.1, total - cue["start"]))
         layers.append(video_cut.SoundLayer(path, cue["start"], length, VOCAL_VOLUME, fade=video_cut.FOLEY_FADE_SEC,
-                                           pan=cue.get("pan", 0.0)))
+                                           pan=cue.get("pan", 0.0), kind="effect"))
         report["laid"].append({"entityId": cue["entity_id"], "kind": cue["kind"], "event": cue.get("event"),
                                "startSec": cue["start"], "pan": cue.get("pan", 0.0)})
     return layers, report
