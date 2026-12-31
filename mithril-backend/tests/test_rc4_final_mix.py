@@ -229,16 +229,16 @@ def test_the_whole_is_one_graph_with_no_normaliser_that_rides_the_level():
 # --- the cut ----------------------------------------------------------------------------------------------------------
 
 SUMMARY = ("[Parsed_ebur128_1 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         {} LUFS\n    Threshold: -30.0 LUFS\n\n"
-           "  Loudness range:\n    LRA:         6.0 LU\n\n  True peak:\n    Peak:       -2.0 dBFS\n")
+           "  Loudness range:\n    LRA:         6.0 LU\n\n  True peak:\n    Peak:       {} dBFS\n")
 
 
-async def _cut(env, monkeypatch, *, fail=False, on=True, track=False):  # noqa: F811
+async def _cut(env, monkeypatch, *, fail=False, on=True, track=False, whole=((-20.0, -2.0), (-17.0, -2.0), (-16.1, -2.0))):  # noqa: F811
     monkeypatch.setattr(handler.get_settings(), "rc4_final_mix_enabled", on)
     env.runs.clips[0].update({"dialogueTiming": [{"startSec": 1.0, "endSec": 2.0}]})
     env.runs.clips[2].update({"spokenLine": "C_A\thi"})  # it speaks, nobody knows when
     levels = {"clip_0.mp4": -26.0, "clip_1.mp4": -8.0, "clip_2.mp4": -10.0, "bed.mp3": -9.0}
     long = {"bed.mp3": 20}
-    whole = iter((-20.0, -17.0, -16.1))
+    whole = iter(whole)
 
     async def measured(path):
         name = path.rsplit("/", 1)[1]
@@ -247,7 +247,7 @@ async def _cut(env, monkeypatch, *, fail=False, on=True, track=False):  # noqa: 
     async def stderr(args):
         if fail:
             raise RuntimeError("no ffmpeg")
-        return SUMMARY.format(next(whole))
+        return SUMMARY.format(*next(whole))
 
     async def probe(path):
         return (20.0 if path.endswith("bed.mp3") else 5.0, True)
@@ -273,6 +273,18 @@ async def test_the_cut_levels_each_line_and_ends_at_its_target(env, monkeypatch)
     assert said["SH2"] == {"shotId": "SH2", "lufs": None, "gainDb": -11.0, "lines": []}
     assert "eval=frame" in graphs[0] and [("volume=4.00dB" in g, "volume=5.00dB" in g) for g in graphs[1:]] == [(True, False), (False, True)]
     assert cut["loudness"]["lufs"] == -16.1 and cut["loudness"]["target"]["lufs"] == T and cut["loudness"]["error"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("passes", "ceilings"), [
+    (((-20.0, -2.0), (-16.1, -0.5), (-16.1, -1.8)), [-1.5, -2.5]),  # over its limit by 1 dB: once more, 1 dB lower
+    (((-20.0, -2.0), (-16.1, -0.5), (-16.1, -0.9), (-16.1, -0.7)), [-1.5, -2.5, -3.1]),  # three passes at most
+    (((-20.0, -2.0), (-16.1, -1.45)), [-1.5])])
+async def test_a_film_whose_peak_the_encoder_put_over_the_limit_is_mixed_again(env, monkeypatch, passes, ceilings):  # noqa: F811
+    cut, graphs = await _cut(env, monkeypatch, whole=passes)
+    found = [float(g.split("alimiter=limit=")[1].split(":")[0]) for g in graphs if "alimiter" in g]
+    assert found == pytest.approx([mix.db(c - mix.PEAK_MARGIN) for c in ceilings], abs=1e-3)
+    assert cut["loudness"]["truePeak"] == passes[-1][1]
 
 
 @pytest.mark.asyncio

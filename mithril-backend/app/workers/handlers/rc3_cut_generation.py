@@ -938,13 +938,18 @@ async def _final_mix(
         before = await measure(rc4_final_mix.mix_args(output_path, laid, None))
         gain = rc4_final_mix.final_gain(before["lufs"], target)
         mixed = os.path.join(tmpdir, "final_mix" + os.path.splitext(output_path)[1])
-        for again in (True, False):
-            await _run_ffmpeg(rc4_final_mix.mix_args(output_path, laid, mixed, gain_db=gain, peak=peak), total_sec, _ignore_progress)
+        ceiling = peak
+        for again in (True, True, False):
+            await _run_ffmpeg(rc4_final_mix.mix_args(output_path, laid, mixed, gain_db=gain, peak=ceiling), total_sec, _ignore_progress)
             after = await measure(rc4_final_mix.mix_args(mixed, [], None))
-            off = rc4_final_mix.final_gain(after["lufs"], target)
-            if not again or abs(off) <= 0.5:
+            off, over = rc4_final_mix.final_gain(after["lufs"], target), _finite(after["truePeak"])
+            over = max(over - peak, 0.0) if over is not None else 0.0
+            if not again or (abs(off) <= 0.5 and over <= 0.1):
                 break
-            gain += off  # the limiter took some of it
+            if abs(off) > 0.5:
+                gain += off  # the limiter took some of it
+            if over > 0.1:
+                ceiling -= over  # the encoder went over the limit by more than its margin
         os.replace(mixed, output_path)
         return {"target": {"lufs": target, "truePeak": peak, "lra": settings.rc3_master_lra},
                 "before": {"lufs": _finite(before["lufs"]), "truePeak": _finite(before["truePeak"])},
