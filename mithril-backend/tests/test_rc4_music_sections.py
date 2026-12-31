@@ -306,6 +306,116 @@ async def test_the_sound_bed_lays_the_sections_and_the_place_falls_silent_only_w
     assert next(x for x in layers if x.music).fade_out == m.SOFT_OUT
 
 
+# --- when it stops: the finished clip and the approved reading ----------------------------------------------------------
+
+DOOR = ["현관문이 닫혀 오는 소리 직후, 문짝이 구두에 걸리며 철컥하고 부딪히는 소리가 크게 울리고 배경음이 뚝 끊긴다.",
+        "After the door swings to, it hits his shoe with a heavy thud and all sound cuts off abruptly."]
+
+
+def _stop(note, length=4.0, lines=None, **heard):
+    (gap,) = m.read_shot(note, length, lines, **heard)["silent"]
+    return round(gap["start"], 2)
+
+
+@pytest.mark.parametrize("note", DOOR)
+def test_the_music_stops_when_the_door_hits_not_where_the_words_stand(note):
+    assert m.hangs_on_a_sound(note)
+    guess = _stop(note)
+    assert _stop(note, events=[1.5]) == 1.5 != guess  # the clip check's second
+    assert _stop(note, events=[1.5], sounds=[(0.2, 40.0), (1.82, 25.0), (2.1, 14.0)]) == 1.82  # and the clip's own sound
+    assert _stop(note, sounds=[(0.2, 40.0)]) == guess  # nothing sounds near it
+
+
+def test_a_voice_that_begins_is_not_the_door():
+    assert _stop(DOOR[0], events=[1.5], sounds=[(1.4, 40.0), (2.1, 15.0)], lines=[(1.4, 1.85)]) == 2.1
+
+
+@pytest.mark.parametrize("note", ["나린의 말이 끝나자 음악이 멈춘다.", "The music stops after her line.", "음악이 완전히 사라진다.",
+                                  "거친 숨소리만 들리는 완전한 정적.", "빗소리가 이어진 뒤 음악이 멈춘다.", "The crackle of a fire. No music."])
+def test_a_stop_that_waits_for_no_sound_keeps_its_place(note):
+    assert not m.hangs_on_a_sound(note)
+    assert _stop(note, lines=[(0.5, 1.5)]) == _stop(note, lines=[(0.5, 1.5)], events=[3.0], sounds=[(3.0, 50.0)])
+
+
+def _held(withhold, note="발소리.", kind="dialogue", lines=((1.0, 3.0),), before=((5.0, 7.0),), **kw):
+    doc = _doc([("A", "S", "따뜻한 피아노 선율이 흐른다."), ("B", "S", note), ("C", "S", "피아노 선율.")], {"S": 3}, land=("B",))
+    doc["reading"]["must_land"][0]["withhold"] = withhold
+    script = {"scenes": [{"scene_id": "S", "beats": [{"beat_id": "beat_B", "kind": kind}]}]}
+    told = m.score(doc, script, None, ["A", "B", "C"], [10.0, 6.0, 10.0], [list(before), list(lines), []], **kw)
+    return [(round(g["start"], 2), round(g["end"], 2)) for g in told["silent"]]
+
+
+@pytest.mark.parametrize("withhold", ["배경 음악이 완전히 빠지고 숨소리만 남는다.", "The music drops out; only their breaths are left.", "그 말 앞에 무거운 정적."])
+def test_what_the_reading_takes_away_before_the_moment_is_taken_away(withhold):
+    assert _held(withhold) == [(9.0, 13.0)]  # two seconds before the line, until it is said
+
+
+def test_it_does_not_begin_inside_the_line_before():
+    assert _held("음악이 사라진다.", before=((5.0, 9.6),)) == [(9.6, 13.0)]
+
+
+def test_the_shot_s_own_note_comes_first():
+    alone = _held("", note="음악이 완전히 사라진 정적 속에서 말한다.")
+    assert alone and _held("음악이 사라진다.", note="음악이 완전히 사라진 정적 속에서 말한다.") == alone
+
+
+@pytest.mark.parametrize("withhold", ["", "그의 얼굴은 보이지 않는다.", "We do not see his face.", "정적을 깨는 발소리."])
+def test_what_is_kept_from_the_eye_takes_no_sound_away(withhold):
+    assert _held(withhold) == []
+
+
+def test_a_moment_without_words_is_where_the_clip_has_it():
+    assert _held("The music stops.", kind="action", lines=(), heard=[{}, {"moments": [4.0]}, {}]) == [(12.0, 14.0 + m.BRIEF_SEC)]
+
+
+def test_a_line_nobody_timed_is_not_guessed():
+    assert _held("음악이 사라진다.", lines=()) == []
+
+
+def test_a_clip_split_in_two_keeps_its_events():
+    doc = _doc([("0", "S", "피아노 선율."), ("A", "S", DOOR[0]), ("B", "S", "피아노 선율.")], {"S": 3})
+    whole = _score(doc, [10.0, 4.0, 10.0], heard=[{}, {"moments": [2.4], "sounds": []}, {}])
+    split = m.score(doc, {}, None, ["0", "A", "A", "B"], [10.0, 2.0, 2.0, 10.0], heard=[{}, {"moments": []}, {"moments": [0.4]}, {}])
+    assert whole["silent"][0]["start"] == split["silent"][0]["start"] == 12.4
+
+
+@pytest.mark.asyncio
+async def test_the_cut_reads_the_clip_s_own_sound_only_where_the_music_waits_for_it(monkeypatch):
+    asked = []
+
+    async def stderr(args):
+        asked.append(args[args.index("-i") + 1])
+        return "".join(f"lavfi.astats.Overall.RMS_level={x}\n" for x in [-60.0] * 150 + [-12.0] * 5 + [-60.0] * 100)
+
+    monkeypatch.setattr(cut_handler, "_ffmpeg_stderr", stderr)
+    doc = _doc([("A", "S", DOOR[0]), ("B", "S", "피아노 선율.")], {"S": 3})
+    clips = [video_cut.CutClip("/t/a.mp4", 6.0, True, trim_in=1.0, playback_rate=2.0), video_cut.CutClip("/t/b.mp4", 6.0, True)]
+    items = [{"shot_id": "A"}, {"shot_id": "B"}]
+    heard = await cut_handler._heard(doc, items, clips, {})
+    assert asked == ["/t/a.mp4"] and heard[0]["sounds"] == [(1.0, 48.0)] and heard[1] == {"moments": [], "sounds": []}
+
+    async def broken(args):
+        raise RuntimeError("no ffmpeg")
+
+    monkeypatch.setattr(cut_handler, "_ffmpeg_stderr", broken)
+    assert (await cut_handler._heard(doc, items, clips, {}))[0]["sounds"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last_mix", [True, False])
+async def test_a_little_of_the_room_stays_in_a_silence_with_the_last_mix(scored, monkeypatch, last_mix):  # noqa: F811
+    monkeypatch.setattr(rc3_sound.get_settings(), "rc4_final_mix_enabled", last_mix)
+    told, ids = _score(DOC, SECONDS), [s[0] for s in SHOTS]
+    plan = {"scenes": [{**PLAN["scenes"][0], "shot_ids": ids}]}
+    layers, _ = await rc3_sound.lay_sound(
+        job=None, project_id="p1", plan=plan, shot_ids=ids, durations=SECONDS, tmpdir=scored.tmp,
+        pieces=told["pieces"], silent=told["silent"], shared=told["identity"])
+    rooms = [x for x in layers if x.kind == "room"]
+    assert len(rooms) == (2 if last_mix else 0) and all(x.loop and x.start < 15.1 or x.start < 25.1 for x in rooms)
+    beds = sorted((x.start, x.start + x.length) for x in layers if x.loop)
+    assert not last_mix or all(b >= c for (_, b), (c, _) in zip(beds, beds[1:], strict=False))  # nowhere nothing
+
+
 # --- off and on in the jobs ---------------------------------------------------------------------------------------------
 
 

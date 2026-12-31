@@ -11,6 +11,11 @@ asked for a peak over nine shots in a row. Here a shot's sound note is read as w
   before, between or after its lines, whose times in the finished clips are known. It is back where a note says so, or with
   the next shot. A short stretch between two silences that no note asks for stays silent: a snippet of music is a mistake
   to the ear.
+- Where it stops at something that sounds (a door, a blow, a gasp), it stops *when that sounds in the finished clip*: ``sounds``
+  are the jumps in the clip's own sound (``rc4_clip_sounds``) and ``events`` the seconds the clip check gave. Without them
+  the order of the note's words says when, as before.
+- What the approved reading takes away before a moment that must land (``must_land.withhold``) is taken away even where that
+  shot's own note does not say so: the music goes at most ``HOLD_SEC`` before the moment and is back after its line.
 - What is heard is cut into sections of the story: where another music is asked for, where place and time change, where the
   tension turns. None is shorter than ``MIN_SECTION_SEC`` if it can join its neighbour.
 - The peak is where the Direction says a moment must land (``reading.must_land``); before it the tension rises, after it it
@@ -34,7 +39,7 @@ from typing import Any
 from app.core import rc4_clip_joins
 from app.core import rc4_story_music as base
 
-VERSION = "rc4.music.v2"
+VERSION = "rc4.music.v3"
 MIN_FREE_SEC = 8.0  # music no note asks for, between two silences
 MIN_ASKED_SEC = 1.5
 MIN_SECTION_SEC = 6.0
@@ -42,6 +47,8 @@ MIN_GAP_SEC = 0.4  # shorter is no silence, only a dip
 REST_SEC = 3.0  # a silence this long is a part of its own (the provider's shortest), so the music enters after it afresh
 BRIEF_SEC = 1.5  # "for a moment"
 HARD, SOFT_OUT, SOFT_IN = 0.12, 0.8, 1.0
+HOLD_SEC = 2.0  # the silence before a moment that must land
+EVENT_NEAR_SEC, SOUND_NEAR_SEC, GUESS_NEAR_SEC = 2.0, 1.0, 1.5  # the check's second to the note's; a sound to either
 TAIL_SEC = base.TAIL_SEC
 
 # --- Reading one note -------------------------------------------------------------------------------------------------
@@ -110,6 +117,14 @@ _BRIEF = re.compile(r"잠시|잠깐|한\s*박자|짧은|\bfor a (?:moment|beat|s
 _ENTERS = re.compile(r"시작|들어오|들어온|다시|이어서|깔리기|스며|\bbegins?\b|\bstarts?\b|\benters?\b|\bcomes? (?:back )?in\b|\breturns?\b|\bresumes?\b|\bfades? in\b|"
     r"\bcreeps? in\b", re.I)
 _AT = re.compile(r"무렵|순간|직후|뒤에?$|끝나|끝에|마지막|\bas\b|\bwhen\b|\bafter\b|\bthen\b|\bfinally\b", re.I)
+# Something that sounds at one moment, not wind, steps or breathing that goes on: what a stop may hang on.
+_SOUNDS = re.compile(
+    r"부딪|부딛|충돌|쿵|쾅|철컥|찰칵|덜컥|덜컹|쨍그랑|탁\s|딱\s|닫히|닫힌|닫는|들이켜|들이키|들이킴|들이쉬|헉|헛숨|파열|총성|총소리|천둥|비명|알람|초인종|벨\s*소리|유리\s*깨|깨지는|"
+    r"소리(?:가|를|이)?\s*(?:크게|날카롭게|둔탁하게)|(?:둔탁한|날카로운)\s*(?:[가-힣]+\s*)?(?:소리|효과음)|"
+    r"\b(?:slam\w*|thud\w*|crash\w*|bang(?:s|ed)?|clicks?|clicked|clunk\w*|knock\w*|snaps?|snapped|cracks?|cracked|shatter\w*|gasp\w*|"
+    r"sharp (?:breath|inhale)|catch\w* (?:his|her|their) breath|impact|collid\w*|collision|hits?|strikes?|struck|gunshot|thunder\w*|scream\w*|"
+    r"alarm|doorbell)\b", re.I)
+_STILL = re.compile(r"(?:정적|적막|고요)(?!을?\s*(?:깨|가르|뚫))|\b(?:silence|stillness|hush)\b", re.I)
 _A_PERSONS = re.compile(r"[가-힣]의\s*침묵(?!\s*속)", re.I)  # somebody says nothing
 _QUIET = re.compile(r"정적|고요|적막|침묵|\bsilence\b|\bhush\b|\bstillness\b|\bquiet\b", re.I)
 
@@ -186,7 +201,7 @@ def clauses(note: str) -> list[dict[str, Any]]:
             out.append({
                 "text": said, "at": start / len(text), "to": a / len(text), "voice": voice and not _ALL_LINES_OVER.search(said),
                 "over": bool(_ALL_LINES_OVER.search(said)), "music": music,
-                "stop": {"all": bool(_ALL.search(stop.group()) or _BACKGROUND_GOES.search(said)), "abrupt": bool(_ABRUPT.search(said)),
+                "stop": {"cue": said[:stop.start()], "all": bool(_ALL.search(stop.group()) or _BACKGROUND_GOES.search(said)), "abrupt": bool(_ABRUPT.search(said)),
                          "brief": bool(_BRIEF.search(said)), "share": 0.0 if stop is none else 0.5 if stop is fades and not re.match(r"진|든", said[stop.end():]) else _share(said, stop),
                          "always": stop is none and not music and not re.search(r"뒤|직후|부터|\bafter\b|\bthen\b", said)} if stop else None,
                 "with": bool(re.search(r"함께$|\bwith\b", said)), "moment": bool(_AT.search(said)),
@@ -232,9 +247,33 @@ def _times(read: list[dict[str, Any]], length: float, lines: list[tuple[float, f
     return out  # type: ignore[return-value]
 
 
-def read_shot(note: str, length: float, lines: list[tuple[float, float]] | None = None) -> dict[str, Any]:
+def _hangs_on_a_sound(read: list[dict[str, Any]], i: int) -> bool:
+    """The stop in clause ``i`` comes with something that sounds: said before it in its clause, or in the one before."""
+    before = read[i - 1] if i else None
+    return not read[i]["stop"]["always"] and bool(_SOUNDS.search(read[i]["stop"]["cue"]) or before and not before["voice"] and not before["over"] and _SOUNDS.search(before["text"]))
+
+
+def hangs_on_a_sound(note: str) -> bool:
+    """Whether the clip's own sound is needed to know when this note's music stops."""
+    read = clauses(note)
+    return any(c["stop"] and _hangs_on_a_sound(read, i) for i, c in enumerate(read))
+
+
+def _when(guess: float, until: float, events: list[float], sounds: list[tuple[float, float]], lines: list[tuple[float, float]]) -> float:
+    """When the sound a stop hangs on is heard: the highest jump near the second the clip check gave, else near what the note's
+    words say; the check's second where nothing jumps, and the note's without either. A voice's own beginning is no such sound."""
+    near = min((e for e in events if abs(e - guess) <= EVENT_NEAR_SEC and e < until), key=lambda e: abs(e - guess), default=None)
+    middle, reach = (guess, GUESS_NEAR_SEC) if near is None else (near, SOUND_NEAR_SEC)
+    heard = [(rise, -at) for at, rise in sounds if abs(at - middle) <= reach and at < until
+             and not any(a - 0.1 <= at <= b + 0.1 for a, b in lines)]
+    return -max(heard)[1] if heard else middle
+
+
+def read_shot(note: str, length: float, lines: list[tuple[float, float]] | None = None, events: list[float] | None = None,
+              sounds: list[tuple[float, float]] | None = None) -> dict[str, Any]:
     """One shot's account of the music: ``{silent: [{start, end, all, out, in, open}], music: [{start, styles, dynamics}]}``, in
-    the shot's seconds. ``open``: it lasts as the shot ends."""
+    the shot's seconds. ``open``: it lasts as the shot ends. ``events``, ``sounds``: when something happens and sounds in the
+    finished clip."""
     read = clauses(note)
     times = _times(read, length, [x for x in lines or [] if x[1] > x[0]])
     silent: list[dict[str, Any]] = []
@@ -246,6 +285,9 @@ def read_shot(note: str, length: float, lines: list[tuple[float, float]] | None 
             start = 0.0 if first else a + (b - a) * clause["stop"]["share"]
             if start and i == len(read) - 1 and not lines:
                 start = min(start, length - min(base.END_SILENCE_SEC, length / 2))
+            if not first and (events or sounds) and _hangs_on_a_sound(read, i):
+                until = next((times[k][0] for k in range(i + 1, len(read)) if read[k]["music"]), length)
+                start = _when(start, max(until, start + 1e-3), events or [], sounds or [], lines or [])
             if not silent or silent[-1]["end"] < length:
                 silent.append({"start": start, "end": min(start + BRIEF_SEC, length) if clause["stop"]["brief"] and not clause["stop"]["all"]
                                and _STOPS.search(clause["text"]) else length,
@@ -306,6 +348,38 @@ def _scene_moods(reading: dict[str, Any]) -> dict[str, tuple[list[str], list[str
     return out
 
 
+def _taken_away(reading: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """By beat: what the approved reading takes away before the moment lands, where that is the music or all sound."""
+    out = {}
+    for moment in reading.get("must_land") or []:
+        if not isinstance(moment, dict) or not moment.get("beat_id"):
+            continue
+        text = base._clean(moment.get("withhold"))
+        stops = [c["stop"] for c in clauses(text) if c["stop"]]
+        if stops or _STILL.search(text):
+            out[moment["beat_id"]] = {"all": any(s["all"] for s in stops) or not stops, "out": HARD if any(s["abrupt"] for s in stops) else SOFT_OUT}
+    return out
+
+
+def _lands(beat_id: str, shot: dict[str, Any], kinds: dict[str, str], length: float, lines: list[tuple[float, float]],
+           events: list[float]) -> tuple[float, float] | None:
+    """When a beat of the shot is on screen: its line, or what lies between the lines around it."""
+    beats = shot.get("primary_beat_ids") or []
+    spoken = [b for b in beats if kinds.get(b) == "dialogue"]
+    if beat_id in spoken:
+        if not lines:
+            return None
+        k = spoken.index(beat_id)
+        return lines[-1] if k == len(spoken) - 1 else lines[min(k, len(lines) - 1)]
+    before = sum(kinds.get(b) == "dialogue" for b in beats[:beats.index(beat_id)])
+    if before and len(lines) < before:
+        return None
+    since = lines[before - 1][1] if before else 0.0
+    until = lines[before][0] if before < len(lines) else length
+    at = next((e for e in sorted(events) if since <= e <= until), (since + until) / 2)
+    return at, min(at + BRIEF_SEC, until)
+
+
 # --- The whole cut ----------------------------------------------------------------------------------------------------
 
 
@@ -329,11 +403,12 @@ def line_times(timing: list[dict[str, Any]] | None, trim_in: float = 0.0, rate: 
 
 def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, overrides: dict[str, Any] | None,
           shot_ids: list[str], durations: list[float], lines: list[list[tuple[float, float]]] | None = None,
-          project_id: str = "", songs: bool = False) -> dict[str, Any] | None:
+          project_id: str = "", songs: bool = False, heard: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The music of a cut whose clips are ``shot_ids``, each on screen for its seconds, ``lines[i]`` when somebody speaks in
     it: ``{pieces, silent, identity}``. ``pieces`` as ``rc4_story_music.pieces`` gives them (one, or more where the cut is
-    longer than the provider makes; with ``songs`` one per kind of music, each with its own ``identity``), ``silent``: ``[{shot, start, end, all, out, in}]`` in the cut's seconds. None when the
-    Direction does not say how tense its scenes are."""
+    longer than the provider makes; with ``songs`` one per kind of music, each with its own ``identity``), ``silent``:
+    ``[{shot, start, end, all, out, in}]`` in the cut's seconds. ``heard[i]``: ``{moments, sounds}`` of that clip, in its
+    seconds on screen. None when the Direction does not say how tense its scenes are."""
     doc = direction_doc or {}
     if not base.notes(doc) or not shot_ids:
         return None
@@ -350,12 +425,17 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
     t = 0.0
     for i, (shot_id, length) in enumerate(zip(shot_ids, durations, strict=True)):
         said = [(max(a, 0.0), min(b, length)) for a, b in (lines or [[]] * len(shot_ids))[i]]
+        own = heard[i] if i < len(heard or []) else {}
+        events = [e for e in own.get("moments") or [] if 0 <= e < length]
+        sounds = [(at, rise) for at, rise in own.get("sounds") or [] if 0 <= at < length]
         if spans and spans[-1]["shot"] == shot_id:
-            said = [(a + spans[-1]["length"], b + spans[-1]["length"]) for a, b in said]
+            since = spans[-1]["length"]
             spans[-1]["length"] += length
-            spans[-1]["lines"] += said
+            spans[-1]["lines"] += [(a + since, b + since) for a, b in said]
+            spans[-1]["moments"] += [e + since for e in events]
+            spans[-1]["sounds"] += [(at + since, rise) for at, rise in sounds]
         else:
-            spans.append({"shot": shot_id, "start": t, "length": length, "lines": said})
+            spans.append({"shot": shot_id, "start": t, "length": length, "lines": said, "moments": events, "sounds": sounds})
         t += length
     total = t
 
@@ -363,6 +443,10 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
     parts: list[dict[str, Any]] = []
     asked: dict[str, Any] | None = None  # the last music a note asked for, while the story stays where it is
     previous: str | None = None
+    taken = _taken_away(reading)
+    kinds = {b.get("beat_id"): b.get("kind") for s in (script or {}).get("scenes") or [] if isinstance(s, dict)
+             for b in s.get("beats") or [] if isinstance(b, dict)}
+    scene_since = quiet_since = 0.0  # where the story last changed place or time, and where the last line ended
     for span in spans:
         shot = by_id.get(span["shot"])
         if shot is None:  # a clip outside the plan: the music before it goes on under it
@@ -371,12 +455,21 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
             continue
         jump = previous is not None and on.get(span["shot"]) != previous and by_id[previous]["scene_id"] != shot["scene_id"]
         if jump:
-            asked = None
+            asked, scene_since = None, span["start"]
         previous = span["shot"]
-        told = read_shot(shot.get("audio_intent") or "", span["length"], span["lines"])
+        told = read_shot(shot.get("audio_intent") or "", span["length"], span["lines"], span["moments"], span["sounds"])
         at, end = span["start"], span["start"] + span["length"]
         silent += [{"shot": span["shot"], "start": at + g["start"], "end": at + g["end"], "all": g["all"], "out": g["out"], "in": g["in"]}
                    for g in told["silent"]]
+        if not told["silent"] and not _STILL.search(shot.get("audio_intent") or ""):
+            for beat in shot.get("primary_beat_ids") or []:
+                lands = _lands(beat, shot, kinds, span["length"], span["lines"], span["moments"]) if beat in taken else None
+                if lands:
+                    ended = max([quiet_since, scene_since, *(at + b for _, b in span["lines"] if b <= lands[0] + 1e-6)])
+                    since = max(ended, at + lands[0] - HOLD_SEC)
+                    if at + lands[0] - since >= MIN_GAP_SEC:
+                        silent.append({"shot": span["shot"], "start": since, "end": at + lands[1], "in": SOFT_IN, **taken[beat]})
+        quiet_since = max([quiet_since, *(at + b for _, b in span["lines"])])
         own = [i for i, s in enumerate(shots) if s["scene_id"] == shot["scene_id"]]
         landed = any(landing & set(shots[i].get("primary_beat_ids") or []) for i in own if shots[i]["shot_id"] != shot["shot_id"]
                      and i < shots.index(shot))

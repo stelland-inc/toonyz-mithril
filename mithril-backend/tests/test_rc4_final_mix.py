@@ -106,6 +106,59 @@ def test_the_music_lies_as_far_under_the_voices_whatever_its_file_measures(level
     assert heard_at == (wanted if level > -35 else [-28.0, -28.0 - 1, -28.0])  # no more than LAYER_GAIN_MAX louder
 
 
+def _at(expression, t):
+    """What ffmpeg makes of a gain expression at ``t``."""
+    return eval(expression, {"clip": lambda x, a, b: max(a, min(b, x)), "min": min, "max": max, "t": t})  # noqa: S307
+
+
+def test_a_whisper_has_more_room_than_a_shout():
+    def lies(played):
+        steps = mix.music_steps(rows((30, -20)), (0.0, 30.0), 0.0, T, [(10.0, 14.0, *played)], [], [])
+        return -20 + mix.gain_at(steps, 12) - T
+
+    assert [round(lies(p), 1) for p in ((-3.0,), (0.0,), (), (3.0,))] == [-20.0, -13.0, -13.0, -9.0]
+    assert lies((3.0,)) < mix.OPEN  # even under a shout it steps back
+
+
+def test_between_two_close_lines_it_lies_as_under_the_softer():
+    steps = mix.music_steps(rows((30, -20)), (0.0, 30.0), 0.0, T, [(5.0, 7.0, 3.0), (8.0, 10.0, -3.0), (20.0, 22.0, 3.0)], [], [])
+    assert [round(-20 + mix.gain_at(steps, t) - T, 1) for t in (6, 7.4, 9, 12, 21)] == [-9.0, -20.0, -20.0, -7.0, -9.0]
+
+
+def test_how_a_line_is_played_is_read_from_what_was_measured():
+    said = [{"startSec": 1.0, "endSec": 3.0, "lufs": -28.0, "gainDb": 9.0}, {"startSec": 4.0, "endSec": 6.0, "lufs": -10.0, "gainDb": -3.0}]
+    assert mix.played(said, (1.1, 2.9), T) == -3.0 and mix.played(said, (3.9, 6.0), T) == 3.0
+    assert mix.played(said, (7.0, 8.0), T) == 0.0 == mix.played([{**said[0], "lufs": None}], (1.0, 3.0), T)
+
+
+def test_the_music_goes_fast_and_comes_back_slowly():
+    said = mix.step_expression([(0.0, -4.0), (5.0, -10.0), (8.0, -4.0)], mix.DUCK_RAMP, mix.DUCK_RETURN)
+    low, high = mix.db(-10.0), mix.db(-4.0)
+    assert _at(said, 5.3) == pytest.approx(low, abs=1e-3) == pytest.approx(_at(said, 7.9), abs=1e-3)
+    assert low < _at(said, 8.6) < high - 0.05 and _at(said, 9.5) == pytest.approx(high, abs=1e-3)
+
+
+def test_a_change_that_has_not_arrived_goes_on_from_where_it_is():
+    steps = [(0.0, -4.0), (5.0, -24.0), (8.0, -4.0), (8.5, -24.0), (9.0, -4.0)]
+    said = mix.step_expression(steps, mix.DUCK_RAMP, mix.DUCK_RETURN)
+    heard = [_at(said, t / 50) for t in range(0, 700)]
+    assert min(heard) >= mix.db(-24.0) - 1e-3 and max(heard) <= mix.db(-4.0) + 1e-3
+    assert heard[-1] == pytest.approx(mix.db(-4.0), abs=1e-3) and max(abs(a - b) for a, b in zip(heard, heard[1:], strict=False)) < 0.06
+
+
+def test_a_little_of_the_place_stays_in_a_silence():
+    room = video_cut.SoundLayer("/t/p.mp3", 0, 4, 0.3, loop=True, kind="room")
+    assert mix.layer_gain(room, rows((10, -30)), T) == T + mix.PLACE + mix.ROOM_TONE + 30
+
+
+def test_under_a_line_the_music_leaves_the_consonants_free():
+    def graph(speech):
+        args = mix.mix_args("/t/v.mp4", [mix.Laid(video_cut.SoundLayer("/t/m.mp3", 0, 9, 0.2, music=True), [(0.0, -4.0)], [], speech)], None)
+        return args[args.index("-filter_complex") + 1]
+
+    assert mix.CLEAR in graph(((2.0, 4.0),)) and mix.CLEAR not in graph(()) and mix.CLEAR not in graph(((12.0, 14.0),))
+
+
 def test_the_music_is_back_before_the_line_and_does_not_pump_between_two():
     steps = mix.music_steps(rows((30, -20)), (0.0, 30.0), 0.0, T, [(5.0, 7.0), (7.6, 9.0), (15.0, 16.0)], [], [])
     assert [round(at, 2) for at, _ in steps] == [0.0, 5.0 - mix.DUCK_RAMP, 9.0, 15.0 - mix.DUCK_RAMP, 16.0]
@@ -227,8 +280,8 @@ async def test_the_cut_lays_its_track_under_the_voices_in_the_same_pass(env, mon
     cut, graphs = await _cut(env, monkeypatch, track=True)
     assert not env.measure_runs and all("loudnorm" not in g for g in graphs)
     (music,) = cut["loudness"]["layers"]
-    # The line of the first clip, then all of the third, which speaks at a time nobody knows; the muted clip is silent.
-    assert music["kind"] == "music" and music["gainDb"] == [T + mix.OPEN + 9, T + mix.UNDER + 9, T + mix.OPEN + 9, T + mix.UNDER + 9]
+    # The soft line of the first clip, then all of the loud third, which speaks at a time nobody knows; the muted clip is silent.
+    assert music["kind"] == "music" and music["gainDb"] == [T + mix.OPEN + 9, T + mix.under(-3) + 9, T + mix.OPEN + 9, T + mix.under(3) + 9]
     assert "volume='1-" in graphs[1]
 
 
@@ -260,7 +313,7 @@ def test_a_loud_and_a_soft_track_end_the_same_for_real(tmp_path):
         track, out = str(tmp_path / f"{name}.wav"), str(tmp_path / f"{name}.mp4")
         run("-f", "lavfi", "-i", "sine=f=300:d=12", "-af", f"volume={level}", track)
         steps = mix.music_steps(mix.parse_rows(run(*mix.measure_args(track)[2:])), (0.0, 12.0), 0.0, T, [(4.0, 7.0)], [], [])
-        bed = mix.Laid(video_cut.SoundLayer(track, 0.0, 12.0, 0.5, music=True), steps, [(9.0, 11.0)])
+        bed = mix.Laid(video_cut.SoundLayer(track, 0.0, 12.0, 0.5, music=True), steps, [(9.0, 11.0)], ((4.0, 7.0),))
         said = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", run(*mix.mix_args(film, [bed], None)[3:]))[-1])
         run(*mix.mix_args(film, [bed], out, gain_db=mix.final_gain(said, T))[3:])
         r = mix.parse_rows(run(*mix.measure_args(out)[2:]))

@@ -9,6 +9,10 @@ depending on who made the music, and a normaliser that cannot reach its peak tur
   stays (at most ``KEEP_MAX``), so a shout is still a shout.
 - The music, the place and the effects are measured too, and laid a set distance under the voices (``OPEN`` and the ones after
   it); under a line the music steps back. Where the story gives the music sections, a faint or calm one lies lower.
+- Under a line the music is measured from *that* line, not from the film: a whisper has more room than a shout
+  (``under``). It steps back before the first word and takes ``DUCK_RETURN`` to come back, and under a line it gives way
+  where the consonants are (``CLEAR``), so the words stay clear without the music being turned down further.
+- Where the place falls silent a little of it stays (``ROOM_TONE``): a track with nothing on it sounds broken.
 - The whole is measured, moved by one gain to its target and held under its peak by a limiter: nothing rises and falls by
   itself, and a silence stays a silence.
 
@@ -25,11 +29,15 @@ from typing import Any
 
 from app.core import video_cut
 
-VERSION = "rc4.final_mix.v1"
+VERSION = "rc4.final_mix.v2"
 KEEP, KEEP_MAX = 0.5, 3.0
 OPEN = -7.0  # the music where nobody speaks
 UNDER = -13.0  # and under a line: 6 LU further back (owner review 2026-12-21: at 12 it was hardly heard)
+UNDER_PLAYED = 7 / 3  # and lower or higher by this much for each LU the line itself is played softer or louder
+UNDER_LEAST = 2.0  # but always this far back from where it is without a line
+CLEAR = "equalizer=f=2000:t=o:w=2:g=-3"  # 1 to 4 kHz
 PLACE = -18.0  # the sound of the place
+ROOM_TONE = -12.0  # and what is left of it in a silence, under that
 EFFECT = -8.0  # the loudest moment of an effect or a breath
 WORDLESS = -3.0  # a clip nobody speaks in is never louder than this
 BETWEEN = -6.0  # nor is what is heard between the lines
@@ -39,7 +47,8 @@ FAINT = -5.0
 LINE_GAIN_MAX, LAYER_GAIN_MAX = 12.0, 12.0
 QUIETEST_LINE = -45.0  # what is measured below this is no line: it is not turned up
 LINE_EDGE, LINE_RAMP, DUCK_RAMP = 0.1, 0.2, 0.3
-DUCK_BRIDGE = 1.0  # between two lines this close the music stays back
+DUCK_RETURN = 1.5  # the music comes back slowly
+DUCK_BRIDGE = 2.0  # between two lines this close it stays back
 PEAK_MARGIN = 0.5  # the encoder may go over the limit by a little
 GATE = -70.0
 
@@ -85,7 +94,7 @@ def loudest(rows: list[tuple[float, float]], windows: list[Window] | None = None
 
 
 def _bound(gain: float, most: float) -> float:
-    return round(max(-24.0, min(most, gain)), 2)
+    return round(max(-36.0, min(most, gain)), 2)
 
 
 # --- The voices -------------------------------------------------------------------------------------------------------
@@ -169,9 +178,25 @@ def db(value: float) -> float:
     return 10 ** (value / 20)
 
 
+def under(played: float = 0.0) -> float:
+    """Where the music lies under a line played ``played`` LU over (or under) the film's loudness: 13 LU under an ordinary
+    one, 17 under one 3 LU softer."""
+    return round(min(UNDER + UNDER_PLAYED * played, OPEN - UNDER_LEAST), 2)
+
+
+def played(lines: list[dict[str, Any]], window: Window, target: float) -> float:
+    """How a line is heard once it has its gain, LU from the film's loudness (``lines``: what ``clip_steps`` measured); 0 when
+    that is not known."""
+    near = [x for x in lines if x.get("lufs") is not None and x["startSec"] < window[1] and x["endSec"] > window[0]]
+    if not near:
+        return 0.0
+    own = max(near, key=lambda x: min(x["endSec"], window[1]) - max(x["startSec"], window[0]))
+    return round(max(-KEEP_MAX, min(KEEP_MAX, own["lufs"] + own["gainDb"] - target)), 2)
+
+
 def bridged(speech: list[Window]) -> list[Window]:
     out: list[Window] = []
-    for a, b in sorted(speech):
+    for a, b, *_ in sorted(speech):
         if out and a - out[-1][1] <= DUCK_BRIDGE:
             out[-1] = (out[-1][0], max(out[-1][1], b))
         elif b > a:
@@ -193,7 +218,8 @@ def section_levels(pieces: list[dict[str, Any]] | None) -> list[tuple[float, flo
 
 def music_steps(rows: list[tuple[float, float]], span: Window, offset: float, target: float, speech: list[Window],
                 sections: list[tuple[float, float, float]], silent: list[Window]) -> Steps:
-    """The gain of a piece of music over the cut's seconds. ``span``: where it is laid; ``offset``: how much earlier in its file
+    """The gain of a piece of music over the cut's seconds. ``speech``: each line, with how it is played (LU from the film's
+    loudness) where that is known. ``span``: where it is laid; ``offset``: how much earlier in its file
     a moment of the cut lies. Each section is measured where it is heard, so one the music model made too loud or too soft
     lies where the story wants it."""
     parts = [(max(a, span[0]), min(b, span[1]), own) for a, b, own in sections if min(b, span[1]) - max(a, span[0]) > 0.5]
@@ -212,22 +238,31 @@ def music_steps(rows: list[tuple[float, float]], span: Window, offset: float, ta
         return []
     out: Steps = []
     back = bridged(speech)
+    lines = sorted((x[0], x[1], under(x[2] if len(x) > 2 else 0.0)) for x in speech if x[1] > x[0])
+
+    def lies(t: float) -> float:
+        """The music at ``t``: under the line there, between two close lines as low as the lower, else open."""
+        if not any(s - DUCK_RAMP - 1e-6 <= t < e - 1e-6 for s, e in back):
+            return OPEN
+        here = [own for s, e, own in lines if s - DUCK_RAMP - 1e-6 <= t < e - 1e-6]
+        return min(here or [max((x for x in lines if x[1] <= t + 1e-6), key=lambda x: x[1])[2],
+                            min((x for x in lines if x[0] > t), key=lambda x: x[0])[2]])
+
     for i, (a, b, own) in enumerate(parts):
         windows = heard(a, b)
         level = loudness(rows, windows) if sum(y - x for x, y in windows) >= 2 else None
         level = whole if level is None else max(whole - 8, min(whole + 8, level))
         since, until = (span[0] if not i else a), (parts[i + 1][0] if i + 1 < len(parts) else span[1])
-        marks = sorted({since, *(t for s, e in back for t in (s - DUCK_RAMP, e) if since < t < until)})
+        marks = sorted({since, *(t for s, e, _ in lines for t in (s - DUCK_RAMP, e) if since < t < until)})
         for t in marks:
-            under = any(s - DUCK_RAMP - 1e-6 <= t < e - 1e-6 for s, e in back)
-            out.append((t, _bound(target + (UNDER if under else OPEN) + own - level, LAYER_GAIN_MAX)))
+            out.append((t, _bound(target + lies(t) + own - level, LAYER_GAIN_MAX)))
     return [x for i, x in enumerate(out) if not i or x[1] != out[i - 1][1]]
 
 
 def layer_gain(layer: video_cut.SoundLayer, rows: list[tuple[float, float]], target: float) -> float | None:
     """The one gain (dB) of a sound of the place or an effect; None when the file has no sound to measure."""
     if layer.loop:
-        level, wanted = loudness(rows), PLACE
+        level, wanted = loudness(rows), PLACE + (ROOM_TONE if layer.kind == "room" else 0.0)
     else:
         level, wanted = loudest(rows, [(layer.source_start, layer.source_start + layer.length)]), EFFECT
     return None if level is None else _bound(target + wanted - level, LAYER_GAIN_MAX)
@@ -236,12 +271,21 @@ def layer_gain(layer: video_cut.SoundLayer, rows: list[tuple[float, float]], tar
 # --- The filters ------------------------------------------------------------------------------------------------------
 
 
-def step_expression(steps: Steps, ramp: float) -> str:
-    """The gain over ``t`` as one ffmpeg expression: each change begins at its second and takes ``ramp`` s."""
-    out = f"{db(steps[0][1]):.4f}"
-    for (_, before), (at, now) in zip(steps, steps[1:], strict=False):
-        change = db(now) - db(before)
-        out += f"{'+' if change >= 0 else '-'}{abs(change):.4f}*clip((t-{at:.3f})/{ramp},0,1)"
+def step_expression(steps: Steps, ramp: float, rise: float | None = None) -> str:
+    """The gain over ``t`` as one ffmpeg expression: each change begins at its second and takes ``ramp`` s (``rise`` s where it
+    goes up). A change that has not arrived when the next begins goes on from where it is."""
+    now = db(steps[0][1])
+    out = f"{now:.4f}"
+    for i, (at, gain) in enumerate(steps[1:], 1):
+        change = db(gain) - now
+        takes = ramp if rise is None or change < 0 else rise
+        room = steps[i + 1][0] - at if i + 1 < len(steps) else takes
+        if room < takes - 1e-6:
+            if room <= 1e-3:
+                continue
+            change, takes = change * room / takes, round(room, 3)
+        now += change
+        out += f"{'+' if change >= 0 else '-'}{abs(change):.4f}*clip((t-{at:.3f})/{takes},0,1)"
     return out
 
 
@@ -252,6 +296,7 @@ class Laid:
     layer: video_cut.SoundLayer
     steps: Steps
     silent: list[tuple[float, ...]]
+    speech: tuple[Window, ...] = ()  # where it leaves the voices' consonants free
 
 
 def mix_args(video_path: str, laid: list[Laid], output_path: str | None, *, gain_db: float = 0.0, peak: float = -1.5) -> list[str]:
@@ -264,14 +309,19 @@ def mix_args(video_path: str, laid: list[Laid], output_path: str | None, *, gain
         own = x.layer
         fade = min(video_cut.SOUND_FADE_SEC if own.fade is None else own.fade, own.length / 2)
         gone = fade if own.fade_out is None else min(own.fade_out, own.length / 2)
-        volume = f"volume='{step_expression(x.steps, DUCK_RAMP)}':eval=frame" if x.steps else f"volume={own.volume:.4f}"
+        volume = f"volume='{step_expression(x.steps, DUCK_RAMP, DUCK_RETURN)}':eval=frame" if x.steps else f"volume={own.volume:.4f}"
         if x.silent:
             volume += f",volume='1-{video_cut.silence_expression(x.silent)}':eval=frame"
+        words = [w for w in x.speech if w[0] < own.start + own.length and w[1] > own.start]
         parts.append(
             f"[{i + 1}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
             f"atrim={own.source_start:.3f}:{own.source_start + own.length:.3f},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d={fade:.3f},afade=t=out:st={own.length - gone:.3f}:d={gone:.3f}"
-            f"{video_cut.pan_filter(own.pan)},adelay={round(own.start * 1000)}:all=1,{volume}[s{i}]")
+            f"{video_cut.pan_filter(own.pan)},adelay={round(own.start * 1000)}:all=1,{volume}[{'m' if words else 's'}{i}]")
+        if words:
+            said = video_cut.silence_expression([(a, b, DUCK_RAMP, DUCK_RETURN) for a, b in words])
+            parts.append(f"[m{i}]asplit[a{i}][b{i}];[a{i}]volume='1-{said}':eval=frame[c{i}];"
+                         f"[b{i}]{CLEAR},volume='{said}':eval=frame[d{i}];[c{i}][d{i}]amix=inputs=2:normalize=0[s{i}]")
     labels = "".join(f"[s{i}]" for i in range(len(laid)))
     parts.insert(0, "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[dlg]")
     joined = f"[dlg]{labels}amix=inputs={len(laid) + 1}:normalize=0:duration=first" if laid else "[dlg]anull"

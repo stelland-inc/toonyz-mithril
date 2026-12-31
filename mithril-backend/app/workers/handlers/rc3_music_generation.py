@@ -16,7 +16,7 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_music, rc4_music_sections, rc4_story_music
+from app.core import rc3_music, rc3_visual_qa, rc4_music_sections, rc4_story_music
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -82,7 +82,8 @@ async def _from_the_story(runs: Any, ids: tuple, run: dict[str, Any], shots: lis
         told = rc4_music_sections.score(
             await runs.get_direction(*ids[:3]), run.get("script"), run.get("sceneTimelineOverrides"), ids_in_order, seconds,
             [rc4_music_sections.line_times((clips.get(shot_id) or {}).get("dialogueTiming")) for shot_id in ids_in_order],
-            project_id=ids[0])
+            project_id=ids[0], heard=[{"moments": list(rc3_visual_qa.event_times((clips.get(shot_id) or {}).get("visualQa")).values())}
+                                      for shot_id in ids_in_order])
         if told is None:
             return None
         if not told["pieces"]:

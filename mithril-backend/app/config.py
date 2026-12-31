@@ -1977,7 +1977,9 @@ class Settings(BaseSettings):
     # music is directed by sections of the story: only what a sound note says of the music sets its sound (laughter, a door
     # or a voice no longer does); the peak is where the Direction says a moment must land; all sections share a key, a tempo
     # and a leading instrument. It is silent where a note says so, at the line or the moment in the shot it says (read from
-    # the finished clips' line times), going and coming back as the note tells. No model call. Off: byte-identical
+    # the finished clips' line times), going and coming back as the note tells. Where it stops at a sound (a door, a gasp) that
+    # is when the finished clip sounds, and what the approved reading takes away before a moment that must land is silent too
+    # (app/core/rc4_clip_sounds.py, must_land.withhold). No model call. Off: byte-identical
     # (tests/test_rc4_music_sections.py).
     rc4_music_sections_enabled: bool = False
     # Owner, 2026-12-31: the cut's own music (no track made by hand) is several pieces, not one: a new one where the place or
@@ -1987,7 +1989,8 @@ class Settings(BaseSettings):
     rc4_music_songs_enabled: bool = False
     # Owner, 2026-12-31 (app/core/rc4_final_mix.py): the cut's last mix, in one pass. Each line is measured and brought to one
     # loudness (half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
-    # the voices, the music steps back under a line, and the film ends at rc3_master_lufs / rc3_master_true_peak with one gain
+    # the voices, the music steps back under a line (further under a soft one, and comes back slowly), a little of the place stays in a
+    # silence, and the film ends at rc3_master_lufs / rc3_master_true_peak with one gain
     # and a limiter, whoever made its music (it was -14 with a track and -16 without). Takes the place of the volume matching
     # of rc4_cut_audio_joins_enabled and of the two older loudness passes; if it fails, those do it. ffmpeg only, no model
     # call. Off: byte-identical (tests/test_rc4_final_mix.py).

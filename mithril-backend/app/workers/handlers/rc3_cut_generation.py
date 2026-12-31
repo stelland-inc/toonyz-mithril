@@ -40,6 +40,7 @@ from app.core import (
     rc3_scene_graph,
     rc3_sound_plan,
     rc3_visual_qa,
+    rc4_clip_sounds,
     rc4_cut_joins,
     rc4_final_mix,
     rc4_first_frame_voice,
@@ -370,6 +371,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             if fps:
                 options = dataclasses.replace(options, fps=fps)
 
+        heard = await _heard(await runs.get_direction(*ids[:3]), requested, cut_clips, clips_by_shot) if _sections_on() else None
         music: video_cut.MusicBed | None = None
         music_doc: dict | None = None
         if music_request:
@@ -388,7 +390,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             if get_settings().rc4_music_per_clip_enabled or _sections_on():
                 music = dataclasses.replace(music, duck_gain=video_cut.CLIP_DUCK_GAIN)
             told = _sections(await runs.get_direction(*ids[:3]), await _run_doc(runs, ids), requested, cut_clips, clips_by_shot,
-                             job.project_id) if _sections_on() else None
+                             job.project_id, heard) if _sections_on() else None
             if told:
                 music = dataclasses.replace(music, silent=[(g["start"], g["end"], g["out"], g["in"]) for g in told["silent"]])
             elif get_settings().rc4_story_music_enabled:
@@ -520,6 +522,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 music_bed=music is not None,
                 clips_by_shot=clips_by_shot,
                 **({"collect": to_mix} if to_mix is not None else {}),
+                **({"heard": heard} if heard else {}),
             )
             state_unavailable = mixed.pop(_STATE_UNAVAILABLE_MARK, None)
             if vocal_on:
@@ -537,12 +540,13 @@ async def process_rc3_cut(job_id: str) -> dict:
             mastered = await _final_mix(
                 output_path, tmpdir, render.total_sec, to_mix, music, requested, cut_clips, clips_by_shot,
                 _sections(await runs.get_direction(*ids[:3]), await _run_doc(runs, ids), requested, cut_clips, clips_by_shot,
-                          job.project_id) if _sections_on() else None)
+                          job.project_id, heard) if _sections_on() else None, join_fields.get("audioLevels"))
             if mastered["error"] and to_mix:
                 # The older mix, so no sound is lost.
                 mixed_path = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])
                 try:
-                    await _run_ffmpeg(video_cut.sound_mix_args(output_path, to_mix, mixed_path, loudnorm=music is None),
+                    await _run_ffmpeg(video_cut.sound_mix_args(
+                        output_path, [x for x in to_mix if x.kind != "room"], mixed_path, loudnorm=music is None),
                                       render.total_sec, _ignore_progress)
                     os.replace(mixed_path, output_path)
                 except CutFailedError:
@@ -864,7 +868,7 @@ async def _level_lines(
 async def _final_mix(
     output_path: str, tmpdir: str, total_sec: float, layers: list[video_cut.SoundLayer], music: video_cut.MusicBed | None,
     requested: list[dict[str, Any]], cut_clips: list[video_cut.CutClip], clips_by_shot: dict[str, dict[str, Any]],
-    sections: dict[str, Any] | None,
+    sections: dict[str, Any] | None, audio_levels: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The cut's last mix, in place (``rc4_final_mix``): every layer measured and laid under the voices, then the whole at its
     target. Never raises: on a failure the file is as it was and the report says why."""
@@ -875,10 +879,14 @@ async def _final_mix(
         for i, (item, clip) in enumerate(zip(requested, cut_clips, strict=True)):
             length = video_cut.effective_duration(clip)
             shown = clips_by_shot.get(item["shot_id"])
-            lines = rc4_music_sections.line_times(_dialogue_timing(item, shown), clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate))
+            rate = video_cut.clamp_rate(clip.playback_rate)
+            lines = rc4_music_sections.line_times(_dialogue_timing(item, shown), clip.trim_in or 0.0, rate)
             lines = lines or ([(0.0, length)] if _speaks(item, shown) else [])
+            measured = (audio_levels[i] if i < len(audio_levels or []) else {}).get("lines") or []
             if clip.volume != 0:
-                speech += [(at + a, at + min(b, length)) for a, b in lines if a < length]
+                # How each line is played: what it measures once it has its gain, from the film's loudness.
+                speech += [(at + a, at + min(b, length), rc4_final_mix.played(
+                    measured, (a * rate + (clip.trim_in or 0.0), b * rate + (clip.trim_in or 0.0)), target)) for a, b in lines if a < length]
             if music is not None and i < len(music.muted) and music.muted[i]:
                 muted.append((at, at + length))
             at += length
@@ -886,12 +894,13 @@ async def _final_mix(
         rows = {path: await _loudness_rows(path) for path in dict.fromkeys(
             [x.path for x in layers if x.kind != "line"] + ([music.path] if music is not None else []))}
         parts = rc4_final_mix.section_levels((sections or {}).get("pieces"))
+        said = tuple(rc4_final_mix.bridged(speech))
         laid, levels = [], []
         for layer in layers:
             if layer.music:
                 span = (layer.start, layer.start + layer.length)
                 steps = rc4_final_mix.music_steps(rows[layer.path], span, layer.start - layer.source_start, target, speech, parts, [])
-                laid.append(rc4_final_mix.Laid(layer, steps, []))
+                laid.append(rc4_final_mix.Laid(layer, steps, [], said))
             elif layer.kind == "line":
                 laid.append(rc4_final_mix.Laid(layer, [], []))
             else:
@@ -904,8 +913,8 @@ async def _final_mix(
             bed = video_cut.SoundLayer(music.path, 0.0, length, video_cut.BED_GAIN, music=True, fade=video_cut.FADE_IN_SEC,
                                        fade_out=video_cut.FADE_OUT_SEC)
             laid.append(rc4_final_mix.Laid(bed, rc4_final_mix.music_steps(
-                rows[music.path], (0.0, length), 0.0, target, speech, parts, [(gap[0], gap[1]) for gap in silent]), silent))
-        levels = [{"kind": "music" if x.layer.music else "place" if x.layer.loop else x.layer.kind or "effect",
+                rows[music.path], (0.0, length), 0.0, target, speech, parts, [(gap[0], gap[1]) for gap in silent]), silent, said))
+        levels = [{"kind": "music" if x.layer.music else x.layer.kind or ("place" if x.layer.loop else "effect"),
                    "startSec": round(x.layer.start, 2),
                    "gainDb": [g for _, g in x.steps] or [round(20 * math.log10(max(x.layer.volume, 1e-4)), 2)]} for x in laid]
 
@@ -1184,6 +1193,7 @@ async def _lay_sound(
     music_bed: bool = False,
     clips_by_shot: dict[str, dict[str, Any]] | None = None,
     collect: list[video_cut.SoundLayer] | None = None,
+    heard: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
     Never raises: on any failure the cut ships unmixed and the report says why.
@@ -1205,7 +1215,7 @@ async def _lay_sound(
         if story_music:
             # Step 6 story audit, part 3: the music and its silences from the approved Direction.
             run_doc = await _run_doc(runs, ids)
-            sections = _sections(direction_doc, run_doc, requested, cut_clips, clips_by_shot, job.project_id) if _sections_on() else None
+            sections = _sections(direction_doc, run_doc, requested, cut_clips, clips_by_shot, job.project_id, heard) if _sections_on() else None
             told = {"silent": sections["silent"], "pieces": sections["pieces"], "shared": sections["identity"]} if sections else {
                 "silent": _silences(direction_doc, requested, cut_clips), "pieces": rc4_story_music.pieces(
                     direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
@@ -1290,15 +1300,35 @@ def _sections_on() -> bool:
 
 def _sections(direction_doc: dict[str, Any] | None, run_doc: dict[str, Any], requested: list[dict[str, Any]],
               cut_clips: list[video_cut.CutClip], clips_by_shot: dict[str, dict[str, Any]] | None,
-              project_id: str) -> dict[str, Any] | None:
-    """The music of this cut and where it is silent, with each clip's lines at their times in the cut."""
+              project_id: str, heard: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """The music of this cut and where it is silent, with each clip's lines and what is heard in it at their times in the cut."""
     lines = [rc4_music_sections.line_times(_dialogue_timing(item, (clips_by_shot or {}).get(item["shot_id"])),
                                            clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate))
              for item, clip in zip(requested, cut_clips, strict=True)]
     return rc4_music_sections.score(direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
                                     [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
-                                    lines, project_id=project_id,
+                                    lines, project_id=project_id, heard=heard,
                                     **({"songs": True} if get_settings().rc4_music_songs_enabled else {}))
+
+
+async def _heard(direction_doc: dict[str, Any] | None, requested: list[dict[str, Any]], cut_clips: list[video_cut.CutClip],
+                 clips_by_shot: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """When something happens and sounds in each clip, in its seconds on screen: the seconds its check gave, and the jumps in its
+    own sound where the music waits for one (``rc4_clip_sounds``). A clip that cannot be measured has none."""
+    notes = {s.get("shot_id"): s.get("audio_intent") or "" for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
+             if isinstance(s, dict)}
+    out = []
+    for item, clip in zip(requested, cut_clips, strict=True):
+        since, rate = clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate)
+        sounds: list[rc4_clip_sounds.Sound] = []
+        if clip.has_audio and rc4_music_sections.hangs_on_a_sound(notes.get(item["shot_id"], "")):
+            try:
+                sounds = rc4_clip_sounds.sudden(rc4_clip_sounds.parse_levels(await _ffmpeg_stderr(rc4_clip_sounds.measure_args(clip.path))))
+            except Exception:
+                logger.warning("[RC3-CUT] could not read when a clip sounds", exc_info=True)
+        out.append({"moments": [(t - since) / rate for t in _event_times([item], clips_by_shot).values()],
+                    "sounds": [((t - since) / rate, rise) for t, rise in sounds]})
+    return out
 
 
 def _silences(direction_doc: dict[str, Any] | None, requested: list[dict[str, Any]],

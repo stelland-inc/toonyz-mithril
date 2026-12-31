@@ -203,6 +203,13 @@ async def lay_sound(
             else:
                 layers.append(video_cut.SoundLayer(path, span["start"], span["length"], video_cut.BED_VOLUME, loop=True,
                                                    fade=span["fade"], fade_out=span.get("fade_out"), source_start=span["from"]))
+        if stops and shared is not None and settings.rc4_final_mix_enabled:
+            # The last mix keeps a little of the room in a silence (rc4_final_mix.ROOM_TONE), from the same file.
+            for gap in stops:
+                since, until = max(bed["start"], gap["start"] - gap["out"]), min(bed["start"] + bed["length"], gap["end"] + gap["in"])
+                if until - since > 0.1:
+                    layers.append(video_cut.SoundLayer(path, since, until - since, video_cut.BED_VOLUME, loop=True, fade=gap["out"],
+                                                       fade_out=gap["in"], source_start=since - bed["start"], kind="room"))
     for piece in laid["music"] if pieces is not None else []:
         spans = told.spans(piece, silent or [])
         if not spans:
