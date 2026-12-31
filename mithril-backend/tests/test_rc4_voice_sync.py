@@ -340,3 +340,105 @@ async def test_a_refused_single_line_is_re_voiced_onto_its_mouth_only_with_the_s
     else:
         assert warps == [] and call["take"].audio == b"v3"
         assert timing[0]["startSec"] < 2.4  # moved earlier and sped up to fit, beside the mouth
+
+
+# --- 3-7: a word stretched far more than the ones beside it shares an even pace with one (owner, 2026-12-31) -------------
+
+LINE_37 = "이거 놔요! 자꾸 이러면 경찰에 신고할 거예요!"
+# What the render said (its real word times), and a take of the length 3-7 shipped with: one word needs 2.09x.
+HEARD_37 = _w(("이거", 0.54, 0.7), ("놔요!", 0.8, 1.14), ("자꾸", 1.96, 2.18), ("이러면", 2.22, 2.52),
+              ("경찰에", 2.7, 3.0), ("신고할", 3.08, 3.4), ("거예요!", 3.5, 3.8))
+TAKE_37 = _w(("이거", 0.10, 0.42), ("놔요!", 0.50, 0.98), ("자꾸", 1.56, 1.90), ("이러면", 1.98, 2.72),
+             ("경찰에", 2.78, 3.20), ("신고할", 3.28, 3.66), ("거예요!", 3.72, 4.06))
+
+
+def _misses_ms(take, segments, heard):
+    return [round((w["start"] - m["start"]) * 1000) for w, m in zip(vs.warped_words(take, segments), heard, strict=True)]
+
+
+def test_one_word_past_the_limit_no_longer_lays_the_whole_line_off_its_mouth():
+    word_by_word = warp.seamless_segments(TAKE_37, HEARD_37)
+    assert max(s["tempo"] for s in word_by_word) > vs.TEMPO_MAX  # refused before: laid at its own pace, 1.3 s too long
+    segments = vs.on_mouth(TAKE_37, LINE_37, HEARD_37)
+    assert max(s["tempo"] for s in segments) < 1.6
+    misses = _misses_ms(TAKE_37, segments, HEARD_37)
+    assert min(misses) >= -90 and max(misses) <= 185, misses
+    assert vs.off_mouth(vs.warped_words(TAKE_37, segments), LINE_37, HEARD_37)["pastEndMs"] <= 50
+
+
+def test_the_same_holds_for_an_english_line():
+    line = "Let go! If you keep this up I'll call the police!"
+    heard = _w(("Let", 0.5, 0.62), ("go!", 0.66, 0.95), ("If", 1.8, 1.88), ("you", 1.9, 2.0), ("keep", 2.04, 2.2),
+               ("this", 2.24, 2.36), ("up", 2.4, 2.5), ("I'll", 2.62, 2.74), ("call", 2.78, 2.98), ("the", 3.0, 3.06),
+               ("police!", 3.1, 3.5))
+    take = _w(("Let", 0.1, 0.3), ("go!", 0.34, 0.7), ("If", 1.3, 1.4), ("you", 1.42, 1.54), ("keep", 1.58, 2.02),
+              ("this", 2.06, 2.2), ("up", 2.24, 2.4), ("I'll", 2.5, 2.66), ("call", 2.7, 2.96), ("the", 2.98, 3.06),
+              ("police!", 3.1, 3.6))
+    assert max(s["tempo"] for s in warp.seamless_segments(take, heard)) > vs.TEMPO_MAX
+    segments = vs.on_mouth(take, line, heard)
+    assert all(vs.TEMPO_MIN <= s["tempo"] <= vs.TEMPO_MAX for s in segments)
+    misses = _misses_ms(take, segments, heard)
+    assert min(misses) >= -90 and max(misses) <= 185, misses
+
+
+def test_a_line_whose_words_all_fit_is_laid_word_by_word_as_before():
+    take = _w(("잠깐,", 0.1, 0.5), ("지금", 0.6, 0.9), ("뭐라고?", 1.0, 1.4))
+    heard = _w(("잠깐,", 1.0, 1.35), ("지금", 1.45, 1.75), ("뭐라고?", 1.85, 2.3))
+    assert vs.on_mouth(take, "잠깐, 지금 뭐라고?", heard) == warp.seamless_segments(take, heard)
+    assert vs.even_segments(take, heard) == warp.seamless_segments(take, heard)
+
+
+def test_words_are_never_joined_over_a_pause_of_the_mouth_or_a_word_left_out():
+    heard = _w(("놔요!", 0.5, 0.7), ("자꾸", 1.5, 1.9))  # 0.8 s of a still mouth between them
+    assert vs.on_mouth(_w(("놔요!", 0.1, 0.9), ("자꾸", 1.0, 1.4)), "놔요! 자꾸", heard) is None
+    take = _w(("잠깐,", 0.1, 0.9), ("진짜", 0.95, 1.05), ("지금", 1.1, 1.4))
+    assert vs.on_mouth(take, "잠깐, 진짜 지금", _w(("잠깐,", 1.0, 1.2), ("지금", 1.3, 1.6))) is None
+
+
+def test_the_checked_path_uses_the_even_pace_and_still_refuses_another_line():
+    pieces = vs.even_segments(TAKE_37, HEARD_37)
+    assert max(s["tempo"] for s in pieces) < 1.6 < max(s["tempo"] for s in warp.seamless_segments(TAKE_37, HEARD_37))
+    with pytest.raises(ValueError):
+        vs.even_segments(TAKE_37, HEARD_37[:5])
+
+
+def test_a_voice_that_misses_its_mouth_is_measured():
+    laid = [{**w, "start": w["start"] + 1.16, "end": w["end"] + 1.16} for w in TAKE_37]  # as 3-7 shipped
+    gap = vs.off_mouth(laid, LINE_37, HEARD_37)
+    assert gap == {"startMs": 720, "pastEndMs": 1420} and vs.noticeable(gap) is True
+    assert vs.off_mouth(laid, "전혀 다른 말", HEARD_37) is None and vs.noticeable(None) is False
+    for start, past, seen in ((-90, 0, False), (-91, 0, True), (185, 185, False), (186, 0, True), (0, 186, True),
+                              (0, -900, False)):
+        assert vs.noticeable({"startMs": start, "pastEndMs": past}) is seen
+
+
+@pytest.mark.asyncio
+async def test_a_re_voiced_clip_says_when_its_voice_misses_the_mouth(lip, monkeypatch):  # noqa: F811
+    """A take far too long for its mouth is still laid at its own pace: the clip now says so."""
+    long = _w(*[(w["text"], w["start"] * 3, w["end"] * 3) for w in TAKE_31])
+    prepared = type(PREPARED)(**{**PREPARED.__dict__, "text": LINE_31, "line": LineAudio(audio=b"v3", words=long),
+                                 "beats": [{"id": "B2", "text": LINE_31}]})
+
+    async def wrong_line(*a):
+        return [warp.WRONG_LINE]
+
+    async def download_json(key):
+        return {"attempts": [{"seed_words": HEARD_31}]}
+
+    async def measured(path):
+        return {"duration": 12.0, "lufs": -16.0, "truePeak": -3.0, "silences": []}
+
+    monkeypatch.setattr(lipsync_dialogue, "check_render", wrong_line)
+    monkeypatch.setattr(handler.settings, "rc4_mouth_voice_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_clip_review_words_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc3_audio_qa_enabled", True)
+    monkeypatch.setattr(handler.rc3_audio_qa, "run_measure", measured)
+    revoice_env(lip, monkeypatch, done_clip(durationSec=12, lipsyncStatus="fallback", lipsyncFallback="talking"))
+    lip.fakes.prepare_result = prepared
+    monkeypatch.setattr(handler, "download_json_object", download_json)
+    monkeypatch.setattr(handler, "FfmpegMedia", _WarpMedia)
+    await handler.process_rc3_clip("clip-SH1")
+    clip = lip.runs.clips["SH1"]
+    assert clip["lipsyncTiming"]["offMouth"]["pastEndMs"] > 1000
+    check = next(c for c in clip["audioQa"]["checks"] if c["kind"] == "mouth")
+    assert check["level"] == "warn" and check["value"] > 1

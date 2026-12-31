@@ -159,6 +159,15 @@ def clip_checks(
     return out
 
 
+def mouth_check(gap: dict[str, int], noticeable: bool) -> dict[str, Any]:
+    """Whether a line laid outside the lip-sync checks meets its mouth (``rc4_voice_sync.off_mouth``)."""
+    start, past = gap["startMs"] / 1000, gap["pastEndMs"] / 1000
+    return _check("mouth", "warn" if noticeable else "ok", round(max(abs(start), past), 2), None,
+                  f"The voice starts {abs(start):.2f} s {'before' if start < 0 else 'after'} the mouth and ends "
+                  f"{abs(past):.2f} s {'before' if past < 0 else 'after'} it",
+                  "re-voice the line; if it stays off, make the clip again" if noticeable else None)
+
+
 def cut_checks(m: dict[str, Any], target_lufs: float | None) -> list[dict[str, Any]]:
     """A final cut's checks: loudness against its target, true peak, clipping."""
     out = []

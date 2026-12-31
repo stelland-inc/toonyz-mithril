@@ -23,8 +23,9 @@ from typing import Any
 
 from app.core import lipsync_warp as warp
 
-# A warp past the strict check is still used within these limits (atempo's single-stage range, and what a viewer reads as
-# in sync: ITU-R BT.1359 puts the edge of detectability near 125 ms early / 185 ms late for most viewers).
+# A warp past the strict check is still used within these limits: atempo's single-stage range, and a little past what
+# ITU-R BT.1359 calls acceptable (90 ms early, 185 ms late; a viewer starts to notice at 45 and 125), since the line
+# laid without the warp would be further off.
 RELAXED_TEMPO_MIN = 0.5
 RELAXED_TEMPO_MAX = 2.0
 RELAXED_EARLY_MS = 120

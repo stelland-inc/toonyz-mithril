@@ -23,6 +23,7 @@ Pure: no I/O. Text is compared by letters and digits only, so Korean, English or
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from app.core import lipsync_warp as warp
@@ -33,6 +34,12 @@ RUN_WORDS = 3  # runs of up to this many words are compared
 RUN_LETTERS = 2  # a run shorter than this many letters is never called a repeat
 PIECE_GAP_S = 0.15  # the least silence between two laid lines
 TEMPO_MIN, TEMPO_MAX = 0.5, 2.0  # a piece stretched past these sounds wrong: the line is then laid as before
+EVEN_MIN, EVEN_MAX = warp.STRETCH_MIN, warp.STRETCH_MAX  # a voice played inside these still sounds like itself
+PHRASE_GAP_S = 0.35  # mouths still for longer than this: the words on either side are never one piece
+# How far a word inside a shared piece may start from its mouth. Freely, well inside what a viewer can notice (ITU-R
+# BT.1359: 45 ms early, 125 ms late); to save a line from being laid off its mouth, what a viewer still accepts (90, 185).
+EVEN_EARLY_S, EVEN_LATE_S = 0.04, 0.09
+SAVED_EARLY_S, SAVED_LATE_S = 0.09, 0.185
 
 
 def repeats(text: str, words: list[dict]) -> bool:
@@ -212,6 +219,14 @@ def on_mouth(take_words: list[dict], text: str, heard: list[dict]) -> list[dict]
             first = 0 if at is None else at
             groups.append([[w], first, first])
         groups[-1][2] = max(groups[-1][2], reach[k])
+    segments = _pieces_of(steady(groups, said, every), said, every)
+    if any(not TEMPO_MIN <= float(s["tempo"]) <= TEMPO_MAX for s in segments):
+        return None
+    return segments
+
+
+def _pieces_of(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list[dict]:
+    """The warp's pieces for ``[take words, first heard word, last heard word]`` groups."""
     ref = [_span(g[0]) for g in groups]
     # A piece is laid over the heard words its own words' letters were said in: a sound the render added between them
     # ("응.", "허!" in 3-3) is in no piece, so no word is stretched over it.
@@ -228,9 +243,87 @@ def on_mouth(take_words: list[dict], text: str, heard: list[dict]) -> list[dict]
                 seg["ref_end"] = round(min(seg["ref_end"], float(w["start"])), 3)
         length = seg["seed_end"] - seg["seed_start"]
         seg["tempo"] = round((seg["ref_end"] - seg["ref_start"]) / length, 4) if length > 0 else 1.0
-    if any(not TEMPO_MIN <= float(s["tempo"]) <= TEMPO_MAX for s in segments):
-        return None
     return segments
+
+
+def _strain(tempo: float) -> float:
+    """How far a tempo is outside what still sounds like the voice itself; 0 inside."""
+    if tempo <= 0:
+        return math.inf
+    return max(0.0, math.log(EVEN_MIN / tempo), math.log(tempo / EVEN_MAX))
+
+
+def _off_mouth(group: list[Any], segment: dict, said: list[dict], starts: dict[int, float]) -> tuple[float, float]:
+    """``(earliest, latest)`` seconds a word of the piece starts before and after its own mouth (``starts``)."""
+    errors = [segment["seed_start"] + (float(w["start"]) - segment["ref_start"]) / segment["tempo"] - starts[id(w)]
+              for w in group[0] if id(w) in starts]
+    return max(0.0, -min(errors, default=0.0)), max(0.0, max(errors, default=0.0))
+
+
+def steady(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list[list[Any]]:
+    """The groups with a word that would be played much too fast or slow joined to the word beside it (3-7, 2026-12-31).
+
+    One word the voice says longer than the mouth did ("이러면" at 1.9x between words at 1.0x) made the voice jump, and past
+    2.0x the whole line was laid at its own pace: 1.3 s of 3-7's voice was heard over a still mouth, though the line as a
+    whole was only a little longer than the mouth's. Two words share one even pace when no word then starts further from
+    its mouth than a viewer notices. A piece past ``TEMPO_MIN``-``TEMPO_MAX`` may go as far as a viewer still accepts, and
+    at last as far as it must: starting and ending with its mouth is nearer to it than no stretch at all. Words are never
+    joined over a pause of the mouth, nor over a take word left out."""
+    groups = [list(g) for g in groups]
+    starts = {id(g[0][0]): float(said[g[1]]["start"]) for g in groups}
+    played = {id(w) for g in groups for w in g[0]}
+    left_out = [float(w["start"]) for w in every if id(w) not in played]
+    while len(groups) > 1:
+        segments = _pieces_of(groups, said, every)
+        broken = [not TEMPO_MIN <= s["tempo"] <= TEMPO_MAX for s in segments]
+        options: list[tuple[int, float, int, list[Any]]] = []
+        for i in range(len(groups) - 1):
+            a, b = groups[i], groups[i + 1]
+            worst = max(_strain(segments[i]["tempo"]), _strain(segments[i + 1]["tempo"]))
+            if worst <= 0 or float(said[b[1]]["start"]) - float(said[a[2]]["end"]) > PHRASE_GAP_S:
+                continue
+            if any(float(a[0][-1]["end"]) - 1e-9 <= t < float(b[0][0]["start"]) + 1e-9 for t in left_out):
+                continue
+            joined = [[*a[0], *b[0]], a[1], max(a[2], b[2])]
+            piece = _pieces_of([*groups[:i], joined, *groups[i + 2:]], said, every)[i]
+            gain = worst - _strain(piece["tempo"])
+            early, late = _off_mouth(joined, piece, said, starts)
+            limit = 0 if early <= EVEN_EARLY_S and late <= EVEN_LATE_S else (
+                1 if early <= SAVED_EARLY_S and late <= SAVED_LATE_S else 2)
+            if gain > 1e-6 and (limit == 0 or broken[i] or broken[i + 1]):
+                options.append((limit, -gain, i, joined))
+        if not options:
+            break
+        _, _, i, joined = min(options, key=lambda o: o[:3])
+        groups[i:i + 2] = [joined]
+    return groups
+
+
+def even_segments(take_words: list[dict], heard: list[dict]) -> list[dict]:
+    """``lipsync_warp.seamless_segments`` for words paired one to one, over-stretched ones sharing an even pace."""
+    if len(take_words) != len(heard) or not take_words:
+        raise ValueError("word counts differ — Seedance did not say the reference line")
+    return _pieces_of(steady([[[w], i, i] for i, w in enumerate(take_words)], heard, take_words), heard, take_words)
+
+
+def off_mouth(laid: list[dict], text: str, heard: list[dict]) -> dict[str, int] | None:
+    """How far the laid voice is from the mouth that says the line: ``startMs`` (its first word after the mouth's, below 0
+    before it) and ``pastEndMs`` (its last word's end after the mouth's). ``None`` when the render is not heard saying it."""
+    found = line_run(text, heard)
+    words = [w for w in laid or [] if w.get("start") is not None and w.get("end") is not None]
+    if found is None or not words:
+        return None
+    first, last = heard[found[0]], heard[found[1]]
+    if first.get("start") is None or last.get("end") is None:
+        return None
+    return {"startMs": round((float(words[0]["start"]) - float(first["start"])) * 1000),
+            "pastEndMs": round((float(words[-1]["end"]) - float(last["end"])) * 1000)}
+
+
+def noticeable(gap: dict[str, int] | None) -> bool:
+    """Whether a viewer would see the voice miss the mouth (past what ITU-R BT.1359 calls acceptable)."""
+    return bool(gap) and (gap["startMs"] < -SAVED_EARLY_S * 1000 or gap["startMs"] > SAVED_LATE_S * 1000
+                          or gap["pastEndMs"] > SAVED_LATE_S * 1000)
 
 
 def warped_words(take_words: list[dict], segments: list[dict]) -> list[dict]:

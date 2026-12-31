@@ -3086,6 +3086,9 @@ async def _audio_qa(
             last_word_end=max((t.get("endSec") or 0 for t in timing), default=None),
             cer=rc3_audio_qa.line_cer(report),
         )
+        gap = (ship_fields.get("lipsyncTiming") or {}).get("offMouth")
+        if gap:
+            checks.append(rc3_audio_qa.mouth_check(gap, rc4_voice_sync.noticeable(gap)))
         return rc3_audio_qa.record(checks, at)
     except Exception as exc:
         logger.warning("[RC3-CLIP] audio QA failed", exc_info=True)
@@ -3246,6 +3249,7 @@ async def _revoice_in(
     result = LipsyncResult(status="fallback", video_path=None, raw_video_path=raw_path, report=report)
     fallback_kind: str | None = None
     fallback_timing: list[dict] = []
+    off_mouth: dict[str, int] | None = None  # how far a line laid outside the checks is from its mouth
     # Owner review 2026-12-20: with rc4_mouth_voice a render that talked is matched too, not only one that matched before.
     talked = mouth_voice and previous.get("lipsyncFallback") == "talking" and not silent_raw
     if main and (previous.get("lipsyncStatus") == "applied" or talked):
@@ -3315,6 +3319,12 @@ async def _revoice_in(
         )
         if not voiced:
             raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
+        if settings.rc4_clip_review_words_enabled and not closed and take.words:
+            # Owner, 2026-12-31: nothing measured such a line, so a voice going on over a still mouth (3-7) went unseen.
+            off_mouth = rc4_voice_sync.off_mouth(
+                [{**w, "start": w["start"] / tempo + onset, "end": w["end"] / tempo + onset} for w in take.words
+                 if w.get("start") is not None and w.get("end") is not None],
+                prepared.text, _heard_words(report) or _heard_words(old_report))
         if take.words and tempo > 1.0 + 1e-6:
             fast = rc3_lipsync.LineAudio(audio=take.audio, words=[
                 {**w, "start": w["start"] / tempo, "end": w["end"] / tempo} for w in take.words])
@@ -3398,7 +3408,8 @@ async def _revoice_in(
         "lipsyncDelivery": main.delivery if main else None,
         "lipsyncLanguage": main.language if main else None,
         **({"dialogueLayers": laid["dialogueLayers"]} if layers else {}),
-        "lipsyncTiming": _timing_record(result, fallback_timing, aligned),
+        "lipsyncTiming": (_timing_record(result, fallback_timing, aligned) or {}) | {"offMouth": off_mouth}
+        if off_mouth else _timing_record(result, fallback_timing, aligned),
         "lipsyncFallback": fallback_kind,
         "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
                     **({"fromShipped": True} if silent_raw else {})},

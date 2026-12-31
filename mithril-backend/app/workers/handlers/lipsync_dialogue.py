@@ -346,7 +346,13 @@ async def _check_attempt(
             attempt_report["seed_words"] = seed_words
 
     try:
-        segments = warp.seamless_segments(line.words, seed_words)
+        if params.relaxed:
+            # Owner, 2026-12-31: a word stretched much more than its neighbours shares an even pace with one.
+            from app.core import rc4_voice_sync
+
+            segments = rc4_voice_sync.even_segments(line.words, seed_words)
+        else:
+            segments = warp.seamless_segments(line.words, seed_words)
     except ValueError:
         return [warp.WRONG_LINE]
     attempt_report["segments"] = segments

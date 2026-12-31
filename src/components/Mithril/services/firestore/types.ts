@@ -4813,6 +4813,8 @@ export interface Rc3Clip {
     source: 'alignment' | 'stt' | 'placed-alignment' | 'placed-stt';
     alignmentLoss?: number | null;
     onsetErrorMs?: { medianMs: number; p95Ms: number; words: number } | null;
+    /** A line laid outside the checks: its start and end after its mouth's (below 0: before). */
+    offMouth?: { startMs: number; pastEndMs: number } | null;
   } | null;
   /** Audio V6: the job's other lines laid in the clip (off-screen), and those that did not fit. */
   dialogueLayers?: {
