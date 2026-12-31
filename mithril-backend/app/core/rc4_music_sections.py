@@ -638,6 +638,12 @@ SONGS: dict[str, tuple[frozenset[str], int, str, str]] = {
     "tense": (frozenset(), 96, "minor", "low strings"),
     "plain": (frozenset(), 80, "major", "a soft piano and light strings"),
 }
+# Tension between people is not a battle: with a beat and no word against drums the demo's quarrel at a door came back as a march
+# (owner, 2027-01-01). Unless a note asks for something big, a tense song is a few low strings with no beat.
+BIG = frozenset({"percussion", "brass", "grand and uplifting"})
+CLOSE = ("slow and free, no steady beat", "led by a few low strings")
+CLOSE_SAID = "a small group playing close and quietly, unease between two people"
+CLOSE_NEVER = ("percussion", "drums", "marching rhythm", "pounding bass", "epic trailer music", "battle music", "brass", "full orchestra")
 OVER_SEC = 1.5  # one song rings on under the beginning of the next
 
 
@@ -674,7 +680,10 @@ def _songs(sections: list[dict[str, Any]], total: float, project_id: str) -> lis
         named = [_LEADS[style] for part in song["parts"] for style in part["moods"] if style in _LEADS]
         key = identity(project_id, song["parts"])[0].split()[1]
         own = [f"in {key} {mode}", f"about {tempo} BPM throughout", f"led by {max(dict.fromkeys(named), key=named.count) if named else lead}"]
-        pieces = [{**piece, "identity": own, "kind": song["kind"]} for piece in _pieces(song["parts"], total)]
+        close = song["kind"] == "tense" and not any(p["dynamics"] == FULL or BIG & set(p["moods"]) for p in song["parts"])
+        if close:
+            own = [own[0], CLOSE[0], CLOSE[1] if not named or own[2] == "led by strings" else own[2]]
+        pieces = [{**piece, "identity": own, "kind": song["kind"], **({"close": True} if close else {})} for piece in _pieces(song["parts"], total)]
         follows = songs[i + 1]["parts"][0]["start"] if i + 1 < len(songs) else None
         if follows is not None and abs(follows - song["parts"][-1]["end"]) < 1e-6:
             pieces[-1]["over"] = OVER_SEC
@@ -753,11 +762,16 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
             styles = [*part["moods"], *([SAID[part["dynamics"]]] if part["dynamics"] else []), _enters(before, part),
                       *([UNDER] if faint and part["tension"] >= 3 else [] if faint else [feel]), *([ROOM] if part["speech"] else []),
                       *shared, *ALWAYS]
-            add("Faint" if faint else name, styles, length_ms, base.FLAT)
+            if piece.get("close"):
+                add("Faint" if faint else "Quiet suspense", [CLOSE_SAID, *styles], length_ms, (*base.FLAT, *CLOSE_NEVER))
+            else:
+                add("Faint" if faint else name, styles, length_ms, base.FLAT)
         before = part
     if total + TAIL_SEC <= base.MAX_PIECE_SEC and len(chunks) < base.MAX_PARTS:
         last = next((p for p in reversed(parts) if not p["rest"]), parts[-1])
-        add(base.TENSION[last["tension"]][0], [*last["moods"], *base.GOES_ON, *shared, *ALWAYS], round(TAIL_SEC * 1000), base.NO_END)
+        close = bool(piece.get("close"))
+        add("Quiet suspense" if close else base.TENSION[last["tension"]][0], [*last["moods"], *base.GOES_ON, *shared, *ALWAYS],
+            round(TAIL_SEC * 1000), (*base.NO_END, *CLOSE_NEVER) if close else base.NO_END)
     return {"chunks": chunks}
 
 

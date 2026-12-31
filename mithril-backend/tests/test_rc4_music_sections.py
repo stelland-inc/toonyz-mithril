@@ -224,6 +224,26 @@ def test_each_kind_of_scene_has_its_own_music_and_the_silence_between_two_is_not
     assert all(set(p["identity"]) <= set(c["positive_styles"]) for p, k in zip(told["pieces"], kept, strict=True) for c in k["chunks"])
 
 
+@pytest.mark.parametrize(("note", "close"), [
+    ("긴장감 있는 낮은 현음이 고조된다.", True), ("Tense low strings rise slowly.", True), ("긴장감 있는 피아노 선율이 흐른다.", True),
+    ("긴장감 있는 묵직한 북소리가 울린다.", False), ("Tense music with pounding drums.", False), ("긴장감 있는 현악이 폭발하듯 터진다.", False)])
+def test_a_quarrel_is_not_a_battle_unless_a_note_asks_for_something_big(note, close):
+    (piece,) = _songs(_doc([("A1", "A", note)], {"A": 4}), [10.0])["pieces"]
+    plan = m.composition(piece, piece["identity"])
+    assert piece["kind"] == "tense" and bool(piece.get("close")) == close
+    for chunk in plan["chunks"]:
+        assert ("drums" in chunk["negative_styles"]) == close == ("battle music" in chunk["negative_styles"])
+        assert any("BPM" in x for x in chunk["positive_styles"]) != close and (chunk["text"] == "[Quiet suspense]") == close
+    if "피아노" in note:
+        assert "led by a solo piano" in piece["identity"]
+
+
+def test_only_a_tense_song_is_asked_for_without_drums():
+    for piece in _songs(STORY, [10.0] * 6)["pieces"]:
+        plan = m.composition(piece, piece["identity"])
+        assert ("drums" in plan["chunks"][0]["negative_styles"]) == (piece["kind"] == "tense")
+
+
 def test_music_of_the_same_kind_goes_on_over_a_new_scene_and_over_a_silence():
     doc = _doc([("A1", "A", "잔잔한 피아노 선율."), ("B1", "B", "정적이 흐른다."), ("B2", "B", "따뜻한 피아노 선율.")], {"A": 2, "B": 2})
     (piece,) = _songs(doc, [10.0, 6.0, 10.0])["pieces"]
