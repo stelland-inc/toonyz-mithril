@@ -782,6 +782,11 @@ def _enters(before: dict[str, Any] | None, now: dict[str, Any]) -> str:
     return "the theme takes a new colour" if _feel(now) != _feel(before) else "the theme goes on and develops"
 
 
+def _always(own: feelings_of.Feeling) -> list[str]:
+    """``ALWAYS``, without a theme for a feeling that has no melody."""
+    return [x for x in ALWAYS if not ("melody" in own.never and "theme" in x)]
+
+
 def styles_said(part: dict[str, Any]) -> list[str]:
     """What the approved note itself asks of the music."""
     return [*part["moods"], *([SAID[part["dynamics"]]] if part["dynamics"] else [])]
@@ -822,8 +827,8 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
                       *shared, *ALWAYS]
             if piece.get("feeling"):
                 own = feelings_of.FEELINGS[part["feeling"]]
-                add(own.name, [*feelings_of.styles(part["feeling"], part["tension"]), *styles_said(part), _enters(before, part),
-                               *([ROOM] if part["speech"] else []), *shared, *ALWAYS],
+                add(own.name, [*feelings_of.styles(part["feeling"], part["tension"], faint), *styles_said(part), _enters(before, part),
+                               *([ROOM] if part["speech"] else []), *shared, *_always(own)],
                     length_ms, (*base.FLAT, *feelings_of.never(part["feeling"], part["moods"], part["dynamics"] == FULL)))
             elif piece.get("close"):
                 add("Faint" if faint else "Quiet suspense", [CLOSE_SAID, *styles], length_ms, (*base.FLAT, *CLOSE_NEVER))
@@ -835,7 +840,7 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
         close = bool(piece.get("close"))
         if piece.get("feeling"):
             own = feelings_of.FEELINGS[last["feeling"]]
-            add(own.name, [*own.said, *styles_said(last), *base.GOES_ON, *shared, *ALWAYS], round(TAIL_SEC * 1000),
+            add(own.name, [*own.said, *styles_said(last), *base.GOES_ON, *shared, *_always(own)], round(TAIL_SEC * 1000),
                 (*base.NO_END, *feelings_of.never(last["feeling"], last["moods"], last["dynamics"] == FULL)))
             return {"chunks": chunks}
         add("Quiet suspense" if close else base.TENSION[last["tension"]][0], [*last["moods"], *base.GOES_ON, *shared, *ALWAYS],

@@ -278,3 +278,22 @@ async def test_the_cut_reads_the_feelings_only_where_its_own_songs_need_them(mon
                          [{"shot_id": "a"}], [clip], str(tmp_path / "o.mp4"), str(tmp_path), 12.0, music_bed=own_track)
     assert bool(asked) == read
     assert (laid[0]["pieces"][0].get("kind") == "moved") == read
+
+
+@pytest.mark.parametrize("tension", [1, 3, 4, 5])
+def test_a_note_that_wants_it_barely_there_is_not_asked_for_as_intense_too(tension):
+    def asked(dynamics):
+        part = {"start": 0.0, "end": 9.0, "length": 9.0, "tension": tension, "moods": [], "dynamics": dynamics, "rest": False, "speech": False, "feeling": "loss"}
+        return m.composition({"start": 0.0, "length": 9.0, "kind": "loss", "feeling": True, "parts": [part]}, [])["chunks"][0]["positive_styles"]
+
+    amounts = {*f.AMOUNT.values(), f.FEELINGS["loss"].height}
+    assert not amounts & set(asked(m.FAINT)) and m.SAID[m.FAINT] in asked(m.FAINT)
+    assert amounts & set(asked(None))
+
+
+@pytest.mark.parametrize("feeling", sorted(f.FEELINGS))
+def test_a_feeling_without_a_melody_is_not_asked_for_a_theme(feeling):
+    part = {"start": 0.0, "end": 9.0, "length": 9.0, "tension": 4, "moods": [], "dynamics": None, "rest": False, "speech": False, "feeling": feeling}
+    for chunk in m.composition({"start": 0.0, "length": 9.0, "kind": feeling, "feeling": True, "parts": [part]}, [])["chunks"]:
+        recurring = any("recurring theme" in x for x in chunk["positive_styles"])
+        assert recurring != ("melody" in chunk["negative_styles"])

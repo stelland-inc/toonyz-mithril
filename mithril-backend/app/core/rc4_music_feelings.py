@@ -166,8 +166,10 @@ def never(feeling: str, moods: list[str], full: bool = False) -> tuple[str, ...]
     return tuple(x for x in FEELINGS[feeling].never if not any(words.search(x) for words in back))
 
 
-def styles(feeling: str, tension: int) -> list[str]:
+def styles(feeling: str, tension: int, faint: bool = False) -> list[str]:
     own = FEELINGS[feeling]
+    if faint:  # a note that wants it barely there says how much itself
+        return list(own.said)
     return [*own.said, own.height if tension >= 5 else AMOUNT[tension]]
 
 
