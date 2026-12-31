@@ -756,6 +756,14 @@ function ShotRow({
                   .join(", ")})`}
             </p>
           )}
+          {/* rc4_line_acting: how every other speaker of the shot was directed. */}
+          {[...(clip?.lipsyncVoices ?? []), ...(clip?.dialogueLayers?.placed ?? [])].map((voice, i) =>
+            voice.directed?.spoken ? (
+              <p key={i} className="text-xs text-ink-muted" data-testid={`clip-delivery-${shotId}-${i}`}>
+                {t("rc3_video_delivery")} ({nameOf(voice.speaker)}): <span className="font-mono">{voice.directed.spoken}</span>
+              </p>
+            ) : null
+          )}
           {voiceChange && (
             <VoiceChangeNote change={voiceChange} revoiceShown={revoiceShown} testId={`clip-old-voice-note-${shotId}`} />
           )}

@@ -46,6 +46,7 @@ from app.core import (
     rc3_vocal_state,
     rc3_voice_performance,
     rc3_voices,
+    rc4_line_acting,
     rc4_record_voice,
     rc4_voice_sync,
     speech_language,
@@ -331,12 +332,15 @@ def line_delivery(
     profile: dict | None,
     direction: dict | None = None,
     perf2: bool = False,
+    beats: list[dict] | None = None,
+    plan_doc: dict[str, Any] | None = None,
 ) -> rc3_voice_performance.Delivery | None:
     """Audio V2: the line's compiled delivery with its gate (and the batch 4 performance gate),
     else None. The PD's delivery tag is checked by the caller and wins.
 
     ``perf2`` (audit P3.1): the PD's ``direction`` steers the compiled line, and the speaker's
-    voice-only states join it."""
+    voice-only states join it. ``beats`` (the lines the take says) and ``plan_doc``: with rc4_line_acting_enabled each line
+    is directed by itself, from its own approved acting note (``rc4_line_acting``)."""
     settings = get_settings()
     if not (
         settings.rc3_voice_performance_enabled
@@ -348,6 +352,13 @@ def line_delivery(
     if not shot_id:
         return None
     try:
+        if settings.rc4_line_acting_enabled and beats:
+            facts = rc4_line_acting.line_facts(
+                direction_doc, beats, list(plan_job.get("shot_ids") or []), speaker,
+                {str(b.get("id")): line_direction(plan_doc or {}, plan_job, [b]) or {} for b in beats},
+            )
+            return rc4_line_acting.compile_lines(facts, voice_id=voice_id, model=ELEVENLABS_V3_MODEL_ID,
+                                                 expressiveness=(profile or {}).get("expressiveness"))
         return rc3_voice_performance.compile_line(
             text,
             rc3_scene_graph.performance_of(direction_doc, shot_id, speaker),
@@ -392,9 +403,11 @@ async def voice_layer(
     on_tts: OnTts | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
     acknowledged: dict[str, Any] | None = None,
+    plan_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audio V6: one laid line voiced the way a lip-synced one is (Voice Bible voice, language,
-    dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``."""
+    dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``, and with
+    rc4_line_acting_enabled ``directed`` (how it was directed; ``plan_doc`` carries the person's own settings)."""
     settings = get_settings()
     speaker, text = line["speaker"], line["text"]
     gender = await speaker_gender(project_id, speaker)
@@ -408,7 +421,12 @@ async def voice_layer(
         # W8: an active persona or possession with its own voice speaks with it.
         voice_id = story_identity.persona_voice(direction_doc, line["shotId"], speaker) or voice_id
     shot_job = {**plan_job, "shot_ids": [line["shotId"]]}
-    delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile)
+    acting: dict[str, Any] = {}
+    if settings.rc4_line_acting_enabled:
+        # The person's settings for this line; the job's own tag is of its first speaker's line.
+        acting = {"beats": [{"id": line.get("lineId"), "text": text}],
+                  "plan_doc": {"lineDirection": (plan_doc or {}).get("lineDirection")}}
+    delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile, **acting)
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
         None, performance_tag(direction_doc, shot_job, speaker), english=settings.rc3_audio_fixes_enabled
     )
@@ -416,7 +434,8 @@ async def voice_layer(
         project_id, text, voice_id, tag, settings.elevenlabs_api_key, on_tts, language=language, on_stt=on_stt,
         delivery=delivery, options=v3_options, align=settings.rc3_alignment_enabled,
     )
-    return {"audio": audio.audio, "words": audio.words, "voiceId": voice_id, "profile": profile, "language": language}
+    return {"audio": audio.audio, "words": audio.words, "voiceId": voice_id, "profile": profile, "language": language,
+            **({"directed": delivery.record()} if acting and delivery else {})}
 
 
 def layer_plan(
@@ -583,6 +602,7 @@ async def measure_lines(
             delivery = line_delivery(
                 direction_doc, plan_job, speaker, found["text"], voice_id, profile,
                 perf2=settings.rc3_voice_delivery_enabled,
+                **({"beats": found["beats"]} if settings.rc4_line_acting_enabled else {}),
             )
             tag = delivery.key if delivery else lipsync_warp.delivery_tag(
                 None, performance_tag(direction_doc, plan_job, speaker), english=fixes
@@ -911,6 +931,7 @@ async def _prepare_rc4(
         delivery = line_delivery(
             direction_doc, plan_job, speaker, text, voice_id, profile,
             direction=line_direction(plan_doc, plan_job, found["beats"]), perf2=True,
+            **({"beats": found["beats"], "plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}),
         )
     else:
         # Audio V2: without a PD tag, the line is voiced from its compiled delivery.

@@ -4819,7 +4819,7 @@ export interface Rc3Clip {
   /** Audio V6: the job's other lines laid in the clip (off-screen), and those that did not fit. */
   dialogueLayers?: {
     mode: 'after_lipsync' | 'closed_mouth';
-    placed: { lineId: string; speaker: string; voiceId: string; startSec: number; endSec: number; delivery?: string }[];
+    placed: { lineId: string; speaker: string; voiceId: string; startSec: number; endSec: number; delivery?: string; directed?: { spoken?: string } | null }[];
     overflow: { lineId: string; speaker: string; reason: string }[];
     error?: string | null;
   } | null;
@@ -4857,6 +4857,8 @@ export interface Rc3Clip {
   /** Audio V4: which fallback shipped when the line could not be synced. */
   lipsyncFallback?: 'talking' | 'closed_mouth' | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
+  /** A shot said by two mouths or more (`rc4_mouth_voice_enabled`): each speaker's voice, and how the ones after the first were directed. */
+  lipsyncVoices?: { speaker: string; voiceId: string; directed?: { spoken?: string } | null }[];
   lipsyncDelivery?: {
     spoken: string;
     voiceSettings?: Record<string, number> | null;

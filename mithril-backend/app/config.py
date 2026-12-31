@@ -2027,6 +2027,12 @@ class Settings(BaseSettings):
     # Tested on 3-7 only. Does nothing with the compact text (rc4_compact_prompt_enabled). Off: byte-identical
     # (tests/test_rc4_clip_sleeves.py).
     rc4_clip_sleeve_words_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_line_acting.py): every line is voiced as its own approved acting note says (feeling,
+    # loudness, pace), the second speaker's like the first's, and "out of breath" ends after two shots or when somebody
+    # speaks calmly. Before, one loudness and one feeling went out for all a person says in a shot (3-4: a mutter sent as
+    # "very angry, loudly"). Needs rc3_voice_performance_enabled, as today's direction does. Off: byte-identical
+    # (tests/test_rc4_line_acting.py).
+    rc4_line_acting_enabled: bool = False
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
     # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
     # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:

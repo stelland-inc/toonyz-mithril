@@ -656,6 +656,11 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc4_clip_place_drawn_enabled",)),
     S("rc4_clip_sleeve_words_enabled", "C", "Research 2026-12-30: a short sleeve worn under a garment with sleeves is not named in a "
       "clip's clothes, so it is not drawn over the outer sleeve"),
+    S("rc4_line_acting_enabled", "C", "Owner 2026-12-31: each line is voiced as its own approved acting note says, the second "
+      "speaker's too, and out of breath ends after two shots", needs=("rc3_voice_performance_enabled",),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
       "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
     S("rc4_auto_remake_enabled", "C", "Owner decision 2026-12-20: a finished clip that cuts to another view partway through, or "

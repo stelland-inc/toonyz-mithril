@@ -3001,6 +3001,7 @@ async def _lay_dialogue(
     book_tts: Any,
     book_stt: Any,
     acknowledged: dict[str, Any] | None = None,
+    plan_doc: dict[str, Any] | None = None,
 ) -> bytes:
     """Audio V6: voice each line and mix it into the clip in order; updates ``ship_fields``
     (``dialogueTiming``, ``dialogueAudio``, ``dialogueLayers``). Fail-open: any error keeps the
@@ -3016,7 +3017,8 @@ async def _lay_dialogue(
     try:
         voiced = [
             await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=book_tts, on_stt=book_stt,
-                                          **({"acknowledged": acknowledged} if acknowledged is not None else {}))
+                                          **({"acknowledged": acknowledged} if acknowledged is not None else {}),
+                                          **({"plan_doc": plan_doc} if plan_doc else {}))
             for line in lines
         ]
         durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
@@ -3040,6 +3042,7 @@ async def _lay_dialogue(
                 "lineId": line["lineId"], "speaker": line["speaker"], "voiceId": voice["voiceId"],
                 "profile": voice["profile"], "delivery": line.get("delivery"),
                 "startSec": start, "endSec": round(start + durations[index], 3),
+                **({"directed": voice["directed"]} if voice.get("directed") else {}),
             })
         if layers:
             src = os.path.join(tmpdir, "layer_src.mp4")
@@ -3223,7 +3226,8 @@ async def _revoice_in(
     chained = mouth_voice and await rc4_voice_after.chain_mouths(
         prepared, rc3_lipsync.find_line(plan_job, direction_doc, run_doc.get("script") or {})[1], project_id,
         direction_doc, plan_job, tmpdir, media, on_tts=book_tts, on_stt=book_stt,
-        acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None)
+        acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None,
+        **({"plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}))
     if chained:
         prepared, mouth_voices = chained
     layers = rc4_voice_after.layers_of(prepared)
@@ -3347,7 +3351,8 @@ async def _revoice_in(
             under, layers, laid, tmpdir, media, project_id, direction_doc, plan_job,
             clip_sec=float(previous.get("durationSec") or 5.0), has_audio=main is not None, lipsynced=main is not None,
             book_tts=book_tts, book_stt=book_stt,
-            acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None)
+            acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None,
+            **({"plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}))
         outcome = laid["dialogueLayers"]
         if outcome.get("error"):
             raise ClipStopped("revoice_failed", f"The other lines of this shot could not be voiced: {outcome['error']}")
