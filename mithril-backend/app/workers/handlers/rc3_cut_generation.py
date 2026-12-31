@@ -324,7 +324,7 @@ async def process_rc3_cut(job_id: str) -> dict:
         if final_mix:
             # Owner, 2026-12-31: every line at one level, before a J or L cut lays part of one clip's sound over another.
             cut_clips, join_fields["audioLevels"] = await _level_lines(
-                requested, clips_by_shot, cut_clips, await _asked_loudness(runs, ids, requested, clips_by_shot))
+                requested, clips_by_shot, cut_clips, await _asked_loudness(runs, ids, plan_doc, requested, clips_by_shot))
         elif audio_joins:
             # Every voice at one level, before a J or L cut lays part of one clip's sound over another.
             cut_clips, join_fields["audioLevels"] = await _match_levels(requested, clips_by_shot, cut_clips)
@@ -852,27 +852,34 @@ async def _loudness_rows(path: str) -> list[tuple[float, float]]:
     return rc4_final_mix.parse_rows(await _ffmpeg_stderr(rc4_final_mix.measure_args(path)))
 
 
-async def _asked_loudness(runs: Any, ids: tuple, requested: list[dict[str, Any]],
+async def _asked_loudness(runs: Any, ids: tuple, plan_doc: dict[str, Any], requested: list[dict[str, Any]],
                           clips_by_shot: dict[str, dict[str, Any]]) -> dict[tuple[str, str], str | None]:
-    """How loud the approved Direction has each line of the cut (``rc4_line_acting.asked_loudness``), by shot and beat. Empty when
-    it cannot be read: the lines then keep how they were played."""
+    """How loud each line of the cut is to be (``rc4_line_acting.asked_loudness``), by shot and beat: what the person set for it,
+    else the approved Direction. What cannot be read is left out: that line keeps how it was played."""
+    out: dict[tuple[str, str], str | None] = {}
     try:
         direction_doc, run_doc = await runs.get_direction(*ids[:3]) or {}, await _run_doc(runs, ids)
-        speakers = {b.get("beat_id"): str((b.get("actor_refs") or [""])[0]) for scene in (run_doc.get("script") or {}).get("scenes") or []
-                    for b in scene.get("beats") or [] if b.get("kind") == "dialogue"}
-        shots = {s.get("shot_id"): s for s in (direction_doc.get("direction") or {}).get("shots") or []}
-        out = {}
-        for item in requested:
-            shot = item["shot_id"]
-            for line in _dialogue_timing(item, clips_by_shot.get(shot)):
-                beat = str(line.get("beatId") or "")
-                if beat in speakers and beat in ((shots.get(shot) or {}).get("primary_beat_ids") or []):
-                    out[shot, beat] = rc4_line_acting.asked_loudness(
-                        shots[shot], rc3_scene_graph.performance_of(direction_doc, shot, speakers[beat]), beat, speakers[beat])
-        return out
     except Exception:
         logger.warning("[RC3-CUT] could not read how loud the lines are said", exc_info=True)
-        return {}
+        return out
+    speakers = {b.get("beat_id"): str((b.get("actor_refs") or [""])[0]) for scene in (run_doc.get("script") or {}).get("scenes") or []
+                for b in scene.get("beats") or [] if b.get("kind") == "dialogue"}
+    shots = {s.get("shot_id"): s for s in (direction_doc.get("direction") or {}).get("shots") or []}
+    for item in requested:
+        shot_id = item["shot_id"]
+        shot = shots.get(shot_id) or {}
+        beats = shot.get("primary_beat_ids") or []
+        for line in _dialogue_timing(item, clips_by_shot.get(shot_id)):
+            beat = str(line.get("beatId") or "")
+            if beat not in speakers or beat not in beats:
+                continue
+            try:
+                own = ((plan_doc.get("lineDirection") or {}).get(beat) or {}).get("loudness")
+                out[shot_id, beat] = rc4_line_acting.asked_loudness(
+                    direction_doc, shot, beat, speakers[beat], own, sum(speakers.get(b) == speakers[beat] for b in beats) == 1)
+            except Exception:
+                logger.warning("[RC3-CUT] could not read how loud %s is said", beat, exc_info=True)
+    return out
 
 
 async def _level_lines(

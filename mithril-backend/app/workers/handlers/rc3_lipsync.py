@@ -470,7 +470,7 @@ def layer_plan(
     for i, (line, duration) in enumerate(zip(lines, durations, strict=True)):
         start = max(0.0, cursor - overlap) if (line.get("interrupts") and starts) else cursor + gap
         if moments and not (line.get("interrupts") and starts):
-            wait = max(0.0, free * moments[i] - waited)
+            wait = max(0.0, min(free * moments[i], free - 0.5) - waited)  # the last word is not the last moment of the shot
             start, waited = start + wait, waited + wait
         if full or start + duration > clip_sec - tail:
             full = True

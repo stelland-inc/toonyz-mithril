@@ -38,7 +38,7 @@ def test_a_line_said_in_one_breath_keeps_one_pace():
     assert len(before) == 5 and max(s["tempo"] for s in before) / min(s["tempo"] for s in before) > 1.35
     assert len(after) == 1
     starts = [w["start"] - m["start"] for w, m in zip(vs.warped_words(TAKE_31, after), HEARD_31[1:], strict=False)]
-    assert -vs.SAVED_EARLY_S <= min(starts) and max(starts) <= vs.SAVED_LATE_S
+    assert -vs.FINISHED[0] <= min(starts) and max(starts) <= vs.FINISHED[1]
 
 
 def test_an_even_pace_never_joins_two_phrases_nor_goes_further_from_the_mouth_than_is_accepted():
@@ -50,7 +50,7 @@ def test_an_even_pace_never_joins_two_phrases_nor_goes_further_from_the_mouth_th
     mouth = _w(("One", 0.0, 0.8), ("two", 0.8, 1.6), ("three", 1.6, 2.4))
     laid = vs.even_segments(slow_then_fast, mouth, even=True)
     late = [w["start"] - m["start"] for w, m in zip(vs.warped_words(slow_then_fast, laid), mouth, strict=True)]
-    assert len(laid) > 1 and -vs.SAVED_EARLY_S <= min(late) and max(late) <= vs.SAVED_LATE_S
+    assert len(laid) > 1 and -vs.CHECKED[0] - 0.001 <= min(late) and max(late) <= vs.CHECKED[1] + 0.001
 
 
 def test_a_line_played_too_fast_is_reported():
@@ -71,7 +71,15 @@ def test_a_line_played_too_fast_is_reported():
     ("Takes a sharp breath in.", True), ("Gasps and steps back.", True), ("With a startled little inhale she turns.", True),
     ("한 박자 숨을 고른 뒤 말한다.", False), ("깊게 숨을 들이마신다.", False), ("기가 막혀 헛숨을 들이켠다.", False),
     ("서서히 숨을 들이쉬며 시선을 내린다.", False), ("Breathes in slowly.", False), ("숨을 삼키며 입을 다문다.", False),
-    ("Turns without a gasp.", False)])
+    ("Turns without a gasp.", False),
+    # Independent review, 2027-01-01: somebody else's, after the line, deep, or held back.
+    ("지훈이 숨을 짧게 들이켜는 것을 보고 말한다.", False), ("상대가 헉 하고 놀라자 웃으며 말한다.", False), ("Hears her gasp and turns.", False),
+    ("As Minho gasps, she says it flatly.", False), ("Ignores the crowd's gasps and speaks calmly.", False),
+    ("소리친 뒤 숨을 짧게 들이켠다.", False), ("Shouts, then gasps for air.", False), ("짧게 고개를 끄덕이고 깊게 숨을 들이쉰다.", False),
+    ("급히 멈춰 서서 천천히 숨을 들이쉰다.", False), ("a short, slow inhale", False), ("Stifles a gasp.", False),
+    ("숨을 날카롭게 들이켠다.", True), ("순간적으로 숨을 들이켠다.", True), ("'헉' 하고 숨을 들이마신다.", True), ("Inhale sharply, then shout.", True),
+    ("Takes a sharp breath and shouts.", True), ("Draws a sharp breath.", True), ("Sucks in a breath.", True),
+    ("Catches her breath in shock.", True), ("Breathes in sharply.", True)])
 def test_a_sharp_breath_is_told_from_a_slow_one(note, gasps):
     assert la.gasps_before(_shot(("P1", "B1", note)), "B1", "P1") is gasps
 
@@ -87,6 +95,34 @@ def test_the_breath_is_the_speakers_own_and_right_before_the_line():
     # Somebody spoke in between: that breath was before their line.
     assert not la.gasps_before(_shot(("P1", "B1", breath), ("P2", "B2", "조용히 말한다."), ("P1", "B3", shout)), "B3", "P1")
     assert not la.gasps_before(_shot(("P1", "B1", breath)), "B9", "P1") and not la.gasps_before(None, "B1", "P1")
+
+
+def test_a_line_with_a_silent_note_ends_the_breath_before_it():
+    doc = _doc((("P1", "B1", "숨을 짧게 들이켠다."), ("P1", "B2", "고개를 든다."), ("P1", "B3", "다급하게 소리친다.")), ("B1", "B2", "B3"))
+    said = _said(doc, [{"id": "B2", "text": "너 누구야?"}, {"id": "B3", "text": "거기 서!"}])
+    assert said.spoken.startswith("[gasps]") and said.spoken.count("[gasps]") == 1
+
+
+def test_a_joyful_or_determined_shout_keeps_its_feeling():
+    for nuance, word in (("smile.joyful", "happy"), ("social.determination", "determined"), ("cognition.confusion", None)):
+        said = _said(_doc((("P1", "B1", "크게 소리친다."),), nuance=nuance), [{"id": "B1", "text": "우리가 이겼어!"}])
+        assert "[shouting]" in said.spoken and (word in said.spoken if word else "confused" not in said.spoken), said.spoken
+
+
+def test_a_synced_line_keeps_the_breath_before_it():
+    take = _w(("야!", 0.95, 1.2), ("가지마.", 1.3, 1.8))
+    mouth = _w(("야!", 2.0, 2.25), ("가지마.", 2.35, 2.85))
+    breath, line, last = vs.even_segments(take, mouth, even=True)
+    assert breath["breath"] and breath["ref_start"] < 0.1 and breath["tempo"] == 1.0
+    assert breath["seed_end"] - vs.warp.XFADE_S == pytest.approx(line["seed_start"]) and line["fade_in"] and breath["fade_out"]
+    assert [w["start"] for w in vs.warped_words(take, [breath, line, last])] == pytest.approx([2.0, 2.35], abs=0.02)
+    assert vs.pace([breath, line, last])["tempo"] == pytest.approx(1.0, abs=0.02)
+    assert len(vs.even_segments(take, mouth)) == 2 and not any(s.get("breath") for s in vs.even_segments(take, mouth))
+    early = _w(("야!", 0.3, 0.55), ("가지마.", 0.65, 1.15))
+    assert vs.even_segments(take, early, even=True)[0]["seed_start"] >= 0  # no more than the clip has room for
+    twice = _w(("야!", 0.5, 0.7), ("야!", 0.95, 1.2), ("가지마.", 1.3, 1.8))
+    found = vs.on_mouth(twice, "야! 가지마.", mouth, even=True)
+    assert all(not (s["ref_start"] < 0.69 and s.get("breath")) for s in found)  # never a word that is left out
 
 
 def test_the_breath_goes_out_once_before_the_shout():
@@ -154,11 +190,20 @@ def test_each_line_of_a_clip_keeps_its_own_loudness_when_one_is_cut_out():
     assert [x["gainDb"] for x in mix.clip_steps([late], -16.0)[1][0]] == [mix.ASKED["shout"]]
 
 
-def test_how_loud_a_line_is_comes_from_its_note_and_else_from_the_staging():
-    shot = _shot(("P1", "B1", "다급하게 소리친다."), ("P2", "B2", "귓가에 속삭인다."), ("P1", "B3", "문을 연다."))
-    loud = {"line": {"loudness": "loud"}}
-    assert la.asked_loudness(shot, loud, "B1", "P1") == "shout" and la.asked_loudness(shot, loud, "B2", "P2") == "whisper"
-    assert la.asked_loudness(shot, loud, "B3", "P1") == "loud" and la.asked_loudness(shot, None, "B3", "P1") is None
+def test_how_loud_a_line_is_comes_from_the_person_then_its_note_then_the_staging():
+    doc = _doc((("P1", "B1", "다급하게 소리친다."), ("P2", "B2", "귓가에 속삭인다."), ("P1", "B3", "문을 연다."),
+                ("P2", "B4", "크게 소리치다가 조용히 속삭인다.")), ("B1", "B2", "B3", "B4"))
+    shot = doc["direction"]["shots"][0]
+    asked = [la.asked_loudness(doc, shot, b, who) for b, who in (("B1", "P1"), ("B2", "P2"), ("B3", "P1"), ("B4", "P2"))]
+    assert asked == ["shout", "whisper", "loud", None]  # the staging has them all loud; the last goes from one to the other
+    assert la.asked_loudness(doc, shot, "B1", "P1", "whisper") == "whisper"
+
+
+def test_the_sound_note_decides_as_it_does_for_the_take(monkeypatch):
+    monkeypatch.setattr(la, "_one_speaker", lambda *_: True)
+    doc = _doc((("P1", "B1", "고개를 든다."),))
+    shot = {**doc["direction"]["shots"][0], "audio_intent": "속삭이는 목소리만 들린다."}
+    assert la.asked_loudness(doc, shot, "B1", "P1") == "whisper" and la.asked_loudness(doc, shot, "B1", "P1", alone=False) == "loud"
 
 
 @pytest.mark.asyncio
@@ -175,9 +220,22 @@ async def test_the_cut_asks_the_approved_direction_and_goes_on_without_it(monkey
 
     monkeypatch.setattr(rc3_cut_generation, "_run_doc", run_doc)
     clip = {"dialogueTiming": [{"beatId": "B1", "startSec": 0, "endSec": 1}, {"beatId": "B2", "startSec": 1, "endSec": 2}]}
-    asked = await rc3_cut_generation._asked_loudness(Runs(), ("p", "r", "e", "x"), [{"shot_id": "SH1"}], {"SH1": clip})
-    assert asked == {("SH1", "B1"): "shout", ("SH1", "B2"): "whisper"}
-    assert await rc3_cut_generation._asked_loudness(None, ("p", "r", "e", "x"), [{"shot_id": "SH1"}], {"SH1": clip}) == {}
+
+    async def ask(runs, plan_doc):
+        return await rc3_cut_generation._asked_loudness(runs, ("p", "r", "e", "x"), plan_doc, [{"shot_id": "SH1"}], {"SH1": clip})
+
+    assert await ask(Runs(), {}) == {("SH1", "B1"): "shout", ("SH1", "B2"): "whisper"}
+    assert await ask(Runs(), {"lineDirection": {"B1": {"loudness": "soft"}}}) == {("SH1", "B1"): "soft", ("SH1", "B2"): "whisper"}
+    assert await ask(None, {}) == {}
+    real = la.asked_loudness
+
+    def one_unreadable(doc, shot, beat, *rest):
+        if beat == "B2":
+            raise ValueError("unreadable")
+        return real(doc, shot, beat, *rest)
+
+    monkeypatch.setattr(la, "asked_loudness", one_unreadable)
+    assert await ask(Runs(), {}) == {("SH1", "B1"): "shout"}
 
 
 @pytest.mark.asyncio

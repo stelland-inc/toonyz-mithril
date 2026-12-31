@@ -3102,6 +3102,8 @@ async def _audio_qa(
         last = ((report or {}).get("attempts") or [{}])[-1] if get_settings().rc4_line_acting_enabled else {}
         # Pieces of a render that was not used are not what is heard.
         pace = rc4_voice_sync.pace(last.get("laid") or (last.get("segments") if ship_fields.get("lipsyncStatus") == "applied" else None))
+        if pace is None and last.get("playedAt"):
+            pace = {"tempo": round(last["playedAt"], 2), "tooFast": last["playedAt"] > rc4_voice_sync.TOO_FAST}
         if pace:
             checks.append(rc3_audio_qa.pace_check(pace))
         return rc3_audio_qa.record(checks, at)
@@ -3302,6 +3304,9 @@ async def _revoice_in(
             heard = _heard_words(report) or _heard_words(old_report)
             found = None if closed else rc4_mouth_voice.line_onset(prepared.text, heard)
             onset = said_at = onset if found is None else found
+            if found is not None and settings.rc4_line_acting_enabled and take.words:
+                # The first word meets the mouth, not the breath or the silence before it.
+                onset = said_at = max(0.0, found - float(take.words[0].get("start") or 0.0))
             onset, tempo = rc4_mouth_voice.fit(onset, await _take_sec(take, tmpdir, media),
                                                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path))
         laid_lines = None
@@ -3344,6 +3349,8 @@ async def _revoice_in(
             onset, tempo = 0.0, 1.0
         if clip_sec and onset + max(w.get("end") or 0.0 for w in take.words) / tempo > clip_sec + 0.05:
             raise ClipStopped("revoice_unavailable", f"The line cannot be voiced ({rc3_dialogue.LINE_TOO_LONG})")
+        if on is None and settings.rc4_line_acting_enabled and tempo > 1.0:
+            attempt["playedAt"] = tempo
         voiced = await rc3_lipsync.plain_mux(
             raw_path=raw_path, out_path=ship_path, tmpdir=tmpdir, media=media, take=take, delay_sec=onset,
             **({"tempo": tempo} if mouth_voice else {}),

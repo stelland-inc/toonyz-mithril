@@ -120,9 +120,16 @@ _FAST = re.compile(r"빠[르른]|빨리|거침없이|급[히하]|한 호흡|\bfa
 # A sharp breath in, not a deep or a slow one, nor the scoff of "헛숨".
 _IN = r"(?:들이\s?[켜키켠킨켰켭쉬쉰마])"
 _GASP = re.compile(
-    rf"(?:짧|헉|흡|헙|훅|급[히하한]|깜짝|놀[라란]|경악|눈을? (?:크게|부릅)|눈이 커지)[^.。]{{0,14}}(?<!헛)숨을?\s*{_IN}|"
-    rf"(?<!헛)숨을?\s*(?:(?:짧게|헉|흡|헙|훅|턱|급히|급하게|순간)\s*)+{_IN}|헉['’\"”]?\s*(?:하고|소리)|"
-    r"\bgasp(?:s|ing)?\b|\b(?:sharp|quick|short|startled|sudden)(?:ly)?(?:,? \w+)? (?:inhales?|breath in|intake of breath)\b|\binhal(?:es|ing) sharply", re.I)
+    rf"(?:짧|날카|헉|흡|헙|훅|급[히하한]|순간적|깜짝|놀[라란]|경악|눈을? (?:크게|부릅)|눈이 커지)[^.。]{{0,14}}(?<!헛)숨을?\s*{_IN}|"
+    rf"(?<!헛)숨을?\s*(?:(?:짧게|날카롭게|헉|흡|헙|훅|턱|급히|급하게|순간)\s*)+{_IN}|헉\s*(?:하고|소리)|"
+    r"\bgasp(?:s|ing)?\b(?! for (?:air|breath))|\b(?:sharp|quick|short|startled|sudden)(?:ly)?(?:,? \w+)? (?:inhales?|breath(?: in)?|intake of breath)(?=[\s,.;]|$)(?! out)|"
+    r"\b(?:inhal(?:es?|ing)|breath(?:es?|ing) in) (?:sharply|suddenly)|\bsuck(?:s|ing)? in (?:a|her|his|their) breath|\bcatch(?:es|ing)? (?:her|his|their) breath in (?:shock|surprise|fright)", re.I)
+_DEEP = re.compile(r"깊|천천히|서서히|느리|길게|\b(?:slow|deep|long|steady)", re.I)
+_HELD = re.compile(r"\b(?:stifl|suppress|swallow|hold|bit(?:es?|ing) back)\w*[^,.;]{0,16}$", re.I)
+# Somebody else's breath, seen or heard: "지훈이 숨을 헉", "hears her gasp", "as Minho gasps".
+_THEIRS = re.compile(r"(?:상대|누군가|사람들|모두|소년|소녀|아이|남자|여자|그|그녀)(?:이|가|들이)\s[^.。]{0,10}$|[가-힣]{2,4}(?<!눈)(?<!턱)(?<!입)[이가]\s+$|"
+                     r"(?:['’]s|\b(?:her|his|their))\s+(?:\w+\s+)?$|\b(?:as|when|while)\s+(?!(?:he|she|they|it)\b)[\w ]{1,20}\s$", re.I)
+_SEEN = re.compile(r"^[가-힣]*[는은]\s+(?:것[을에]|걸|모습|순간)")
 _WINDED = re.compile(r"숨을 몰아|헐떡|(?:거친|가쁜|거칠게) 숨(?!을 (?:[가-힣]+ )?(?:고르|가라앉|가다듬))|숨이 (?:턱까지 |턱 끝까지 )?(?:차|가쁘|가빠)|\bout of breath|\bbreathing hard|\bpanting|\bbreathless", re.I)
 # A composed voice does not also sound afraid or angry: what is staged inside then only leaks through.
 _COMPOSED = ("calm", "firm", "solemn", "flatly", "cold")
@@ -132,6 +139,7 @@ _SAME = {"firm": "determined", "gently": "warmly", "cheerful": "happy", "indigna
 _CALM = ("calm", "tender", "gently", "cold", "flatly", "solemn")
 _CALM_FAMILIES = ("neutral", "smile")
 _LOUD_FAMILIES = ("fear", "anger", "surprise", "cry", "laugh")  # what somebody shouts with
+_NEVER_SHOUTED = ("neutral", "cognition", "smile")  # but for a joyful smile
 
 
 def _spoken_clauses(note: str, voice_only: bool) -> list[str]:
@@ -203,14 +211,23 @@ def _is_said(shot: dict[str, Any], beat_id: str) -> bool:
     return any(_VOICE.search(n) or _SPEAKS.search(n) for n in notes)
 
 
-def gasps_before(shot: dict[str, Any] | None, beat_id: str | None, speaker: str) -> bool:
+def _gasps(note: str, own: bool) -> bool:
+    """Whether a note has its person take a sharp breath; in the note of the line itself (``own``), before the words."""
+    text = _QUOTED.sub(" ", re.sub(r"[‘'\"“](헉|흡|헙)[’'\"”]", r"\1", note))
+    spoken = _SPEAKS.search(text) if own else None
+    text = _DENIED.sub(" ", text[:spoken.start()] if spoken else text)
+    return any(not (_DEEP.search(m.group(0)) or _HELD.search(text[:m.start()]) or _THEIRS.search(text[:m.start()])
+                    or _SEEN.search(text[m.end():])) for m in _GASP.finditer(text))
+
+
+def gasps_before(shot: dict[str, Any] | None, beat_id: str | None, speaker: str, said: tuple[str | None, ...] = ()) -> bool:
     """Whether the approved acting has this person catch their breath right before the line: in its own note, or in what they do
-    since the line before it (1-4, 2027-01-01: "두 눈을 크게 뜨고 숨을 짧게 들이켜며", and she then shouted without a breath)."""
+    since the line before it (1-4, 2027-01-01: "두 눈을 크게 뜨고 숨을 짧게 들이켜며", and she then shouted without a breath).
+    ``said``: beats known to be lines, whatever their notes say."""
     beats = (shot or {}).get("primary_beat_ids") or []
     at = beats.index(beat_id) if beat_id in beats else -1
-    since = next((i + 1 for i in range(at - 1, -1, -1) if _is_said(shot or {}, beats[i])), 0)
-    notes = [acting_note(shot, b, speaker) or "" for b in beats[since:at + 1]] if at >= 0 else []
-    return any(_GASP.search(_DENIED.sub(" ", _QUOTED.sub(" ", n))) for n in notes)
+    since = next((i + 1 for i in range(at - 1, -1, -1) if beats[i] in said or _is_said(shot or {}, beats[i])), 0)
+    return any(_gasps(acting_note(shot, b, speaker) or "", b == beat_id) for b in beats[since:at + 1]) if at >= 0 else False
 
 
 def moments(direction_doc: dict[str, Any] | None, lines: list[dict[str, Any]]) -> list[float] | None:
@@ -223,15 +240,32 @@ def moments(direction_doc: dict[str, Any] | None, lines: list[dict[str, Any]]) -
     done = [i for i, b in enumerate(beats) if b not in said]
     if not done or any(line.get("lineId") not in beats for line in lines):
         return None
-    return [sum(i < beats.index(line["lineId"]) for i in done) / len(done) for line in lines]
+    # A voice-over belongs to no moment of the picture.
+    return [0.0 if line.get("delivery") == "voiceover" else sum(i < beats.index(line["lineId"]) for i in done) / len(done) for line in lines]
 
 
-def asked_loudness(shot: dict[str, Any] | None, performance: dict[str, Any] | None, beat_id: str | None, speaker: str) -> str | None:
-    """How loud the approved Direction has this line: its acting note, else the staging; ``None`` when neither says it."""
-    stages = read_note(acting_note(shot, beat_id, speaker))
-    staged = ((performance or {}).get("line") or {}).get("loudness")
-    loudest = [s["loudness"] for s in stages if s.get("loudness")]
-    return loudest[-1] if loudest else _loudness(stages[0] if stages else {}, staged)[0]
+def note_for(direction_doc: dict[str, Any] | None, shot: dict[str, Any], beat_id: str | None, speaker: str,
+             alone: bool) -> tuple[str | None, str, list[dict[str, Any]]]:
+    """``(note, where it is from, its stages)`` for a line: its acting note, else, for the only line of the only speaker
+    (``alone``), what the shot's sound note says of the voice."""
+    note = acting_note(shot, beat_id, speaker)
+    notes = read_note(note)
+    if notes or not alone or not _one_speaker(direction_doc, str(shot.get("shot_id"))):
+        return note, "acting", notes
+    note = shot.get("audio_intent")
+    return note, "sound", read_note(note, voice_only=True)
+
+
+def asked_loudness(direction_doc: dict[str, Any] | None, shot: dict[str, Any], beat_id: str | None, speaker: str,
+                   own: str | None = None, alone: bool = True) -> str | None:
+    """How loud a line is to be: what the person set for it (``own``), else its note, else the staging, as its take was
+    asked; ``None`` when nobody says it, or it goes from one loudness to another."""
+    if own:
+        return own
+    _, _, stages = note_for(direction_doc, shot, beat_id, speaker, alone)
+    staged = ((sg.performance_of(direction_doc, str(shot.get("shot_id")), speaker) or {}).get("line") or {}).get("loudness")
+    asked = {_loudness(stage, staged)[0] for stage in stages or [{}]}
+    return asked.pop() if len(asked) == 1 else None
 
 
 # --- The feeling at the moment of a line ------------------------------------------------------------------------------
@@ -308,7 +342,7 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
             staged_feeling = vp.graded(tts_tag(nuance, intensity), intensity)
             if own.get("tag") or (any(f in _COMPOSED for f in feeling) and str(nuance or "").split(".")[0] in _UPSET_FAMILIES):
                 staged_feeling = nuance = None
-            if loudness == "shout" and "loudness" in stage and staged_feeling and str(nuance).split(".")[0] not in _LOUD_FAMILIES:
+            if loudness == "shout" and staged_feeling and nuance != "smile.joyful" and str(nuance).split(".")[0] in _NEVER_SHOUTED:
                 # Nobody shouts with a puzzled or a calm face: what the whole shot is about is louder.
                 nuance = performance.get("nuance")
                 loud_too = str(nuance or "").split(".")[0] in _LOUD_FAMILIES
@@ -398,18 +432,14 @@ def line_facts(direction_doc: dict[str, Any], script_lines: list[dict[str, Any]]
         performance = sg.performance_of(direction_doc, shot_id, speaker) or {}
         at = beats.index(beat) if beat in beats else 0
         window = (at / len(beats), (at + 1) / len(beats)) if beat in beats else (0.0, 1.0)
-        note, source = acting_note(shot, beat, speaker), "acting"
-        notes = read_note(note)
-        if not notes and len(script_lines) == 1 and _one_speaker(direction_doc, shot_id):
-            note, source = shot.get("audio_intent"), "sound"
-            notes = read_note(note, voice_only=True)
+        note, source, notes = note_for(direction_doc, shot, beat, speaker, len(script_lines) == 1)
         changes = len(known_path(performance.get("nuance_path"))) > 1 or bool(
             performance.get("start_nuance") and performance.get("end_nuance")
             and performance["start_nuance"] != performance["end_nuance"]) or len(notes) > 1
         out.append({
             "lineId": beat, "shotId": shot_id, "text": line["text"], "segments": segments_of(line["text"], changes),
             "performance": performance, "window": window, "note": note if notes else None, "notes": notes,
-            "gasps": gasps_before(shot, beat, speaker),
+            "gasps": gasps_before(shot, beat, speaker, tuple(x.get("id") for x in script_lines)),
             "noteFrom": source if notes else None, "direction": (directions or {}).get(str(beat)),
             "condition": sg.condition_of(direction_doc, shot_id, speaker),
             "vocal": [s["kind"] for s in rc3_vocal_state.vocal_states(direction_doc, shot_id, speaker)
