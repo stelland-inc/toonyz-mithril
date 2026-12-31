@@ -1,0 +1,319 @@
+"""What is heard in every shot (``app/core/rc4_sound_plan.py``; owner, 2026-12-31: "a clap, a slammed door")."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.core import rc3_visual_qa, rc4_clip_sounds, rc4_final_mix, video_cut
+from app.core import rc4_music_sections as music
+from app.core import rc4_sound_plan as p
+
+
+def _names(text, deed=False):
+    return [k.name for k, _ in p.heard_in(text, deed=deed)]
+
+
+@pytest.mark.parametrize(("text", "deed", "found"), [
+    ("관객들이 일제히 박수를 친다", True, ["applause"]), ("The audience applauds", True, ["applause"]),
+    ("손뼉을 짝 마주친다", True, ["clap"]), ("She claps her hands once", True, ["clap"]),
+    ("현관문이 쾅 닫힌다", False, ["door_slam"]), ("He slams the front_door", True, ["door_slam"]),
+    ("문이 덜컥 열리는 소리", False, ["door_open"]), ("The door clicks shut", False, ["door_close"]),
+    ("He slaps her cheek", True, ["slap"]), ("주먹으로 책상을 쾅 내리친다", True, ["table_hit"]),
+    ("유리컵을 바닥에 떨어뜨려 깨뜨린다", True, ["glass_break"]), ("급히 내딛는 운동화 소리", False, ["footsteps"]),
+    ("발소리와 문을 두드리는 소리", False, ["footsteps", "knock"]),
+])
+def test_what_sounds_is_read_in_korean_and_english(text, deed, found):
+    assert _names(text, deed) == found
+
+
+@pytest.mark.parametrize(("text", "deed"), [
+    ("소리 없이 박수를 친다", True), ("문을 쾅 닫으려 당긴다", True), ("She tries to slam the door", True), ("손뼉을 치듯 웃는다", True),
+    ("휴대폰으로 눈을 떨어뜨린다", True), ("꿈의 잔향을 깨뜨리고", False), ("no footsteps", False), ("알람이 멈춘 방", False),
+    ("문이 닫히는 소리는 내지 않는다", False), ("백은호의 나지막한 목소리", False), ("문제가 생긴다", False), ("심장이 쿵 내려앉는다", False),
+])
+def test_what_is_only_meant_or_gone_is_no_sound(text, deed):
+    assert _names(text, deed) == []
+
+
+def _levels(length, *loud, floor=-70.0):
+    out = [floor] * round(length / p.LEVEL_STEP_SEC)
+    for a, b, db in loud:
+        for i in range(round(a / p.LEVEL_STEP_SEC), round(b / p.LEVEL_STEP_SEC)):
+            out[i] = db
+    return out
+
+
+def _moving(length, *spans):
+    return [5.0 if any(a <= i * p.STEP_SEC < b for a, b in spans) else 0.0 for i in range(round(length / p.STEP_SEC))]
+
+
+def _cue(cues, kind):
+    return next(c for c in cues if c["kind"] == kind)
+
+
+NOTE = "다급한 발소리 뒤에 문이 쾅 닫힌다."
+
+
+def test_a_blow_is_heard_where_the_clip_sounds_and_what_is_told_before_it_ends_there():
+    cues = p.shot(NOTE, 6.0, sounds=[(3.1, 30.0)], levels=_levels(6, (3.1, 3.5, -30)))
+    door, steps = _cue(cues, "door_slam"), _cue(cues, "footsteps")
+    assert door["start"] == 3.1 and door["known"] and door["there"]
+    assert steps["end"] <= 3.1 and steps["known"]
+
+
+def test_two_blows_never_share_one_sound_and_keep_their_order():
+    note = "문이 쾅 닫히고, 컵이 깨지는 소리가 난다."
+    cues = p.shot(note, 6.0, sounds=[(2.0, 20.0), (4.0, 35.0)], levels=_levels(6))
+    assert _cue(cues, "door_slam")["start"] == 2.0 and _cue(cues, "glass_break")["start"] == 4.0
+
+
+def test_a_blow_nobody_heard_or_saw_is_not_laid():
+    cue = _cue(p.shot(NOTE, 6.0, levels=_levels(6)), "door_slam")
+    assert not cue["known"]
+    p.decide([{**cue, "index": 0}], -19.0)
+    done = [{**cue, "index": 0}]
+    p.decide(done, -19.0)
+    assert done[0]["do"] == "unsure"
+
+
+def test_a_silent_clip_gets_the_blow_at_the_second_its_check_gave():
+    cue = {**_cue(p.shot(NOTE, 6.0, levels=_levels(6), asked={"door_slam": 3.4}), "door_slam"), "index": 0}
+    p.decide([cue], -19.0)
+    assert cue["start"] == 3.4 and cue["do"] == "make"
+
+
+def test_nothing_is_laid_where_the_picture_stands_still():
+    note = "이불이 확 젖혀지는 소리가 난다."
+    still = p.shot(note, 4.0, levels=_levels(4), motion=_moving(4))
+    assert not _cue(still, "bedding")["known"]
+    moved = _cue(p.shot(note, 4.0, levels=_levels(4), motion=_moving(4, (2.0, 3.0))), "bedding")
+    assert (moved["start"], moved["end"]) == (2.0, 3.0)
+
+
+def test_the_beginning_of_a_voice_is_no_blow():
+    cue = _cue(p.shot("문이 쾅 닫힌다.", 6.0, lines=[(2.0, 4.0)], sounds=[(2.0, 60.0)], levels=_levels(6, (2, 4, -20))), "door_slam")
+    assert not cue["known"]
+
+
+def _doc(*shots):
+    return {"direction": {"shots": [{"shot_id": i, "scene_id": "S1", "audio_intent": note, "acting": [{"instruction": a} for a in acts],
+                                     "primary_beat_ids": []} for i, note, acts in shots]}}
+
+
+def _plan(doc, lengths, heard, lines=None, music=()):
+    ids = [s["shot_id"] for s in doc["direction"]["shots"]]
+    return p.plan(doc, None, ids, lengths, lines or [[]] * len(ids), heard, list(music))
+
+
+def test_a_sound_the_clip_has_is_made_clear_and_one_it_has_not_is_made():
+    doc = _doc(("A", "문이 쾅 닫힌다.", []), ("B", "문이 쾅 닫힌다.", []))
+    found = _plan(doc, [4.0, 4.0], [{"levels": _levels(4, (2, 2.5, -30)), "sounds": [(2.0, 40.0)]}, {"levels": _levels(4), "asked": {"door_slam": 1.0}}])
+    assert [(c["do"], c["start"]) for c in found["cues"]] == [("lift", 2.0), ("make", 5.0)]
+    assert found["cues"][0]["liftDb"] == pytest.approx(11.0)  # to the level of the voices, from -30
+    assert [m["start"] for m in p.to_make(found)] == [5.0]
+
+
+def test_an_alarm_over_a_cut_is_one_sound():
+    doc = _doc(("A", "다음 샷의 알람 소리가 먼저 들어온다.", []), ("B", "앞 샷에서 넘어온 알람 소리가 방을 채운다.", []))
+    found = _plan(doc, [2.0, 2.0], [{"levels": _levels(2)}, {"levels": _levels(2, (0, 2, -30))}])
+    assert [c["do"] for c in found["cues"]] == ["make", "carried"] and found["cues"][0]["end"] > 3.0
+
+
+def test_a_shot_gets_few_made_sounds_and_a_muted_clip_none():
+    note = "발소리가 난다. 종이 넘기는 소리가 난다. 의자 끄는 소리가 난다."
+    found = _plan(_doc(("A", note, [])), [9.0], [{"levels": _levels(9)}])
+    assert sum(c["do"] == "make" for c in found["cues"]) == p.MADE_IN_SHOT
+    assert _plan(_doc(("A", note, [])), [9.0], [{"muted": True}])["cues"] == []
+
+
+def test_a_clip_split_in_two_is_told_once():
+    doc = _doc(("A", "문이 쾅 닫힌다.", []))
+    found = p.plan(doc, None, ["A", "A"], [2.0, 2.0], [[], []], [{"levels": _levels(2)}, {"levels": _levels(2), "asked": {"door_slam": 1.0}}], [])
+    assert [(c["kind"], c["start"]) for c in found["cues"]] == [("door_slam", 3.0)]
+
+
+def test_one_thing_leads_every_moment_and_the_report_can_be_stored():
+    doc = _doc(("A", "문이 쾅 닫힌다.", []))
+    found = _plan(doc, [10.0], [{"levels": _levels(10, (5, 5.5, -30)), "sounds": [(5.0, 40.0)]}], [[(0.0, 2.0)]], [(0.0, 5.0)])
+    assert [x["lead"] for x in found["leads"]] == ["voice", "music", "sound", "silence"]
+    assert found["leads"][0]["start"] == 0 and found["leads"][-1]["end"] == 10.0
+    said = p.report(found)
+    json.dumps(said)
+    assert said["empty"] and all(isinstance(x, dict) for x in said["empty"])  # Firestore stores no list in a list
+
+
+def test_a_place_sounds_as_its_notes_say():
+    scenes = [{"shot_ids": ["A"], "ambience": {"key": "k", "place": "meadow", "time": "morning"}},
+              {"shot_ids": ["B"], "ambience": {"key": "q", "place": "bedroom", "time": "morning"}}]
+    told = p.places_of(_doc(("A", "바람 소리와 새소리", []), ("B", "나린의 목소리", [])), scenes)
+    assert list(told) == ["k"] and "wind" in told["k"] and "birdsong" in told["k"] and "No music" in told["k"]
+
+
+def test_a_clip_s_sound_is_raised_from_its_first_moment_and_never_over_a_line():
+    for since in (2.0 + 1e-9, 2.0, 2.0 - 1e-9):
+        steps = rc4_final_mix.lifted([(0.0, -3.0)], [(since, 3.0 + 1e-9, 9.0)], [], 6.0)
+        assert [rc4_final_mix.gain_at(steps, t) for t in (1.0, 2.0, 2.9, 3.1)] == [-3.0, 6.0, 6.0, -3.0]
+    steps = rc4_final_mix.lifted([(0.0, -3.0)], [(2.0, 4.0, 9.0)], [(2.5, 5.0)], 6.0)
+    assert rc4_final_mix.gain_at(steps, 2.1) == 6.0 and rc4_final_mix.gain_at(steps, 2.6) == rc4_final_mix.gain_at(steps, 4.5) == -3.0
+    assert rc4_final_mix.lifted([(0.0, 1.0)], [], [], 5.0) == [(0.0, 1.0)]
+
+
+def test_a_made_sound_lies_at_its_own_level():
+    layer = video_cut.SoundLayer("x", 0.0, 1.0, 0.7, kind="made", level=-2.0)
+    rows = [(i / 10, -20.0) for i in range(1, 20)]
+    assert rc4_final_mix.layer_gain(layer, rows, -16.0) == 2.0
+    assert rc4_final_mix.layer_gain(video_cut.SoundLayer("x", 0.0, 1.0, 0.7, kind="effect"), rows, -16.0) == -4.0
+
+
+def test_a_made_sound_begins_where_its_file_does():
+    assert rc4_clip_sounds.onset([-90.0] * 20 + [-15.0] * 5) == pytest.approx(0.38)
+    assert rc4_clip_sounds.onset([]) == rc4_clip_sounds.onset([-120.0] * 9) == 0.0
+    assert rc4_clip_sounds.parse_motion("\n".join(f"lavfi.signalstats.YDIF={x}" for x in (0, 3, 6, 1, 1))) == [3.0, 1.0]
+
+
+def test_the_check_of_a_clip_is_asked_when_and_its_answer_is_no_finding():
+    asked = p.questions(_doc(("A", NOTE, [])), "A")
+    assert asked == [{"kind": "door_slam", "what": "a door slammed shut hard"}]
+    items = rc3_visual_qa.with_sound_questions([], "A", asked)
+    said = {"answers": [{"id": items[0]["id"], "answer": "no"}]}
+    assert rc3_visual_qa.judge(items, said) == {"level": "ok", "findings": [], "asked": 0, "passed": 0, "unsure": 0, "unanswered": 0}
+    check = {"items": items, "answers": [{"id": items[0]["id"], "answer": "yes", "seconds": 2.3}]}
+    assert rc3_visual_qa.event_times(check, "sound") == {"A~door_slam": 2.3} and rc3_visual_qa.event_times(check) == {}
+
+
+def _gap(a, b):
+    return {"shot": "x", "start": a, "end": b, "all": False, "out": 0.8, "in": 1.0}
+
+
+def test_several_short_silences_never_become_one_very_long_one():
+    parts = [{"start": 0.0, "end": 60.0, "asked": False}]
+    asked = [_gap(10, 15), _gap(21, 28), _gap(33, 36)]
+    assert [(g["start"], g["end"]) for g in music._whole(asked, parts, 60.0)] == [(10, 36)]
+    assert [(g["start"], g["end"]) for g in music._broken(asked, parts, 60.0, 15.0)] == [(10, 15), (21, 36)]
+    assert music._broken([_gap(10, 40)], parts, 60.0, 15.0) == music._whole([_gap(10, 40)], parts, 60.0)  # one a note asks for stays
+
+
+# --- in the cut -------------------------------------------------------------------------------------------------------
+
+
+def _astats(levels):
+    return "\n".join(f"lavfi.astats.Overall.RMS_level={x}" for x in levels)
+
+
+def _clip(**more):
+    return video_cut.CutClip(**{"path": "/t/a.mp4", "source_duration": 5.0, "has_audio": True, "trim_in": 1.0, "trim_out": 5.0,
+                                "level_steps": [(0.0, -4.0)], **more})
+
+
+SHOT = {"shotId": "A", "videoKey": "k/a", "dialogueTiming": [], "visualQa": {
+    "items": [{"id": "s1", "kind": "sound", "event": "A~door_slam", "ask_only": True}], "answers": [{"id": "s1", "answer": "yes", "seconds": 3.0}]}}
+
+
+@pytest.fixture
+def cut(monkeypatch):
+    from app.workers.handlers import rc3_cut_generation as handler
+
+    class Runs:
+        async def get_direction(self, *ids):
+            return _doc(("A", "문이 쾅 닫힌다.", []))
+
+        async def get_run(self, *ids):
+            return {}
+
+    async def stderr(args):
+        if "signalstats" in " ".join(args):
+            return "\n".join("signalstats.YDIF=5.0" for _ in range(120))
+        return _astats(handler.levels)
+
+    monkeypatch.setattr(handler, "_ffmpeg_stderr", stderr)
+    handler.levels = _levels(5, (3.0, 3.5, -30.0))
+    handler.runs = Runs()
+    yield handler
+    del handler.levels, handler.runs
+
+
+@pytest.mark.asyncio
+async def test_a_clip_is_read_as_the_film_plays_it(cut):
+    own = await cut._as_played({"shot_id": "A"}, _clip(), SHOT, {})
+    assert own["asked"] == {"door_slam": 2.0} and own["sounds"][0][0] == pytest.approx(2.0)
+    assert own["levels"][int(2.2 / p.LEVEL_STEP_SEC)] == -34.0 and len(own["levels"]) == 200 and set(own["motion"]) == {5.0}
+    assert "asked" not in await cut._as_played({"shot_id": "A", "video_key": "k/older"}, _clip(), SHOT, {})
+    assert await cut._as_played({"shot_id": "A"}, _clip(volume=0), SHOT, {}) == {"muted": True}
+
+
+async def _planned(cut, clip):
+    items = [{"shot_id": "A", "video_key": "k/a"}]
+    found = await cut._sound_plan(cut.runs, ("P", "R", "D", "S", "V"), items, [clip], {"A": SHOT}, None, "P", None)
+    return found, cut._lifted(found, items, [clip], {"A": SHOT})[0]
+
+
+@pytest.mark.asyncio
+async def test_the_door_the_clip_has_is_made_clear_where_it_sounds(cut):
+    found, clip = await _planned(cut, _clip())
+    assert [(c["do"], c["start"]) for c in found["cues"]] == [("lift", 2.0)]
+    more = found["cues"][0]["liftDb"]
+    assert more == p.LIFT_MAX and rc4_final_mix.gain_at(clip.level_steps, 3.1) == -4.0 + more
+    assert rc4_final_mix.gain_at(clip.level_steps, 2.5) == rc4_final_mix.gain_at(clip.level_steps, 4.5) == -4.0
+
+
+@pytest.mark.asyncio
+async def test_a_clip_without_the_door_gets_one_at_the_second_its_check_gave(cut):
+    cut.levels = _levels(5)
+    found, clip = await _planned(cut, _clip())
+    assert [(m["start"], m["kind"]) for m in p.to_make(found)] == [(2.0, "door_slam")] and clip == _clip()
+
+
+@pytest.mark.asyncio
+async def test_a_plan_that_cannot_be_read_leaves_the_sounds_as_they_were(cut):
+    cut.runs = None
+    assert await cut._sound_plan(cut.runs, ("P", "R", "D", "S", "V"), [{"shot_id": "A"}], [_clip()], {}, None, "P", None) is None
+
+
+@pytest.mark.asyncio
+async def test_a_made_sound_is_bought_once_and_one_that_fails_costs_the_film_nothing(monkeypatch, tmp_path):
+    from app.workers.handlers import rc3_sound as sound
+
+    bought, booked = [], []
+
+    async def none(key):
+        return None
+
+    async def render(prompt, key, seconds=2.0):
+        if "slap" in prompt:
+            raise RuntimeError("refused")
+        bought.append((prompt, seconds))
+        return b"x"
+
+    async def upload(*a, **k):
+        return "u"
+
+    async def book(job, provider, cost, **k):
+        booked.append(cost)
+
+    monkeypatch.setattr(sound, "_cached", none)
+    monkeypatch.setattr(sound, "render_foley", render)
+    monkeypatch.setattr(sound.s3, "upload_binary_object", upload)
+    monkeypatch.setattr(sound, "book_rc3_cost", book)
+    monkeypatch.setattr(sound.cost_ledger, "job_record", lambda *a, **k: None)
+    monkeypatch.setattr(sound, "ledger_scope", lambda record: __import__("contextlib").nullcontext())
+    monkeypatch.setattr(sound.get_settings(), "elevenlabs_api_key", "test")
+    door = {"prompt": "a door", "seconds": 2.0, "start": 1.0, "length": 2.0, "level": -2.0, "kind": "door_slam", "fade": 0.005, "fade_out": 0.4}
+    layers, report = await sound.lay_sound(job=None, project_id="P", plan=None, shot_ids=["A"], durations=[9.0], tmpdir=str(tmp_path), effects=[
+        door, {**door, "start": 5.0}, {**door, "kind": "slap", "prompt": "a slap"}])
+    assert bought == [("a door", 2.0)] and booked == [2.0 * sound.get_settings().rc3_sound_effect_usd_per_sec]
+    assert [(x.start, x.kind, x.level) for x in layers] == [(1.0, "made", -2.0), (5.0, "made", -2.0)]
+    assert report["effects"] == 2 and report["effectErrors"][0]["kind"] == "slap"
+
+
+@pytest.mark.parametrize("off", ["rc4_sound_plan_enabled", "rc4_final_mix_enabled", "rc4_music_sections_enabled", "rc3_sound_bed_enabled"])
+def test_the_plan_acts_only_with_what_lays_it(monkeypatch, off):
+    from app.workers.handlers import rc3_cut_generation as handler
+
+    for name in ("rc4_sound_plan_enabled", "rc4_final_mix_enabled", "rc4_story_music_enabled", "rc4_music_sections_enabled", "rc3_sound_bed_enabled",
+                 "rc3_scene_graph_enabled"):
+        monkeypatch.setattr(handler.get_settings(), name, True)
+    assert handler._plan_on()
+    monkeypatch.setattr(handler.get_settings(), off, False)
+    assert not handler._plan_on()

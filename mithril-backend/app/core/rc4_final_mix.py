@@ -164,6 +164,22 @@ def gain_at(steps: Steps, second: float) -> float:
     return next((db for since, db in reversed(steps) if since <= second), steps[0][1] if steps else 0.0)
 
 
+def lifted(steps: Steps, windows: list[tuple[float, float, float]], lines: list[Window], end: float) -> Steps:
+    """``steps`` with the clip's own sounds made clear: ``(start, end, dB)`` in seconds of its file, where nobody speaks."""
+    clear: list[tuple[float, float, float]] = []
+    for a, b, more in windows:
+        parts = [(a - LINE_RAMP, b)]
+        for s, e in lines:
+            s, e = s - LINE_RAMP, e + LINE_EDGE
+            parts = [p for x, y in parts for p in ((x, min(y, s)), (max(x, e), y)) if p[1] - p[0] > 1e-3]
+        clear += [(round(max(x, 0.0), 3), round(min(y, end), 3), more) for x, y in parts if more > 0 and y > 0 and x < end]
+    if not clear:
+        return steps
+    marks = sorted({0.0, *(max(at, 0.0) for at, _ in steps), *(t for x, y, _ in clear for t in (x, y))})
+    out = [(t, round(gain_at(steps, t) + max((more for x, y, more in clear if x <= t < y), default=0.0), 2)) for t in marks]
+    return [x for i, x in enumerate(out) if not i or x[1] != out[i - 1][1]]
+
+
 def carried(layers: list[video_cut.SoundLayer], clips: list[video_cut.CutClip]) -> list[video_cut.SoundLayer]:
     """The J and L cuts: a line laid over the clip beside it keeps the gain it has in its own."""
     steps = {c.path: c.level_steps for c in clips}
@@ -264,7 +280,7 @@ def layer_gain(layer: video_cut.SoundLayer, rows: list[tuple[float, float]], tar
     if layer.loop:
         level, wanted = loudness(rows), PLACE + (ROOM_TONE if layer.kind == "room" else 0.0)
     else:
-        level, wanted = loudest(rows, [(layer.source_start, layer.source_start + layer.length)]), EFFECT
+        level, wanted = loudest(rows, [(layer.source_start, layer.source_start + layer.length)]), EFFECT if layer.level is None else layer.level
     return None if level is None else _bound(target + wanted - level, LAYER_GAIN_MAX)
 
 

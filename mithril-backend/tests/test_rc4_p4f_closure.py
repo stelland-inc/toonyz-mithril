@@ -191,6 +191,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::process_rc3_clip": (CONSUMER, None, "clip worker"),
     W + "rc3_clip_generation.py::_remake_once": (CONSUMER, None, "the clip worker's own make, once more (2026-12-21)"),
     W + "rc3_cut_generation.py::_lay_sound": (CONSUMER, None, "sound plan; ships the cut unmixed on failure (P4-C)"),
+    W + "rc3_cut_generation.py::_sound_plan": (CONSUMER, None, "effects of events; none on failure, and _lay_sound then says so (P4-C)"),
     W + "rc3_cut_generation.py::_with_space": (CONSUMER, None, "vocal space"),
     W + "rc3_cut_generation.py::process_rc3_cut": (CONSUMER, None, "cut worker"),
     W + "rc3_direction_generation.py::_ledger_conflicts": (CONSUMER, None, "ledger contradictions; a stamped "

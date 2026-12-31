@@ -842,6 +842,8 @@ class SoundLayer:
     pan: float = 0.0
     # What it is where the last mix needs to know (rc4_final_mix): "line" is a voice carried over a cut.
     kind: str | None = None
+    # Its loudest moment, LU from the film's loudness, where the sound plan says (rc4_sound_plan); None: rc4_final_mix.EFFECT.
+    level: float | None = None
 
 
 def sound_mix_args(

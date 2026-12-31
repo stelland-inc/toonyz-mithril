@@ -2,7 +2,7 @@
 
 A sound note says "the door hits his shoe and the music stops". When that is lies in the clip, not in the order of the note's
 words, and the clip check names it to about a second. The clip's own sound has it to a frame: the level jumps. ffmpeg only,
-no model. Pure: no I/O, no settings."""
+no model. The sound plan (``rc4_sound_plan``) reads the level itself too, and how much the picture moves. Pure: no I/O, no settings."""
 
 from __future__ import annotations
 
@@ -14,6 +14,9 @@ RISE_DB = 12.0  # a jump over what was heard just before it
 HEARD_DB = -42.0  # softer than this is no moment
 BEFORE_SEC = 0.3
 APART_SEC = 0.25
+
+MOTION_STEP_SEC = 0.125
+ONSET_DB = 20.0
 
 Sound = tuple[float, float]  # (second, how far the level jumps in dB)
 
@@ -30,6 +33,26 @@ def parse_levels(stderr: str) -> list[float]:
     """The level of every ``STEP_SEC`` of the file, in dB."""
     return [-120.0 if x == "-inf" else max(float(x), -120.0)
             for x in re.findall(r"astats\.Overall\.RMS_level=(-inf|-?\d+(?:\.\d+)?)", stderr)]
+
+
+def motion_args(path: str) -> list[str]:
+    """How much the picture changes from frame to frame, 24 times a second."""
+    return ["-hide_banner", "-nostats", "-i", path, "-an", "-vf",
+            "fps=24,scale=160:90,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YDIF", "-f", "null", "-"]
+
+
+def parse_motion(stderr: str) -> list[float]:
+    """The change of every ``MOTION_STEP_SEC``: the mean of three frames, 0 to 255."""
+    found = [float(x) for x in re.findall(r"signalstats\.YDIF=(\d+(?:\.\d+)?)", stderr)]
+    return [round(sum(found[i:i + 3]) / len(found[i:i + 3]), 2) for i in range(0, len(found), 3)]
+
+
+def onset(levels: list[float]) -> float:
+    """Where a made sound begins in its file: the first moment within ``ONSET_DB`` of its loudest."""
+    if not levels or max(levels) <= -100:
+        return 0.0
+    first = next(i for i, x in enumerate(levels) if x >= max(levels) - ONSET_DB)
+    return round(max(first - 1, 0) * STEP_SEC, 2)
 
 
 def sudden(levels: list[float]) -> list[Sound]:

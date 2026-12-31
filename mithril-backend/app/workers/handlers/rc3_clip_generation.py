@@ -78,6 +78,7 @@ from app.core import (
     rc4_clip_joins,
     rc4_clip_review_words,
     rc4_clip_story,
+    rc4_sound_plan,
     rc4_close_look,
     rc4_end_picture,
     rc4_fact_gate,
@@ -928,6 +929,9 @@ async def _check_clip(
         if settings.rc4_story_in_clips_enabled:
             items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id, spoken, part)
             items = rc4_approved_acting.questions(items, direction_doc, shot_id)
+        if settings.rc4_sound_plan_enabled:
+            # Owner, 2026-12-31: when each blow the shot is to sound of happens; asked in this same call, never a finding.
+            items = rc3_visual_qa.with_sound_questions(items, shot_id, rc4_sound_plan.questions(direction_doc, shot_id))
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]

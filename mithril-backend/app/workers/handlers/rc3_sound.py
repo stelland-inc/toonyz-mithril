@@ -76,11 +76,11 @@ async def render_bed(prompt: str, api_key: str) -> bytes:
     )
 
 
-async def render_foley(prompt: str, api_key: str) -> bytes:
+async def render_foley(prompt: str, api_key: str, seconds: float = FOLEY_SEC) -> bytes:
     """Batch 17: one short, non-looping effect for a timed event."""
     return await _post(
         "/sound-generation",
-        {"text": prompt, "duration_seconds": FOLEY_SEC, "loop": False, "prompt_influence": 0.6, "model_id": sound_model()},
+        {"text": prompt, "duration_seconds": seconds, "loop": False, "prompt_influence": 0.6, "model_id": sound_model()},
         api_key,
     )
 
@@ -122,13 +122,16 @@ async def lay_sound(
     pieces: list[dict[str, Any]] | None = None,
     silent: list[dict[str, Any]] | None = None,
     shared: list[str] | None = None,
+    places: dict[str, str] | None = None,
+    effects: list[dict[str, Any]] | None = None,
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
 
     ``music=False``: the #1044 music bed owns the cut's music (#1057), so no music cue is rendered, paid or laid.
     ``pieces``: the music read from the story (``rc4_story_music``), in place of the plan's cues. ``silent``: where the
     story says the sound stops: the pieces stop there, and the ambience too where the whole background does. ``shared``:
-    the pieces are sections of the story (``rc4_music_sections``), and this is what they have in common.
+    the pieces are sections of the story (``rc4_music_sections``), and this is what they have in common. ``places``: what a
+    place is asked for by its bed's key, and ``effects``: the sounds to make (``rc4_sound_plan.made``), in place of the Foley cues.
 
     Returns the layers for ``video_cut.sound_mix_args`` and the report stored on the cut:
     beds, music cues, how many files were rendered or reused, and the estimated cost.
@@ -139,6 +142,8 @@ async def lay_sound(
     api_key = settings.elevenlabs_api_key or ""
     laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates,
                                     own_effects=own_effects, bed_lead=bed_lead)
+    if effects is not None:
+        laid = {**laid, "foley": [], "beds": [{**bed, "prompt": (places or {}).get(bed["key"], bed["prompt"])} for bed in laid["beds"]]}
     skipped_music = 0
     if pieces is not None:
         laid = {**laid, "music": pieces}
@@ -168,6 +173,9 @@ async def lay_sound(
             if kind == "bed":
                 data = await render_bed(prompt, api_key)
                 cost = BED_SEC * settings.rc3_sound_effect_usd_per_sec
+            elif kind == "effect":
+                data = await render_foley(prompt, api_key, length)
+                cost = length * settings.rc3_sound_effect_usd_per_sec
             elif kind == "foley":
                 data = await render_foley(prompt, api_key)
                 cost = FOLEY_SEC * settings.rc3_sound_effect_usd_per_sec
@@ -231,8 +239,17 @@ async def lay_sound(
         layers.append(
             video_cut.SoundLayer(path, cue["start"], length, video_cut.FOLEY_VOLUME, fade=video_cut.FOLEY_FADE_SEC, kind="effect")
         )
+    for cue in effects or []:
+        try:
+            path = await fetch("effect", cue["prompt"], cue["seconds"])
+        except Exception as exc:  # one sound that cannot be made never costs the film its others
+            report.setdefault("effectErrors", []).append({"kind": cue["kind"], "error": str(exc)[:200]})
+            continue
+        layers.append(video_cut.SoundLayer(path, cue["start"], min(cue["length"], max(0.1, total - cue["start"])), video_cut.FOLEY_VOLUME,
+                                           fade=cue["fade"], fade_out=cue["fade_out"], kind="made", level=cue["level"]))
+    if effects is not None:
+        report["effects"] = sum(x.kind == "made" for x in layers)
     return layers, report
-
 
 
 VOCAL_SEC = 1.6

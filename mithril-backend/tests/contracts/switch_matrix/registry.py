@@ -627,6 +627,9 @@ SWITCHES: tuple[S, ...] = (
       "or after a long silence if another kind of music is wanted there", needs=("rc4_music_sections_enabled",)),
     S("rc4_final_mix_enabled", "C", "Owner 2026-12-31: the cut's last mix: every line measured and brought to one loudness, the "
       "music, the place and the effects a set distance under the voices, and the film at one target whoever made its music"),
+    S("rc4_sound_plan_enabled", "C", "Owner 2026-12-31: one plan of what is heard: the sounds a note or an action names are found in "
+      "the finished clip and made clear, or made where the clip is silent; the clip check is asked when a blow happens",
+      needs=("rc4_final_mix_enabled", "rc4_music_sections_enabled", "rc3_sound_bed_enabled")),
     S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
       "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",),
       interacts=(*_DRAWN_WITH_THE_PLAN, "rc4_shot_agreement_enabled")),
@@ -913,6 +916,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Owner 2026-12-31: read only by the final cut's worker, which the matrix does not drive. Off and on:
     # tests/test_rc4_final_mix.py.
     "rc4_final_mix_enabled",
+    # Owner 2026-12-31: read by the final cut's worker, and by the check of a finished clip, whose questions the matrix does not
+    # drive. Off and on: tests/test_rc4_sound_plan.py.
+    "rc4_sound_plan_enabled",
     # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
     # Off and on: tests/test_rc4_first_viewer.py.
     "rc4_first_viewer_enabled",

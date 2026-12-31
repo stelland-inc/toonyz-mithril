@@ -40,6 +40,7 @@ from app.core import rc4_clip_joins
 from app.core import rc4_story_music as base
 
 VERSION = "rc4.music.v3"
+LONGEST_QUIET_SEC, MIN_BACK_SEC = 15.0, 5.0  # with the sound plan: no longer without music than the first, if it may come back for the second
 MIN_FREE_SEC = 8.0  # music no note asks for, between two silences
 MIN_ASKED_SEC = 1.5
 MIN_SECTION_SEC = 6.0
@@ -403,12 +404,14 @@ def line_times(timing: list[dict[str, Any]] | None, trim_in: float = 0.0, rate: 
 
 def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, overrides: dict[str, Any] | None,
           shot_ids: list[str], durations: list[float], lines: list[list[tuple[float, float]]] | None = None,
-          project_id: str = "", songs: bool = False, heard: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+          project_id: str = "", songs: bool = False, heard: list[dict[str, Any]] | None = None,
+          longest: float | None = None) -> dict[str, Any] | None:
     """The music of a cut whose clips are ``shot_ids``, each on screen for its seconds, ``lines[i]`` when somebody speaks in
     it: ``{pieces, silent, identity}``. ``pieces`` as ``rc4_story_music.pieces`` gives them (one, or more where the cut is
     longer than the provider makes; with ``songs`` one per kind of music, each with its own ``identity``), ``silent``:
     ``[{shot, start, end, all, out, in}]`` in the cut's seconds. ``heard[i]``: ``{moments, sounds}`` of that clip, in its
-    seconds on screen. None when the Direction does not say how tense its scenes are."""
+    seconds on screen. ``longest``: a silence longer than this, which no single note asks for, is broken where the music is
+    not asked to be away. None when the Direction does not say how tense its scenes are."""
     doc = direction_doc or {}
     if not base.notes(doc) or not shot_ids:
         return None
@@ -492,7 +495,7 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
     if not parts:
         return None
     parts[0]["start"] = 0.0
-    silent = _whole(silent, parts, total)
+    silent = _whole(silent, parts, total) if longest is None else _broken(silent, parts, total, longest)
     sections = _sections(parts, silent)
     if not sections:
         return {"pieces": [], "silent": silent, "identity": []}
@@ -500,7 +503,25 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
     return {"pieces": _songs(sections, total, project_id) if songs else _pieces(sections, total), "silent": silent, "identity": shared}
 
 
-def _whole(silent: list[dict[str, Any]], parts: list[dict[str, Any]], total: float) -> list[dict[str, Any]]:
+def _broken(silent: list[dict[str, Any]], parts: list[dict[str, Any]], total: float, longest: float) -> list[dict[str, Any]]:
+    """``_whole``, but where several short silences became one longer than ``longest`` the music comes back in the longest stretch
+    between two of them, if that is long enough to hear."""
+    kept: set[float] = set()
+    while True:
+        out = _whole(silent, parts, total, kept)
+        free = []
+        for gap in (g for g in out if g["end"] - g["start"] > longest):
+            since = None
+            for own in sorted((g for g in silent if gap["start"] - 1e-6 <= g["start"] < gap["end"]), key=lambda g: g["start"]):
+                if since is not None and own["start"] - since >= MIN_BACK_SEC and own["start"] not in kept:
+                    free.append((own["start"] - since, own["start"]))
+                since = max(since or 0.0, own["end"])
+        if not free:
+            return out
+        kept.add(max(free)[1])
+
+
+def _whole(silent: list[dict[str, Any]], parts: list[dict[str, Any]], total: float, kept: set[float] | None = None) -> list[dict[str, Any]]:
     """The silences of the cut: those that touch become one, and a short stretch between two (or before the first) that no
     note asked for is silent too."""
     out: list[dict[str, Any]] = []
@@ -508,7 +529,7 @@ def _whole(silent: list[dict[str, Any]], parts: list[dict[str, Any]], total: flo
         since = out[-1]["end"] if out else 0.0
         between = gap["start"] - since
         wanted = any(p["asked"] and p["end"] > since + 1e-6 and p["start"] < gap["start"] - 1e-6 for p in parts)
-        if between < (MIN_ASKED_SEC if wanted else MIN_FREE_SEC) and (out or between > 1e-6):
+        if gap["start"] not in (kept or ()) and between < (MIN_ASKED_SEC if wanted else MIN_FREE_SEC) and (out or between > 1e-6):
             if out:
                 # The sound of the place comes back between them: only the music stays away.
                 out[-1] = {**out[-1], "end": max(out[-1]["end"], gap["end"]), "in": gap["in"],

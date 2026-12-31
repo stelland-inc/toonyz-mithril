@@ -1995,6 +1995,14 @@ class Settings(BaseSettings):
     # of rc4_cut_audio_joins_enabled and of the two older loudness passes; if it fails, those do it. ffmpeg only, no model
     # call. Off: byte-identical (tests/test_rc4_final_mix.py).
     rc4_final_mix_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_sound_plan.py): one plan of what is heard. The sounds a shot's approved note or action names
+    # (a clap, a slammed door, a collision, footsteps, cloth) are found and timed in the finished clip: one the clip has is
+    # made clear, one it does not have is made (ElevenLabs sound effect, 2 s each, at most 2 in a shot and 12 in a cut, cached),
+    # a blow whose moment is not known is left out and reported. A place sounds as its notes say. Music steps back for a blow, and
+    # comes back once in more than 15 s without any where no note asks for the silence. The check of a finished clip is asked, in
+    # the call it already makes, when each blow happens. Needs rc4_final_mix_enabled, rc4_music_sections_enabled and
+    # rc3_sound_bed_enabled. Off: byte-identical (tests/test_rc4_sound_plan.py).
+    rc4_sound_plan_enabled: bool = False
     # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
     # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
     # with the approved story; the cut then says which scenes and moments came through and at which second the story
