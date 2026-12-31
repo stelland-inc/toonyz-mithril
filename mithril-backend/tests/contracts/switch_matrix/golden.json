@@ -133890,15 +133890,15 @@
   },
   "rc3_voice_bible_enabled": {
    "changed": {
-    "video_request.voiced.call00.s3": "8a3113a90c16fde424a4d3d49c76d03df8010622b83ae92ced2c3ea22303bb2a",
-    "video_request.voiced.call01.tts": "10661db0b94ef3d5a783bbe987fa001909c8bd9b358b09089a611e5b3a40c224",
-    "video_request.voiced.call02.s3": "98b9e5586c00fd528d27347a8edfef16b2299b44841c1e6bf39f34ba69ae1f12",
-    "video_request.voiced.call03.s3": "97b14d5905e3c63931b707d2e1329c45eeb8f08fae91297ea25482bd32bd900b",
-    "video_request.voiced.call04.tts": "901c45a7fe38aba88577199b3ac542c75c28a61f9dff5c3e37dd82819089f7ab",
-    "video_request.voiced.call05.s3": "0235b4a653651d97a75ee274ab4a1689813744ce8824d2f5efd2ace90eb9f862",
-    "video_request.voiced.call06.s3": "6d56c194faec2659cc48d5a4009fdec4b80f17728c25e899dc0f705fcbaf9cae",
-    "video_request.voiced.call07.tts": "7977d614802878b91fd88dbe85d21ebcb3fdc3c2d332d1daeb73dc531e0eb6d3",
-    "video_request.voiced.call08.s3": "1bafb805cef120daf92fbc02efd2088979fa55052d35129dbd71b08495a1ddfd"
+    "video_request.voiced.call00.s3": "38268e07d450191c1df0bba5e70aef4e5721b0cfc3a7a678fd996432f621b66f",
+    "video_request.voiced.call01.tts": "7c25536259e38d958a4968aab45ba2c649ab771a4b130cad1728c171153224a7",
+    "video_request.voiced.call02.s3": "5baeee9e787eac3d39eabd832f982d4896939b36dbd95c81dc9f9d0baed9fe00",
+    "video_request.voiced.call03.s3": "adb1d820f061737cc8e0826446d85d78672f9b9f3141b229c208ef4aabba22ab",
+    "video_request.voiced.call04.tts": "3af5c8ed20c95197af469fb350263a3b1a613a0799aaefd057e2282e9456917d",
+    "video_request.voiced.call05.s3": "3dfe275e3b57fe7d131ebe5e746bdf54ef197765b6c2fc15b02d89e6347ecb6d",
+    "video_request.voiced.call06.s3": "a33a655d2b1def977263beacc49645263a95bb1bcee69c96f225497c886bb5d2",
+    "video_request.voiced.call07.tts": "4da997e5f2894610a4d132256c8d722de12f88b5fc72ae70380f9a7e4a95d62c",
+    "video_request.voiced.call08.s3": "a2ac041b5efbbd2dd5097abd6f5a2ce4d41182b5057f9a400966aa066fcf6ba2"
    },
    "refused": null,
    "set": {

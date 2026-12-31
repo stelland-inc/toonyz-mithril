@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core import rc3_voices
 from app.core import voice_assignment as va
 
 FIXTURE = Path(__file__).parent / "fixtures" / "voice_assignment_parity.json"
@@ -26,12 +27,13 @@ def test_matches_the_typescript_hash(case):
     assert va.assign_voice_to_character(case["id"]) == case["voiceId"]
 
 
-def test_pool_is_the_same_ten_voices_in_the_same_order():
-    assert [v["id"] for v in va.DEFAULT_VOICE_POOL][:2] == [
-        "21m00Tcm4TlvDq8ikWAM",
-        "29vD33N1CtxCmqQRPOHJ",
-    ]
-    assert len(va.DEFAULT_VOICE_POOL) == 10
+def test_the_pool_is_the_korean_list_without_its_narrator():
+    listed = rc3_voices.character_voices()
+    assert [(v["id"], v["name"], v["gender"], v["group"]) for v in va.DEFAULT_VOICE_POOL] == [
+        (v["id"], v["name"], v["gender"], v["group"]) for v in listed]
+    assert len(va.DEFAULT_VOICE_POOL) == 12
+    assert rc3_voices.NARRATOR_VOICE_ID not in {v["id"] for v in va.DEFAULT_VOICE_POOL}
+    assert not set(va.RETIRED_VOICES) & {v["id"] for v in va.DEFAULT_VOICE_POOL}
 
 
 def test_env_pool_override_and_malformed_fallback(monkeypatch):
@@ -50,10 +52,13 @@ def test_voice_for_speaker_skips_unknown_and_empty():
     assert va.voice_for_speaker("  ") is None
 
 
+ELISA = va.voice_for_speaker("C_ELISA_PRESENT")
+
+
 def test_voice_for_speaker_override_wins_then_hash():
-    assert va.voice_for_speaker("C_ELISA_PRESENT") == "CYw3kZ02Hs0563khs1Fj"
+    assert ELISA in {v["id"] for v in va.DEFAULT_VOICE_POOL if v["group"] != "older"}
     assert va.voice_for_speaker("C_ELISA_PRESENT", {"C_ELISA_PRESENT": "mine"}) == "mine"
-    assert va.voice_for_speaker("C_ELISA_PRESENT", {"C_LEON_PRESENT": "mine"}) == "CYw3kZ02Hs0563khs1Fj"
+    assert va.voice_for_speaker("C_ELISA_PRESENT", {"C_LEON_PRESENT": "mine"}) == ELISA
 
 
 def test_era_variants_get_their_own_voice_for_now():
@@ -101,9 +106,9 @@ def test_gendered_pick_is_deterministic():
     )
 
 
-def test_unknown_or_missing_gender_is_exactly_the_old_pick():
+def test_unknown_or_missing_gender_picks_from_both():
     for gender in (None, "", "other"):
-        assert va.voice_for_speaker("C_ELISA_PRESENT", gender=gender) == "CYw3kZ02Hs0563khs1Fj"
+        assert va.voice_for_speaker("C_ELISA_PRESENT", gender=gender) == ELISA
 
 
 def test_override_still_beats_gender():
@@ -118,3 +123,48 @@ def test_a_pool_without_gender_data_behaves_as_before():
 
 def test_unknown_speaker_still_skips_with_a_gender():
     assert va.voice_for_speaker("?", gender="female") is None
+
+
+# ---- age (owner 2026-12-31) ---------------------------------------------------------------
+
+GROUP = {v["id"]: v["group"] for v in va.DEFAULT_VOICE_POOL}
+NAMES = ["은호", "나린", "Elisa", "Leon", "민서", "Guard", "할머니", "C_X"]
+
+
+@pytest.mark.parametrize("gender", ["female", "male"])
+@pytest.mark.parametrize(("age", "group"), [
+    ("young_child", "young"), ("pre_teen", "young"), ("teenager", "young"), ("young_adult", "young"),
+    ("middle_aged", "middle"), ("elderly", "older")])
+def test_every_name_gets_a_voice_of_its_gender_and_age(gender, age, group):
+    for name in NAMES:
+        for voice in (va.pick_voice(name, gender, set(), age=age), va.voice_for_speaker(name, gender=gender, age=age)):
+            assert GROUP[voice] == group
+            assert voice in (FEMALE if gender == "female" else MALE)
+
+
+@pytest.mark.parametrize("age", [None, "", "ancient"])
+def test_an_unknown_age_never_gets_an_old_voice(age):
+    for name in NAMES:
+        for gender in ("female", "male", None):
+            assert GROUP[va.pick_voice(name, gender, set(), age=age)] != "older"
+            assert GROUP[va.voice_for_speaker(name, gender=gender, age=age)] != "older"
+
+
+def test_people_of_one_age_share_no_voice_while_the_gender_has_one_left():
+    used: set[str] = set()
+    groups = []
+    for i in range(len(MALE)):
+        voice = va.pick_voice(f"남자 {i}", "male", used, age="young_adult")
+        assert voice in MALE and voice not in used
+        used.add(voice)
+        groups.append(GROUP[voice])
+    assert groups == sorted(groups, key=["young", "middle", "older"].index)  # the nearest age group first
+    assert GROUP[va.pick_voice("하나 더", "male", used, age="young_adult")] == "young"  # all taken: a shared young one
+
+
+def test_the_old_premades_are_retired_unless_this_server_offers_them(monkeypatch):
+    assert va.is_retired_voice("29vD33N1CtxCmqQRPOHJ")
+    assert not va.is_retired_voice(va.DEFAULT_VOICE_POOL[0]["id"])
+    assert not va.is_retired_voice("a-designed-voice") and not va.is_retired_voice(None)
+    monkeypatch.setenv("ELEVENLABS_VOICE_POOL", json.dumps([{"id": "29vD33N1CtxCmqQRPOHJ", "name": "Drew"}]))
+    assert not va.is_retired_voice("29vD33N1CtxCmqQRPOHJ")

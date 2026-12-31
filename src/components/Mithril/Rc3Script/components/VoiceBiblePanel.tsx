@@ -6,7 +6,7 @@ import { Button, Field, Input, NativeSelect, Textarea } from "@/ui";
 import { Disclosure, FieldGroup, FormActions, StatusPill, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
-import { TTS_VOICES } from "@/utils/voiceAssignment";
+import { TTS_VOICES, retiredVoiceName } from "@/utils/voiceAssignment";
 import {
   callVoiceBible,
   isRc3VoiceDesignEnabled,
@@ -16,7 +16,7 @@ import {
   type VoiceBibleBody,
 } from "@/lib/rc3/rc3VoiceBible";
 import { subscribeToRc3VoiceBible, type Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
-import { groupVoiceProfiles, mayNotFitAge, stageKey, type VoiceGroup } from "@/lib/rc3/voiceStages";
+import { VOICE_GROUP_KEYS, groupVoiceProfiles, mayNotFitAge, stageKey, usesRetiredVoice, type VoiceGroup } from "@/lib/rc3/voiceStages";
 import { step3LanguageName } from "../utils/step3Names";
 
 /** The traits the PD writes; they drive Voice Design and, later, the QA rubric. */
@@ -53,6 +53,7 @@ export function useVoiceBibleActions(projectId: string) {
   const explain = (err: unknown): string => {
     if (err instanceof VoiceBibleError && err.code === "shared_voice") return t("rc3_voice_bible_shared_voice");
     if (err instanceof VoiceBibleError && err.code === "description_length") return t("rc3_voice_bible_describe_more");
+    if (err instanceof VoiceBibleError && err.code === "retired_voice") return t("rc3_voice_retired_note");
     if (err instanceof VoiceBibleError && err.code === "child_needs_designed_voice") return t("rc3_voice_bible_child_voice");
     if (err instanceof VoiceBibleError && err.code === "design_blocked") return t("rc3_voice_bible_design_blocked");
     if (err instanceof VoiceBibleError && err.code === "voice_limit") return t("rc3_voice_bible_voice_limit");
@@ -310,6 +311,12 @@ export function ProfileRow({
   const voices = TTS_VOICES.filter((v) => !gender || !v.gender || v.gender === gender);
   const voiceId = profile.voice?.providerVoiceId ?? "";
   const known = voices.some((v) => v.id === voiceId);
+  const retired = usesRetiredVoice(profile);
+  /** A voice not in the list: an old one by its name, any other by a word. */
+  const unlisted = (id: string) => {
+    const name = retiredVoiceName(id);
+    return name ? interpolate(t("rc3_voice_retired_option"), { name }) : t("rc3_voice_unlisted");
+  };
   const isApproved = profile.status === "approved";
   const savedExpressiveness = (EXPRESSIVENESS.find((e) => e.value === profile.voice?.expressiveness)?.value ??
     "natural") as Expressiveness;
@@ -369,12 +376,12 @@ export function ProfileRow({
           {!known && (
             <option value={voiceId}>
               {/* Step 3 raw-ID follow-up (I2): a voice not in the list by a word, never its ID; its value is unchanged. */}
-              {profile.voice?.origin === "designed" ? t("rc3_voice_bible_designed_voice") : voiceId ? t("rc3_voice_unlisted") : "-"}
+              {profile.voice?.origin === "designed" ? t("rc3_voice_bible_designed_voice") : voiceId ? unlisted(voiceId) : "-"}
             </option>
           )}
           {voices.map((v) => (
             <option key={v.id} value={v.id}>
-              {v.name}
+              {v.name}{v.group ? ` · ${t(VOICE_GROUP_KEYS[v.group])}` : ""}
             </option>
           ))}
         </NativeSelect>
@@ -389,7 +396,7 @@ export function ProfileRow({
             variant="secondary"
             size="sm"
             data-testid={`voice-approve-${key}`}
-            disabled={locked || !voiceId}
+            disabled={locked || !voiceId || retired}
             onClick={() => void run(profile.docId, "approve", { docId: profile.docId })}
           >
             <Check aria-hidden />
@@ -398,6 +405,11 @@ export function ProfileRow({
         )}
       </div>
 
+      {retired && (
+        <p className="text-[12px] leading-snug text-status-draft" data-testid={`voice-retired-${key}`}>
+          {t("rc3_voice_retired_note")}
+        </p>
+      )}
       {ageMark && (
         <p className="text-[12px] leading-snug text-status-draft" data-testid={`voice-age-mark-${key}`}>
           {t("rc3_voice_stage_fit")}
@@ -552,12 +564,12 @@ export function ProfileRow({
                         }
                       >
                         <option value={voiceId}>{t("rc3_voice_bible_main_voice")}</option>
-                        {own && !voices.some((v) => v.id === own) && <option value={own}>{t("rc3_voice_unlisted")}</option>}
+                        {own && !voices.some((v) => v.id === own) && <option value={own}>{unlisted(own)}</option>}
                         {voices
                           .filter((v) => v.id !== voiceId)
                           .map((v) => (
                             <option key={v.id} value={v.id}>
-                              {v.name}
+                              {v.name}{v.group ? ` · ${t(VOICE_GROUP_KEYS[v.group])}` : ""}
                             </option>
                           ))}
                       </NativeSelect>

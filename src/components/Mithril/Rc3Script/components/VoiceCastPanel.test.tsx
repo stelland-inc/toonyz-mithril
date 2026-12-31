@@ -66,4 +66,15 @@ describe('VoiceCastPanel (batch 11)', () => {
     const { container } = show();
     expect(container.textContent).toBe('');
   });
+
+  it('names and marks an old voice that is no longer offered (owner 2026-12-31)', () => {
+    mockSubscribe.mockImplementation((_p: string, _s: string | null, cb: (c: unknown[]) => void) => {
+      cb([{ ...cast[0], voiceId: '29vD33N1CtxCmqQRPOHJ' }]);
+      return () => {};
+    });
+    show();
+    const select = screen.getByTestId('voice-cast-Eunho') as HTMLSelectElement;
+    expect(select.selectedOptions[0].textContent).toBe(interpolate(t('rc3_voice_retired_option'), { name: 'Drew' }));
+    expect(screen.getByTestId('voice-cast-retired-Eunho').textContent).toBe(t('rc3_voice_cast_retired_note'));
+  });
 });

@@ -452,7 +452,7 @@ _PATCHED = (
     "enqueue_clip", "enqueue_frame", "get_id_converter_service", "get_job_metrics", "get_db", "get_redis", "_get_redis",
     # #1033 R8: once per process per UTC day, the first dialogue job starts a background health check of the listed
     # voices (logged only). Which configuration would carry it depends on test order and the date, so it is held off.
-    "maybe_check_voices",
+    "maybe_check_voices", "maybe_check_used_voice",
     # S3 reads (the TTS cache, dialogue audio): a recording fake that answers "no such key" (review M-2).
     "get_s3_client",
     # ElevenLabs TTS: recorded as a request ("tts"); answers one second of silence as WAV.
@@ -515,6 +515,7 @@ def fakes(rec: Recorder, runs: FakeRuns, job: Any) -> Iterator[None]:
         "get_redis": no_redis,
         "_get_redis": no_redis,
         "maybe_check_voices": lambda *a, **k: False,
+        "maybe_check_used_voice": lambda *a, **k: False,
         "get_s3_client": lambda *a, **k: _FakeS3(rec),
         "synthesize_dialogue": tts,
         "_get_object_or_none": s3_miss,

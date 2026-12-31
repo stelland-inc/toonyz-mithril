@@ -17,6 +17,7 @@ Offline and $0: every provider, store and media call is faked.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import textwrap
 from types import SimpleNamespace
@@ -235,12 +236,13 @@ async def test_listed_voice_hashes_with_the_approved_gender(monkeypatch):
     async def context(project_id):
         return {"C_EUNHO": "female"}, {}, {}
 
-    def voice_for_speaker(ref, gender=None):
+    def voice_for_speaker(ref, gender=None, age=None):
         seen.append(gender)
         return f"v-{gender}"
 
     monkeypatch.setattr(rc3_lipsync, "read_voice_context", context)
     monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", voice_for_speaker)
+    monkeypatch.setattr(rc3_lipsync, "glossary_age", lambda project_id, speaker: asyncio.sleep(0))
     assert await rc3_lipsync.listed_voice("p", "C_EUNHO") == "v-female"
     with V.use(EUNHO_MALE):
         assert await rc3_lipsync.listed_voice("p", "C_EUNHO") == "v-male"
@@ -274,7 +276,7 @@ async def test_a_new_draft_takes_the_record_gender(monkeypatch):
     wire(monkeypatch, store, glossary=EUNHO_UNKNOWN, masters=[])
     picked = []
 
-    def pick_voice(name, gender, used):
+    def pick_voice(name, gender, used, age=None):
         picked.append(gender)
         return f"pool-{gender}"
 
@@ -289,7 +291,7 @@ async def test_without_facts_a_new_draft_is_as_before(monkeypatch):
     store = Store()
     wire(monkeypatch, store, glossary=EUNHO_UNKNOWN, masters=[])
     picked = []
-    monkeypatch.setattr(rc3_voices, "pick_voice", lambda name, gender, used: picked.append(gender) or "pool")
+    monkeypatch.setattr(rc3_voices, "pick_voice", lambda name, gender, used, age=None: picked.append(gender) or "pool")
     await rc3_voices.resolve("p1", "C_EUNHO")
     assert picked == [None] and "genderPresentation" not in store.by_key("name:은호").get("traits", {})
 
@@ -608,7 +610,7 @@ async def test_h1_gate_verdict_equals_the_native_verdict(monkeypatch, approved):
 async def test_m2_a_draft_made_inside_a_job_takes_the_record_gender(monkeypatch):
     store = Store()
     wire(monkeypatch, store, glossary=EUNHO_UNKNOWN, masters=[])
-    monkeypatch.setattr(rc3_voices, "pick_voice", lambda name, gender, used: f"pool-{gender}")
+    monkeypatch.setattr(rc3_voices, "pick_voice", lambda name, gender, used, age=None: f"pool-{gender}")
     with V.use(EUNHO_MALE):
         choice = await rc3_voices.resolve("p1", "C_EUNHO")  # no explicit facts: the gate's drafts call it this way
     assert choice.voice_id == "pool-male" and store.by_key("name:은호")["traits"]["genderPresentation"] == "male"

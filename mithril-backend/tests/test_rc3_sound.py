@@ -269,7 +269,7 @@ async def test_the_elevenlabs_requests(monkeypatch):
                         "prompt_influence": 0.5, "model_id": "eleven_text_to_sound_v3"}
     assert music_url.endswith("/v1/music")
     assert music_body == {"prompt": "tense strings", "music_length_ms": 12000, "force_instrumental": True,
-                          "model_id": "music_v1"}
+                          "model_id": "music_v2_5"}
     with pytest.raises(RuntimeError, match="401"):
         await rc3_sound.render_bed("bad", "k")
     assert rc3_sound.music_length(1.2) == 3 and rc3_sound.music_length(10.01) == 11

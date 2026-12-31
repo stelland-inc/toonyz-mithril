@@ -27,6 +27,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from app.core.voice_pool import is_retired_voice
+
 KEY_MASTER = "master:"
 KEY_NAME = "name:"
 # VS-1: the suffix of a stage profile's key.
@@ -185,6 +187,11 @@ def entity_gender(entity: dict[str, Any] | None, speaker: str | None = None) -> 
         if gender in ("female", "male"):
             return gender
     return None
+
+
+def entity_age(entity: dict[str, Any] | None) -> str | None:
+    """The life stage one voice for the whole character is chosen for: the oldest known, the present-day person."""
+    return next(iter(reversed(stages(entity))), None)
 
 
 def match_master(name: str, masters: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -391,6 +398,13 @@ def needs_designed_voice(profile: dict[str, Any]) -> bool:
     return is_child(profile) and (profile.get("voice") or {}).get("origin") == ORIGIN_PREMADE
 
 
+def uses_retired_voice(profile: dict[str, Any]) -> bool:
+    """The profile speaks, in its main voice or one language's, with one of the old premades."""
+    own = [(profile.get("voice") or {}).get("providerVoiceId"),
+           *((entry or {}).get("voiceId") for entry in (profile.get("languageVoices") or {}).values())]
+    return any(is_retired_voice(voice) for voice in own)
+
+
 def approve(
     profile: dict[str, Any], others: list[dict[str, Any]], *, by: str, at: str, child_voice: bool = False
 ) -> dict[str, Any]:
@@ -399,6 +413,8 @@ def approve(
         raise Refused("no_voice", "The profile has no voice")
     if profile.get("status") == APPROVED:
         raise Refused("already_approved", "The profile is already approved")
+    if uses_retired_voice(profile):
+        raise Refused("retired_voice", "This is an old voice ElevenLabs has retired. Pick another voice, then approve it")
     if child_voice and needs_designed_voice(profile):
         raise Refused(
             "child_needs_designed_voice",

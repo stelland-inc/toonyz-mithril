@@ -3710,6 +3710,9 @@ rc3_identity_colour_pink,분홍색,,pink
 rc3_identity_colour_grey,회색,,grey
 rc3_identity_colour_gold,금색,,gold
 rc3_voice_unlisted,목록에 없는 목소리,,A voice not in the list
+rc3_voice_retired_option,{name} (제공이 끝난 목소리),,{name} (no longer offered)
+rc3_voice_retired_note,"제공이 끝난 예전 목소리예요. 새 목소리를 고른 뒤 승인해 주세요.",,"This is an old voice that is no longer offered. Pick a new voice, then approve it."
+rc3_voice_cast_retired_note,"제공이 끝난 예전 목소리예요. 새 목소리를 골라 주세요.",,"This is an old voice that is no longer offered. Pick a new voice."
 rc3_voice_language_zh,중국어,,Chinese
 rc3_bg_views_description_placeholder,영어로 입력하세요 (예: The hallway outside the apartment door),,The hallway outside the apartment door
 rc3_sheets_look_suggestion_title,외모와 관계없어 보이는 부분,,Parts that may not be about the look,,,,,,
@@ -4191,6 +4194,7 @@ rc3_audio_qa_silence,"{value}%가 무음",,"{value}% silent"
 rc3_audio_qa_loudness,"음량 {value} LUFS (목표 {target})",,"loudness {value} LUFS (target {target})"
 rc3_audio_qa_truncation,"마지막 단어가 끝나기 {value}초 전에 끝남",,"last word ends {value} s before the end"
 rc3_audio_qa_intelligibility,발음 명료도: 오류율 {value},,speech clarity: {value} error rate,,,,,,
+rc3_audio_qa_mouth,"목소리가 입 모양과 {value}초 어긋남",,"the voice is {value} s off the mouth"
 rc3_video_revoice,"대사만 다시 녹음",,"Re-voice the line"
 rc3_video_revoice_queued,"다시 녹음 대기 중",,"Re-voice queued"
 rc3_video_revoice_running,"다시 녹음 중",,"Re-voicing"

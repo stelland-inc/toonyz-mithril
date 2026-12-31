@@ -6,7 +6,8 @@ import { NativeSelect } from "@/ui";
 import { Disclosure } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { TTS_VOICES } from "@/utils/voiceAssignment";
+import { VOICE_GROUP_KEYS } from "@/lib/rc3/voiceStages";
+import { TTS_VOICES, retiredVoiceName } from "@/utils/voiceAssignment";
 import {
   setRc3CastVoice,
   subscribeToRc3VoiceCast,
@@ -65,6 +66,7 @@ export function VoiceCastPanel({
           {cast.map((entry) => {
             const voices = TTS_VOICES.filter((v) => !entry.gender || !v.gender || v.gender === entry.gender);
             const known = voices.some((v) => v.id === entry.voiceId);
+            const retired = retiredVoiceName(entry.voiceId);
             return (
               <li
                 key={entry.key}
@@ -86,13 +88,22 @@ export function VoiceCastPanel({
                   onChange={(e) => void pick(entry, e.target.value)}
                 >
                   {/* Step 3 raw-ID follow-up (I2): a voice not in the list by a word, never its ID; its value is unchanged. */}
-                  {!known && <option value={entry.voiceId}>{t("rc3_voice_unlisted")}</option>}
+                  {!known && (
+                    <option value={entry.voiceId}>
+                      {retired ? interpolate(t("rc3_voice_retired_option"), { name: retired }) : t("rc3_voice_unlisted")}
+                    </option>
+                  )}
                   {voices.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.name}
+                      {v.name}{v.group ? ` · ${t(VOICE_GROUP_KEYS[v.group])}` : ""}
                     </option>
                   ))}
                 </NativeSelect>
+                {retired && (
+                  <p className="w-full text-[12px] leading-snug text-status-draft" data-testid={`voice-cast-retired-${entry.identity}`}>
+                    {t("rc3_voice_cast_retired_note")}
+                  </p>
+                )}
               </li>
             );
           })}

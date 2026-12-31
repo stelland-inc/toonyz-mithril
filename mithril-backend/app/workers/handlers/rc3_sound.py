@@ -30,7 +30,7 @@ ELEVENLABS_API = "https://api.elevenlabs.io/v1"
 def sound_model() -> str:
     """Audio V0: a setting; eleven_text_to_sound_v2 is removed on 2027-03-01."""
     return get_settings().rc3_sound_model
-MUSIC_MODEL = "music_v1"
+MUSIC_MODEL = rc4_story_music.MODEL  # music_v1 is removed on 2027-01-31
 BED_SEC = 20.0
 FOLEY_SEC = 2.0
 MUSIC_MIN_SEC = 3

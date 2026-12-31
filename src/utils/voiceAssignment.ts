@@ -1,28 +1,35 @@
+import { RC3_VOICES, type Rc3VoiceGroup } from '@/lib/rc3/voices';
+
 export interface TtsVoiceOption {
   id: string;
   name: string;
   // Optional display metadata — absent for env-overridden custom pools.
   gender?: 'male' | 'female';
+  group?: Rc3VoiceGroup;
 }
 
 export type TtsVoice = string;
 
-// Public, well-known ElevenLabs premade voice IDs — used only when
-// ELEVENLABS_VOICE_POOL is not set. Real deployments should override via
-// env JSON (or later, a Firestore config doc) so the pool can grow or swap
-// in cloned voice IDs without a code deploy.
-const DEFAULT_VOICE_POOL: TtsVoiceOption[] = [
-  { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel', gender: 'female' },
-  { id: '29vD33N1CtxCmqQRPOHJ', name: 'Drew', gender: 'male' },
-  { id: '2EiwWnXFnvU5JabPnv8n', name: 'Clyde', gender: 'male' },
-  { id: 'AZnzlk1XvdvUeBnXmlld', name: 'Domi', gender: 'female' },
-  { id: 'CYw3kZ02Hs0563khs1Fj', name: 'Dave', gender: 'male' },
-  { id: 'D38z5RcWu1voky8WS1ja', name: 'Fin', gender: 'male' },
-  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella', gender: 'female' },
-  { id: 'ErXwobaYiN019PkySvjV', name: 'Antoni', gender: 'male' },
-  { id: 'MF3mGyEYCl7XYWbV9V6O', name: 'Elli', gender: 'female' },
-  { id: 'TxGEqnHWrfWFTfGW9XjX', name: 'Josh', gender: 'male' },
-];
+// The character voices of the vetted Korean list, in its order: the backend's pool (voice_assignment.py) is the same.
+// Until 2026-12-31 this was ten old English premades, which ElevenLabs has retired. ELEVENLABS_VOICE_POOL still
+// replaces the whole pool.
+const DEFAULT_VOICE_POOL: TtsVoiceOption[] = RC3_VOICES.filter((v) => !v.narrator).map(
+  ({ id, name, gender, group }) => ({ id, name, gender, group })
+);
+
+/** The old pool, by voice ID: offered to nobody, only named where a stored choice still is one. */
+export const RETIRED_VOICES: Readonly<Record<string, string>> = {
+  '21m00Tcm4TlvDq8ikWAM': 'Rachel',
+  '29vD33N1CtxCmqQRPOHJ': 'Drew',
+  '2EiwWnXFnvU5JabPnv8n': 'Clyde',
+  'AZnzlk1XvdvUeBnXmlld': 'Domi',
+  'CYw3kZ02Hs0563khs1Fj': 'Dave',
+  'D38z5RcWu1voky8WS1ja': 'Fin',
+  'EXAVITQu4vr4xnSDxMaL': 'Bella',
+  'ErXwobaYiN019PkySvjV': 'Antoni',
+  'MF3mGyEYCl7XYWbV9V6O': 'Elli',
+  'TxGEqnHWrfWFTfGW9XjX': 'Josh',
+};
 
 function loadVoicePool(): TtsVoiceOption[] {
   const raw =
@@ -53,6 +60,12 @@ function loadVoicePool(): TtsVoiceOption[] {
 
 /** Curated ElevenLabs voice pool, sourced from ELEVENLABS_VOICE_POOL config. */
 export const TTS_VOICES: TtsVoiceOption[] = loadVoicePool();
+
+/** The old voice's name when `voiceId` is a retired one the pool no longer offers; else null. */
+export function retiredVoiceName(voiceId: string | null | undefined): string | null {
+  if (!voiceId || TTS_VOICES.some((v) => v.id === voiceId)) return null;
+  return RETIRED_VOICES[voiceId] ?? null;
+}
 
 /**
  * Deterministically assign a voice to a character based on their ID.

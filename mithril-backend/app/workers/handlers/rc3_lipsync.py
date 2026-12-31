@@ -50,6 +50,7 @@ from app.core import (
     rc4_voice_sync,
     speech_language,
     story_identity,
+    voice_bible,
 )
 from app.core.rc3_script import UNKNOWN_SPEAKER
 from app.core.rc3_voices import NARRATOR_VOICE_ID
@@ -268,13 +269,15 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
     a voice; a new identity gets the first voice of its gender the cast does not use yet.
     """
     try:
-        doc = await get_id_converter_service().get_data(project_id)
-        identity = glossary_identities((doc or {}).get("glossary")).get(speaker) or speaker
+        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+        identity = glossary_identities(glossary).get(speaker) or speaker
         runs = get_rc3_run_service()
         cast = await runs.list_cast_voices(project_id)
         if identity in cast:
             return cast[identity]
-        choice = pick_voice(identity, gender, set(cast.values()))
+        # One voice for every age of the character: the one of its present day, the oldest age the glossary knows.
+        age = voice_bible.entity_age(voice_bible.entity_for(glossary, speaker))
+        choice = pick_voice(identity, gender, set(cast.values()), age=age)
         return await runs.claim_cast_voice(project_id, identity, choice, gender)
     except Exception:
         logger.warning("[RC3-LIPSYNC] could not cast a series voice for %s", speaker, exc_info=True)
@@ -478,6 +481,15 @@ async def choose_voice(
     project_id: str, speaker: str, gender: str | None, hashed: str,
     acknowledged: dict[str, Any] | None = None,
 ) -> tuple[str, dict | None]:
+    """The voice that speaks for ``speaker`` and its profile (``_choose_voice``), checked in the background."""
+    voice_id, profile = await _choose_voice(project_id, speaker, gender, hashed, acknowledged)
+    maybe_check_used_voice(voice_id, speaker)
+    return voice_id, profile
+
+
+async def _choose_voice(
+    project_id: str, speaker: str, gender: str | None, hashed: str, acknowledged: dict[str, Any] | None,
+) -> tuple[str, dict | None]:
     """Audio V1: the Voice Bible's voice and profile with its gate, else the batch 8 cast with
     that gate, else the hashed voice. A Bible error falls through to the next choice.
 
@@ -660,6 +672,34 @@ def maybe_check_voices(now: datetime | None = None) -> bool:
     return True
 
 
+_used_voice_checks: dict[str, str] = {}
+
+
+async def _run_used_voice_check(api_key: str, voice_id: str, speaker: str) -> None:
+    try:
+        problems = await rc3_voices.check_voices(api_key, [(voice_id, f"{speaker}'s voice ({voice_id})")])
+    except Exception:
+        logger.warning("[RC3-VOICES] the check of %s failed to run", voice_id, exc_info=True)
+        return
+    for problem in problems:
+        logger.warning("[RC3-VOICES] unhealthy voice in use: %s", problem)
+
+
+def maybe_check_used_voice(voice_id: str | None, speaker: str, now: datetime | None = None) -> bool:
+    """The list's daily check never saw a voice outside the list (a designed one, an old premade, a PD's own), nor a job
+    of the RC4 path. Each voice a line is about to use is checked once per UTC day and worker, in the background, and a
+    missing, redirected or ending one is logged. Returns True when a check was started."""
+    api_key = get_settings().elevenlabs_api_key
+    day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
+    if not api_key or not voice_id or _used_voice_checks.get(voice_id) == day:
+        return False
+    _used_voice_checks[voice_id] = day
+    task = asyncio.get_running_loop().create_task(_run_used_voice_check(api_key, voice_id, speaker))
+    _voice_check_tasks.add(task)
+    task.add_done_callback(_voice_check_tasks.discard)
+    return True
+
+
 async def read_voice_context(project_id: str) -> tuple[dict, dict, dict]:
     """What picks a speaker's voice, each read once and fail-open (#1033): the glossary genders
     and descriptions, the character props' descriptions (``name`` = variant ID) and the PD's
@@ -687,6 +727,16 @@ async def read_voice_context(project_id: str) -> tuple[dict, dict, dict]:
     return genders, {**glossary_text, **prop_text}, picks
 
 
+async def glossary_age(project_id: str, speaker: str) -> str | None:
+    """The speaker's life stage in the project glossary, or None (fail-open: any error or gap)."""
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        return voice_bible.stage_of(voice_bible.entity_for((doc or {}).get("glossary"), speaker), speaker)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the glossary age of %s", speaker, exc_info=True)
+        return None
+
+
 async def listed_voice(project_id: str, speaker: str) -> str | None:
     """Merge 2026-11-24: the RC4 audio paths' starting voice, the #1033 way (the PD's pick, else the automatic
     voice from the RC3 list), in place of the retired pool. ``None`` for an unknown speaker, as before; the Voice
@@ -695,12 +745,14 @@ async def listed_voice(project_id: str, speaker: str) -> str | None:
     if not ref or ref == UNKNOWN_SPEAKER:
         return None
     genders, descriptions, picks = await read_voice_context(project_id)
-    # Owner decision 2026-11-24 (merge of integration/rc4-redesign): the PD's #1033 pick when it is a listed voice,
-    # else integration/rc4-redesign's voice pool, as before the merge.
+    # The PD's #1033 pick when it is a listed voice, else the pool's voice of the speaker's gender and age. The pool is
+    # the same Korean list (owner, 2026-12-31; the old premades of the 2026-11-24 merge decision are retired).
     pick = (picks or {}).get(ref)
     if pick and any(v["id"] == pick for v in rc3_voices.character_voices()):
         return pick
-    return voice_for_speaker(ref, gender=rc4_record_voice.gender_of(ref, genders.get(ref)))  # CC-7: approved first
+    # CC-7: the approved Step 3 gender and age first.
+    age = (rc4_record_voice.of(ref) or {}).get("ageCategory") or await glossary_age(project_id, ref)
+    return voice_for_speaker(ref, gender=rc4_record_voice.gender_of(ref, genders.get(ref)), age=age)
 
 
 async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:

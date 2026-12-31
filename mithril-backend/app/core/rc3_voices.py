@@ -112,7 +112,14 @@ CHECK_TIMEOUT_SECONDS = 20.0
 
 
 async def check_rc3_voices(api_key: str, client: httpx.AsyncClient | None = None) -> list[str]:
-    """Problems with the listed voices, one line each; empty when all thirteen are healthy.
+    """Problems with the listed voices, one line each; empty when all thirteen are healthy (``check_voices``)."""
+    return await check_voices(api_key, [(v["id"], f"{v['name']} ({v['id']})") for v in load_voices()], client)
+
+
+async def check_voices(
+    api_key: str, voices: list[tuple[str, str]], client: httpx.AsyncClient | None = None
+) -> list[str]:
+    """Problems with ``(voice ID, label)`` voices, one line each.
 
     ``GET /v1/voices/{id}`` per voice. A problem is: the voice is missing (404), it resolves to a
     different ``voice_id`` (a retired voice redirects), it has ``disable_at_unix`` set (ElevenLabs
@@ -122,11 +129,10 @@ async def check_rc3_voices(api_key: str, client: httpx.AsyncClient | None = None
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=CHECK_TIMEOUT_SECONDS)
     try:
-        for voice in load_voices():
-            label = f"{voice['name']} ({voice['id']})"
+        for voice_id, label in voices:
             try:
                 response = await http.get(
-                    ELEVENLABS_VOICE_URL.format(voice_id=voice["id"]),
+                    ELEVENLABS_VOICE_URL.format(voice_id=voice_id),
                     headers={"xi-api-key": api_key},
                 )
             except httpx.HTTPError as exc:
@@ -139,7 +145,7 @@ async def check_rc3_voices(api_key: str, client: httpx.AsyncClient | None = None
                 problems.append(f"{label}: check failed: HTTP {response.status_code}")
                 continue
             body = response.json()
-            if body.get("voice_id") != voice["id"]:
+            if body.get("voice_id") != voice_id:
                 problems.append(f"{label}: redirects to {body.get('voice_id')}")
             elif body.get("disable_at_unix"):
                 problems.append(f"{label}: ElevenLabs removes it at unix {body['disable_at_unix']}")

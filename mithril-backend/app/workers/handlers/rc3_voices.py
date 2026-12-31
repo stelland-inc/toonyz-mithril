@@ -2,7 +2,7 @@
 
 ``resolve`` gives a speaker's profile voice, creating a **draft** profile when the character has
 none. The draft's voice comes from the batch 8 cast, else the series master's ``voiceId``
-(Pipeline A), else the pool, avoiding voices the Bible already uses. Nothing is approved here.
+(Pipeline A), unless that is a retired premade, else the pool by gender and age, avoiding voices the Bible already uses. Nothing is approved here.
 Any error returns None, and the caller falls back to the voice it would have used before.
 
 VS (owner decisions VS-1..VS-9, 2026-11-19), with ``rc3_voice_stages_enabled``: a speaker of a staged
@@ -41,7 +41,7 @@ from app.core import rc3_script_characters as script_characters
 from app.core import rc3_step3_access as step3_access
 from app.core import rc4_record_voice, voice_bible
 from app.core.series_link import match_checked_series
-from app.core.voice_assignment import pick_voice
+from app.core.voice_assignment import is_retired_voice, pick_voice
 from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.tts import ELEVENLABS_V3_MODEL_ID
 
@@ -163,13 +163,17 @@ async def ensure_profile(
     named_ok = not split or (stage is not None and stage == voice_bible.stages(entity)[-1])
     if cast is None:
         cast = await _cast(project_id)
-    if named_ok and cast.get(name):
+    # A retired premade never seeds a new draft; a profile that already has one keeps it, marked, for the PD to change.
+    if named_ok and cast.get(name) and not is_retired_voice(cast[name]):
         voice_id, source = cast[name], voice_bible.SOURCE_CAST
-    elif named_ok and master and master.get("voiceId"):
+    elif named_ok and master and master.get("voiceId") and not is_retired_voice(master["voiceId"]):
         voice_id, source = master["voiceId"], voice_bible.SOURCE_MASTER
     else:
         used = voice_bible.used_voices(profiles) | set(cast.values())
-        voice_id, source = pick_voice(name, gender, used), voice_bible.SOURCE_POOL
+        # The approved Step 3 age before the glossary's; a character of several ages with one voice gets its present day's.
+        approved_age = None if voice_bible.staged(entity) else (rc4_record_voice.of(speaker) or {}).get("ageCategory")
+        age = stage or approved_age or voice_bible.entity_age(entity)
+        voice_id, source = pick_voice(name, gender, used, age=age), voice_bible.SOURCE_POOL
     if stage is not None:
         variants: list[str] | None = voice_bible.stage_variants(entity, stage)
     elif split:
