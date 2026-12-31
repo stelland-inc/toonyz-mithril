@@ -147,7 +147,7 @@ WARM = ("moved", "longing", "romance", "calm")
 MOMENT = "shock"  # a moment, not a song: it leads one only where nothing else is felt
 
 # How strongly a feeling is played. The tension of the scene says how much, never what kind.
-AMOUNT = {1: "very small and quiet", 2: "small and light", 3: "held back, with something growing under it", 4: "strong"}
+AMOUNT = {1: "very small and quiet", 2: "small and light", 3: "held back, with something growing under it", 4: "intense"}
 _WHAT_A_NOTE_NAMES = (  # a style read from an approved note, and the forbidden words it takes back
     (re.compile(r"percussion|drum"), re.compile(r"drum|percussion|march", re.I)),
     (re.compile(r"brass"), re.compile(r"brass", re.I)), (re.compile(r"piano"), re.compile(r"piano", re.I)),
