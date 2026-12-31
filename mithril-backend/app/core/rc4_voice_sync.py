@@ -267,6 +267,31 @@ def _off_mouth(group: list[Any], segment: dict, said: list[dict], starts: dict[i
     return max(0.0, -min(errors, default=0.0)), max(0.0, max(errors, default=0.0))
 
 
+def _skips(a: list[Any], b: list[Any], left_out: list[float]) -> bool:
+    """Whether the take says a word between two groups that no piece plays."""
+    return any(float(a[0][-1]["end"]) - 1e-9 <= t < float(b[0][0]["start"]) + 1e-9 for t in left_out)
+
+
+def _whole_phrases(groups: list[list[Any]], said: list[dict], every: list[dict], even: tuple[float, float],
+                   starts: dict[int, float], left_out: list[float]) -> list[list[Any]]:
+    """The groups with every phrase (no pause of the mouth, no word left out) as one piece, where its paces differ by more
+    than ``JUMP``, one pace strains the voice no more than the worst of them, and keeps each word within ``even``."""
+    segments = _pieces_of(groups, said, every)
+    ends = [i for i in range(1, len(groups)) if _skips(groups[i - 1], groups[i], left_out)
+            or float(said[groups[i][1]]["start"]) - float(said[groups[i - 1][2]]["end"]) > PHRASE_GAP_S]
+    out: list[list[Any]] = []
+    for a, b in zip([0, *ends], [*ends, len(groups)], strict=True):
+        phrase, tempos = groups[a:b], [float(s["tempo"]) for s in segments[a:b]]
+        if len(phrase) > 1 and min(tempos) > 0 and max(tempos) / min(tempos) > JUMP:
+            joined = [[w for g in phrase for w in g[0]], phrase[0][1], max(g[2] for g in phrase)]
+            piece = _pieces_of([*groups[:a], joined, *groups[b:]], said, every)[a]
+            early, late = _off_mouth(joined, piece, said, starts)
+            if early <= even[0] and late <= even[1] and _strain(piece["tempo"]) <= max(map(_strain, tempos)) + 1e-6:
+                phrase = [joined]
+        out += phrase
+    return out
+
+
 def steady(groups: list[list[Any]], said: list[dict], every: list[dict], even: tuple[float, float] | None = None) -> list[list[Any]]:
     """The groups with a word that would be played much too fast or slow joined to the word beside it (3-7, 2026-12-31).
 
@@ -278,12 +303,16 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict], even: t
     joined over a pause of the mouth, nor over a take word left out.
 
     ``even`` (owner review of 3-1, 2027-01-01: "not clean, as if too fast"): words whose paces differ by more than ``JUMP``
-    share one too, as long as no word is further from its mouth than ``even`` (seconds early, late). 3-1 was five pieces at 1.23, 1.0, 1.27, 1.05 and 1.41 in 1.4 s; one pace
-    of 1.3 is 0.1 s from the mouth at most and is one voice."""
+    share one too, as long as no word is further from its mouth than ``even`` (seconds early, late). 3-1 was five pieces
+    at 1.23, 1.0, 1.27, 1.05 and 1.41 in 1.4 s; one pace of 1.3 is 0.1 s from the mouth at most and is one voice. A whole
+    phrase is tried first: joined two by two, 3-1 made again stopped at five paces from 1.21 to 1.0, one word being too
+    far on the way, though one pace of 1.11 keeps every word within the same distance."""
     groups = [list(g) for g in groups]
     starts = {id(g[0][0]): float(said[g[1]]["start"]) for g in groups}
     played = {id(w) for g in groups for w in g[0]}
     left_out = [float(w["start"]) for w in every if id(w) not in played]
+    if even:
+        groups = _whole_phrases(groups, said, every, even, starts, left_out)
     while len(groups) > 1:
         segments = _pieces_of(groups, said, every)
         broken = [not TEMPO_MIN <= s["tempo"] <= TEMPO_MAX for s in segments]
@@ -296,7 +325,7 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict], even: t
             jumps = jump > math.log(JUMP)
             if (worst <= 0 and not jumps) or float(said[b[1]]["start"]) - float(said[a[2]]["end"]) > PHRASE_GAP_S:
                 continue
-            if any(float(a[0][-1]["end"]) - 1e-9 <= t < float(b[0][0]["start"]) + 1e-9 for t in left_out):
+            if _skips(a, b, left_out):
                 continue
             joined = [[*a[0], *b[0]], a[1], max(a[2], b[2])]
             piece = _pieces_of([*groups[:i], joined, *groups[i + 2:]], said, every)[i]

@@ -286,3 +286,16 @@ async def test_a_re_voiced_line_keeps_one_pace_only_with_the_switch(monkeypatch,
     take = rc3_lipsync.LineAudio(audio=b"mp3", words=TAKE_31)
     assert await clips._line_on_mouth(take, LINE_31, HEARD_31, 4.0, str(tmp_path), Media(), attempt)
     assert laid == [1 if on else 5] and ("laid" in attempt) is on
+
+
+def test_a_whole_phrase_is_tried_before_its_pairs():
+    """3-1 made again at 6 s (2027-01-01): five paces from 1.21 to 1.0, though one pace of 1.11 fits every word."""
+    take = _w(("아니,", 0.26, 0.52), ("왜", 0.8, 0.9), ("남의", 1.06, 1.24), ("집", 1.3, 1.38), ("문", 1.52, 1.58),
+                  ("앞에", 1.72, 1.82), ("서", 1.88, 1.98), ("있-", 2.04, 2.08))
+    mouth = _w(("아니,", 4.42, 4.62), ("왜", 4.8, 4.9), ("남의", 5.12, 5.24), ("집", 5.3, 5.38), ("문", 5.52, 5.58),
+                   ("앞에", 5.72, 5.82), ("서", 5.88, 5.98), ("있-", 6.02, 6.06))
+    pieces = [s for s in vs.even_segments(take, mouth, even=True) if not s.get("breath")]
+    assert len(pieces) == 1 and 1.05 < pieces[0]["tempo"] < 1.2
+    late = [w["start"] - m["start"] for w, m in zip(vs.warped_words(take, pieces), mouth, strict=True)]
+    assert -vs.CHECKED[0] - 0.001 <= min(late) and max(late) <= vs.CHECKED[1] + 0.001
+    assert len(vs.even_segments(take, mouth)) > 1  # the switch off: as before
