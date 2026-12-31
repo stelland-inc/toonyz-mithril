@@ -1297,7 +1297,8 @@ def _sections(direction_doc: dict[str, Any] | None, run_doc: dict[str, Any], req
              for item, clip in zip(requested, cut_clips, strict=True)]
     return rc4_music_sections.score(direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
                                     [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
-                                    lines, project_id=project_id)
+                                    lines, project_id=project_id,
+                                    **({"songs": True} if get_settings().rc4_music_songs_enabled else {}))
 
 
 def _silences(direction_doc: dict[str, Any] | None, requested: list[dict[str, Any]],

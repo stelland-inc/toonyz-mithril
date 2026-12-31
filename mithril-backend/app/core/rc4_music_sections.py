@@ -16,6 +16,9 @@ asked for a peak over nine shots in a row. Here a shot's sound note is read as w
 - The peak is where the Direction says a moment must land (``reading.must_land``); before it the tension rises, after it it
   holds back. A faint music under a peak stays faint.
 - Every section has the same key, tempo and leading instrument, so it is one score.
+- Or (``songs``; owner, 2026-12-31: "there is only one music and it does not follow the scenes"; ``rc4_music_songs_enabled``)
+  the cut has several pieces: a new one begins where the place or time changes, or after a long silence, if the music wanted
+  there is of another kind. Each has its own tempo, mode and instrument; the key note stays the project's.
 
 Pure: no I/O, no settings, no model call. Nobody's words are rewritten; a note that says nothing of the music leaves it to the
 tension and to what the scene's own reading says.
@@ -326,10 +329,10 @@ def line_times(timing: list[dict[str, Any]] | None, trim_in: float = 0.0, rate: 
 
 def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, overrides: dict[str, Any] | None,
           shot_ids: list[str], durations: list[float], lines: list[list[tuple[float, float]]] | None = None,
-          project_id: str = "") -> dict[str, Any] | None:
+          project_id: str = "", songs: bool = False) -> dict[str, Any] | None:
     """The music of a cut whose clips are ``shot_ids``, each on screen for its seconds, ``lines[i]`` when somebody speaks in
     it: ``{pieces, silent, identity}``. ``pieces`` as ``rc4_story_music.pieces`` gives them (one, or more where the cut is
-    longer than the provider makes), ``silent``: ``[{shot, start, end, all, out, in}]`` in the cut's seconds. None when the
+    longer than the provider makes; with ``songs`` one per kind of music, each with its own ``identity``), ``silent``: ``[{shot, start, end, all, out, in}]`` in the cut's seconds. None when the
     Direction does not say how tense its scenes are."""
     doc = direction_doc or {}
     if not base.notes(doc) or not shot_ids:
@@ -401,7 +404,7 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
     if not sections:
         return {"pieces": [], "silent": silent, "identity": []}
     shared = identity(project_id, [s for s in sections if not s["rest"]] or sections)
-    return {"pieces": _pieces(sections, total), "silent": silent, "identity": shared}
+    return {"pieces": _songs(sections, total, project_id) if songs else _pieces(sections, total), "silent": silent, "identity": shared}
 
 
 def _whole(silent: list[dict[str, Any]], parts: list[dict[str, Any]], total: float) -> list[dict[str, Any]]:
@@ -509,6 +512,62 @@ def _pieces(sections: list[dict[str, Any]], total: float) -> list[dict[str, Any]
     return pieces
 
 
+# kind of music: (its moods, BPM, mode, what leads it when no note names an instrument)
+SONGS: dict[str, tuple[frozenset[str], int, str, str]] = {
+    "grand": (frozenset({"grand and uplifting"}), 84, "major", "full strings and brass"),
+    "bright": (frozenset({"lively and light-footed", "comic and playful", "busy everyday rhythm", "urgent"}), 116, "major",
+               "pizzicato strings and light woodwinds"),
+    "sorrow": (frozenset({"sorrowful"}), 60, "minor", "a solo cello"),
+    "tender": (frozenset({"dreamy", "gentle", "warm", "fluttering, romantic", "nostalgic", "intimate and hushed", "lyrical"}), 66,
+               "major", "a solo piano"),
+    "still": (frozenset(), 54, "minor", "a low sustained drone"),
+    "tense": (frozenset(), 96, "minor", "low strings"),
+    "plain": (frozenset(), 80, "major", "a soft piano and light strings"),
+}
+OVER_SEC = 1.5  # one song rings on under the beginning of the next
+
+
+def _kind(part: dict[str, Any]) -> str:
+    """What kind of music a section wants. A height is tense, or still where the music is faint; below it the first mood that
+    is of a kind says it."""
+    if part["tension"] >= 4 and "grand and uplifting" not in part["moods"]:
+        return "still" if part["dynamics"] == FAINT else "tense"
+    for mood in part["moods"]:
+        found = next((kind for kind, (moods, *_) in SONGS.items() if mood in moods), None)
+        if found:
+            return found
+    return "tense" if part["tension"] == 3 else "plain"
+
+
+def _songs(sections: list[dict[str, Any]], total: float, project_id: str) -> list[dict[str, Any]]:
+    """The sections as pieces of their own kind; a silence between two pieces belongs to neither."""
+    songs: list[dict[str, Any]] = []
+    rest: dict[str, Any] | None = None
+    for part in sections:
+        if part["rest"]:
+            rest = part
+            continue
+        turns = rest is not None or part.get("jump")
+        if not songs or turns and _kind(part) != songs[-1]["kind"]:
+            songs.append({"kind": _kind(part), "parts": []})
+        elif rest is not None:
+            songs[-1]["parts"].append(rest)
+        songs[-1]["parts"].append(part)
+        rest = None
+    out: list[dict[str, Any]] = []
+    for i, song in enumerate(songs):
+        _, tempo, mode, lead = SONGS[song["kind"]]
+        named = [_LEADS[style] for part in song["parts"] for style in part["moods"] if style in _LEADS]
+        key = identity(project_id, song["parts"])[0].split()[1]
+        own = [f"in {key} {mode}", f"about {tempo} BPM throughout", f"led by {max(dict.fromkeys(named), key=named.count) if named else lead}"]
+        pieces = [{**piece, "identity": own, "kind": song["kind"]} for piece in _pieces(song["parts"], total)]
+        follows = songs[i + 1]["parts"][0]["start"] if i + 1 < len(songs) else None
+        if follows is not None and abs(follows - song["parts"][-1]["end"]) < 1e-6:
+            pieces[-1]["over"] = OVER_SEC
+        out += pieces
+    return out
+
+
 def spans(piece: dict[str, Any], silent: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """``rc4_story_music.spans`` with how it comes in and goes: a stop the note calls sudden is sudden, a return is not."""
     end = piece["start"] + piece["length"]
@@ -518,6 +577,8 @@ def spans(piece: dict[str, Any], silent: list[dict[str, Any]]) -> list[dict[str,
         before = next((g for g in silent if abs(g["start"] - b) < 1e-6), None)
         out.append({"start": round(a, 3), "length": round(b - a, 3), "from": round(a - piece["start"], 3),
                     "fade": after["in"] if after else None, "fade_out": before["out"] if before else None if b < end else None})
+    if out and piece.get("over") and abs(out[-1]["start"] + out[-1]["length"] - end) < 0.01:
+        out[-1] = {**out[-1], "length": round(out[-1]["length"] + piece["over"], 3), "fade_out": piece["over"]}
     return out
 
 
@@ -599,5 +660,6 @@ def report(found: dict[str, Any]) -> dict[str, Any]:
             "silentShots": list(dict.fromkeys(gap["shot"] for gap in found["silent"])),
             "silences": [{"startSec": round(g["start"], 2), "endSec": round(g["end"], 2)} for g in found["silent"]],
             "pieces": [{"startSec": round(p["start"], 2), "lengthSec": round(p["length"], 2),
+                        **({"kind": p["kind"], "identity": p["identity"]} if p.get("identity") else {}),
                         "parts": [{"startSec": round(p["start"] + x["start"], 2), "tension": x["tension"], "moods": x["moods"],
                                    **({"rest": True} if x["rest"] else {})} for x in p["parts"]]} for p in found["pieces"]]}

@@ -208,7 +208,7 @@ async def lay_sound(
         if not spans:
             continue  # silent from its start to its end: nothing is bought
         score = rc4_story_music.composition(piece, **({"clip": True} if get_settings().rc4_music_per_clip_enabled else {})) \
-            if shared is None else rc4_music_sections.composition(piece, shared)
+            if shared is None else rc4_music_sections.composition(piece, piece.get("identity") or shared)
         path = await fetch("score", json.dumps(score, sort_keys=True), rc4_story_music.length_sec(score))
         layers.extend(
             video_cut.SoundLayer(path, span["start"], span["length"], video_cut.MUSIC_VOLUME, music=True,

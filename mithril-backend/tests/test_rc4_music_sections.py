@@ -199,6 +199,71 @@ def test_one_section_longer_than_the_provider_makes_is_split_too():
         assert base.length_sec(m.composition(piece, [])) <= 600
 
 
+# --- several pieces (rc4_music_songs_enabled) ---------------------------------------------------------------------------
+
+STORY = _doc([("A1", "A", "몽환적인 피아노 선율이 흐른다."), ("B1", "B", "Brisk, playful music."), ("C1", "C", "정적이 흐른다."),
+              ("C2", "C", "긴장감 있는 낮은 현음이 고조된다."), ("C3", "C", "정적이 흐른다."), ("C4", "C", "저음이 희미하게 깔린다.")],
+             {"A": 2, "B": 2, "C": 5})
+
+
+def _songs(doc, seconds, **kw):
+    return _score(doc, seconds, project_id="p1", songs=True, **kw)
+
+
+def test_each_kind_of_scene_has_its_own_music_and_the_silence_between_two_is_not_bought():
+    told = _songs(STORY, [10.0] * 6)
+    assert [(p["kind"], p["start"], p["length"]) for p in told["pieces"]] == [
+        ("tender", 0, 10), ("bright", 10, 10), ("tense", 30, 10), ("still", 50, 10)]
+    assert all(not x["rest"] for p in told["pieces"] for x in p["parts"])
+    own = [p["identity"] for p in told["pieces"]]
+    assert len({i[1] for i in own}) == 4 and len({i[0].split()[1] for i in own}) == 1  # four tempos, one key note
+    assert own[0][2] == "led by a solo piano" and own[1][2] == "led by pizzicato strings and light woodwinds"
+    one = _score(STORY, [10.0] * 6, project_id="p1")
+    assert len(one["pieces"]) == 1 and one["silent"] == told["silent"]
+    kept = [m.composition(p, p["identity"]) for p in told["pieces"]]
+    assert all(set(p["identity"]) <= set(c["positive_styles"]) for p, k in zip(told["pieces"], kept, strict=True) for c in k["chunks"])
+
+
+def test_music_of_the_same_kind_goes_on_over_a_new_scene_and_over_a_silence():
+    doc = _doc([("A1", "A", "잔잔한 피아노 선율."), ("B1", "B", "정적이 흐른다."), ("B2", "B", "따뜻한 피아노 선율.")], {"A": 2, "B": 2})
+    (piece,) = _songs(doc, [10.0, 6.0, 10.0])["pieces"]
+    assert [x["rest"] for x in piece["parts"]] == [False, True, False] and piece["length"] == 26
+
+
+def test_the_music_does_not_change_its_kind_in_the_middle_of_a_scene():
+    doc = _doc([("A1", "A", "잔잔한 피아노 선율."), ("A2", "A", "긴장감 있는 낮은 현음.")], {"A": 5}, land=("A2",))
+    assert len(_songs(doc, [10.0, 10.0])["pieces"]) == 1
+
+
+def test_a_song_rings_on_under_the_next_but_not_into_a_silence():
+    told = _songs(STORY, [10.0] * 6)
+    ends = [(x[-1]["start"] + x[-1]["length"], x[-1]["fade_out"]) for x in (m.spans(p, told["silent"]) for p in told["pieces"])]
+    assert ends[0] == (10 + m.OVER_SEC, m.OVER_SEC) and [e for e, _ in ends[1:]] == [20, 40, 60]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_cut_has_several_pieces_only_with_the_switch(monkeypatch, on):
+    cut_env, seen = _cut(monkeypatch, True)
+    monkeypatch.setattr(cut_handler.get_settings(), "rc4_music_sections_enabled", True)
+    monkeypatch.setattr(cut_handler.get_settings(), "rc4_music_songs_enabled", on)
+    await _told(cut_env)
+    ids, real = [x["shot_id"] for x in STORY["direction"]["shots"]], m.score
+    monkeypatch.setattr(m, "score", lambda *args, **kw: real(STORY, {}, None, ids, [10.0] * 6, **kw))
+    await cut_handler.process_rc3_cut("cut-1234567890")
+    assert len(seen[0]["pieces"]) == (4 if on else 1) and all(("identity" in p) == on for p in seen[0]["pieces"])
+
+
+@pytest.mark.asyncio
+async def test_each_piece_is_asked_for_with_its_own_identity(scored):  # noqa: F811
+    told, ids = _songs(STORY, [10.0] * 6), [x["shot_id"] for x in STORY["direction"]["shots"]]
+    layers, _ = await rc3_sound.lay_sound(
+        job=None, project_id="p1", plan={"scenes": [{**PLAN["scenes"][0], "shot_ids": ids}]}, shot_ids=ids, durations=[10.0] * 6,
+        tmpdir=scored.tmp, pieces=told["pieces"], silent=told["silent"], shared=told["identity"])
+    assert scored.scores == [m.composition(p, p["identity"]) for p in told["pieces"]]
+    assert [(x.start, x.length) for x in layers if x.music] == [(0, 11.5), (10, 10), (30, 10), (50, 10)]
+
+
 # --- the mix ------------------------------------------------------------------------------------------------------------
 
 

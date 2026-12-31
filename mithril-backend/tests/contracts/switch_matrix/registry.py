@@ -623,6 +623,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_music_sections_enabled", "C", "Owner 2026-12-31: the music is directed by sections of the story, only from what a note "
       "says of the music, peaks where a moment must land, and is silent at the line or moment the note says",
       needs=("rc4_story_music_enabled",)),
+    S("rc4_music_songs_enabled", "C", "Owner 2026-12-31: the cut's own music is several pieces, a new one where the scene changes "
+      "or after a long silence if another kind of music is wanted there", needs=("rc4_music_sections_enabled",)),
     S("rc4_final_mix_enabled", "C", "Owner 2026-12-31: the cut's last mix: every line measured and brought to one loudness, the "
       "music, the place and the effects a set distance under the voices, and the film at one target whoever made its music"),
     S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
@@ -906,6 +908,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_music_per_clip_enabled",
     # Owner 2026-12-31: as the two before it. Off and on: tests/test_rc4_music_sections.py.
     "rc4_music_sections_enabled",
+    # Owner 2026-12-31: acts only where the one before it does. Off and on: tests/test_rc4_music_sections.py.
+    "rc4_music_songs_enabled",
     # Owner 2026-12-31: read only by the final cut's worker, which the matrix does not drive. Off and on:
     # tests/test_rc4_final_mix.py.
     "rc4_final_mix_enabled",

@@ -1980,6 +1980,11 @@ class Settings(BaseSettings):
     # the finished clips' line times), going and coming back as the note tells. No model call. Off: byte-identical
     # (tests/test_rc4_music_sections.py).
     rc4_music_sections_enabled: bool = False
+    # Owner, 2026-12-31: the cut's own music (no track made by hand) is several pieces, not one: a new one where the place or
+    # time changes or after a long silence, if another kind of music is wanted there, each with its own tempo, mode and
+    # instrument. Needs rc4_music_sections_enabled. The same price per second. Off: byte-identical
+    # (tests/test_rc4_music_sections.py).
+    rc4_music_songs_enabled: bool = False
     # Owner, 2026-12-31 (app/core/rc4_final_mix.py): the cut's last mix, in one pass. Each line is measured and brought to one
     # loudness (half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
     # the voices, the music steps back under a line, and the film ends at rc3_master_lufs / rc3_master_true_peak with one gain
