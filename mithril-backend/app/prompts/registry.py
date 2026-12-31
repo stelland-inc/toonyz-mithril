@@ -112,6 +112,7 @@ from app.prompts.rc4_first_viewer import (
     ACTIVE_RC4_FIRST_VIEWER_COMPARE_PROMPT,
     ACTIVE_RC4_FIRST_VIEWER_WATCH_PROMPT,
 )
+from app.prompts.rc4_music_feelings import ACTIVE_RC4_MUSIC_FEELINGS_PROMPT
 from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
 from app.prompts.rc3_character_cards import ACTIVE_RC3_CHARACTER_CARDS_PROMPT
 from app.prompts.rc3_place_plan import ACTIVE_RC3_PLACE_PLAN_PROMPT
@@ -220,6 +221,7 @@ _BASE_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT,
     *NARRATIVE_SCRIPT_TEMPLATES.values(),
     # Production overhaul (2026-12-18): the Story Reasoning review after Direction, only with rc3_story_reasoning_enabled.
+    ACTIVE_RC4_MUSIC_FEELINGS_PROMPT,
     ACTIVE_RC4_STORY_REASONING_PROMPT,
     # Owner decision 2026-12-19: Step 3's character cards filled from the story, only after the person confirmed the cost.
     ACTIVE_RC3_CHARACTER_CARDS_PROMPT,

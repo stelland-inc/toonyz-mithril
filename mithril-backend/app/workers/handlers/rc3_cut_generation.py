@@ -1235,7 +1235,13 @@ async def _lay_sound(
         if story_music:
             # Step 6 story audit, part 3: the music and its silences from the approved Direction.
             run_doc = await _run_doc(runs, ids)
-            sections = _sections(direction_doc, run_doc, requested, cut_clips, clips_by_shot, job.project_id, heard) if _sections_on() else None
+            felt = None
+            if not music_bed and _sections_on() and get_settings().rc4_music_songs_enabled and get_settings().rc4_music_feelings_enabled:
+                from app.services import rc4_music_feelings
+
+                felt = await rc4_music_feelings.read(job, job.project_id, direction_doc, run_doc.get("script"))
+            sections = _sections(direction_doc, run_doc, requested, cut_clips, clips_by_shot, job.project_id, heard,
+                                 **({"feelings": felt} if felt else {})) if _sections_on() else None
             told = {"silent": sections["silent"], "pieces": sections["pieces"], "shared": sections["identity"]} if sections else {
                 "silent": _silences(direction_doc, requested, cut_clips), "pieces": rc4_story_music.pieces(
                     direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
@@ -1324,7 +1330,8 @@ def _sections_on() -> bool:
 
 def _sections(direction_doc: dict[str, Any] | None, run_doc: dict[str, Any], requested: list[dict[str, Any]],
               cut_clips: list[video_cut.CutClip], clips_by_shot: dict[str, dict[str, Any]] | None,
-              project_id: str, heard: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+              project_id: str, heard: list[dict[str, Any]] | None = None,
+              feelings: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The music of this cut and where it is silent, with each clip's lines and what is heard in it at their times in the cut."""
     lines = [rc4_music_sections.line_times(_dialogue_timing(item, (clips_by_shot or {}).get(item["shot_id"])),
                                            clip.trim_in or 0.0, video_cut.clamp_rate(clip.playback_rate))
@@ -1332,6 +1339,7 @@ def _sections(direction_doc: dict[str, Any] | None, run_doc: dict[str, Any], req
     found = rc4_music_sections.score(direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
                                      [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
                                      lines, project_id=project_id, heard=heard,
+                                     **({"feelings": feelings} if feelings else {}),
                                      **({"songs": True} if get_settings().rc4_music_songs_enabled else {}),
                                      **({"longest": rc4_music_sections.LONGEST_QUIET_SEC} if _plan_on() else {}))
     if found and get_settings().rc4_music_theme_enabled and get_settings().rc4_music_songs_enabled:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core import rc4_music_feelings as feelings
 from app.core import rc4_music_sections as sections
 
 THEME_SEC = 14
@@ -53,6 +54,12 @@ def linked(pieces: list[dict[str, Any]], silent: list[dict[str, Any]]) -> list[d
     if len(heard) < 2:
         return pieces
     long = [p for p in heard if _sounding(p, silent) >= HEARD_SEC] or heard
+    if any(p.get("feeling") for p in heard):
+        # Told by its feelings: the theme belongs to the warm songs, and the others are made as they are asked for.
+        home = next((p for p in long if p["kind"] in feelings.WARM), None)
+        return pieces if home is None else [
+            {**p, "theme": {"home": p is home, "says": FIRST if p is home else AGAIN, "strength": "high"}}
+            if p["kind"] in feelings.WARM and any(p is x for x in heard) else p for p in pieces]
     # The first with a melody: the viewer must have heard it before it can come back.
     home = next((p for kinds in HOMES for p in long if p["kind"] in kinds), None) or max(long, key=lambda p: _sounding(p, silent))
     out = []

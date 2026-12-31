@@ -37,6 +37,7 @@ import re
 from typing import Any
 
 from app.core import rc4_clip_joins
+from app.core import rc4_music_feelings as feelings_of
 from app.core import rc4_story_music as base
 
 VERSION = "rc4.music.v3"
@@ -405,13 +406,14 @@ def line_times(timing: list[dict[str, Any]] | None, trim_in: float = 0.0, rate: 
 def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, overrides: dict[str, Any] | None,
           shot_ids: list[str], durations: list[float], lines: list[list[tuple[float, float]]] | None = None,
           project_id: str = "", songs: bool = False, heard: list[dict[str, Any]] | None = None,
-          longest: float | None = None) -> dict[str, Any] | None:
+          longest: float | None = None, feelings: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The music of a cut whose clips are ``shot_ids``, each on screen for its seconds, ``lines[i]`` when somebody speaks in
     it: ``{pieces, silent, identity}``. ``pieces`` as ``rc4_story_music.pieces`` gives them (one, or more where the cut is
     longer than the provider makes; with ``songs`` one per kind of music, each with its own ``identity``), ``silent``:
     ``[{shot, start, end, all, out, in}]`` in the cut's seconds. ``heard[i]``: ``{moments, sounds}`` of that clip, in its
     seconds on screen. ``longest``: a silence longer than this, which no single note asks for, is broken where the music is
-    not asked to be away. None when the Direction does not say how tense its scenes are."""
+    not asked to be away. ``feelings``: what the viewer should feel in each shot (``rc4_music_feelings``); with ``songs`` it says what
+    kind of music plays, and the tension only how much. None when the Direction does not say how tense its scenes are."""
     doc = direction_doc or {}
     if not base.notes(doc) or not shot_ids:
         return None
@@ -480,6 +482,9 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
         lands_later = any(landing & set(shots[i].get("primary_beat_ids") or []) for i in own)
         mood = begins if lands_later and not landed else turned
         free = {"moods": [m for m in mood if level[span["shot"]] < 4 or m not in CALM], "dynamics": None}
+        felt = (feelings or {}).get(span["shot"]) if songs else None
+        if felt:
+            free["moods"] = []  # the feeling says it for the shot; the scene's words are about the whole scene
         marks = [m for m in told["music"] if m["styles"] or m["dynamics"]]
         starts = [(at, None)] if not marks or marks[0]["start"] > 1e-6 else []
         starts += [(at + m["start"], m) for m in marks]
@@ -491,7 +496,8 @@ def score(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, o
             parts.append({"start": start, "end": starts[k + 1][0] if k + 1 < len(starts) else end, "tension": level[span["shot"]],
                           # The way it swells or thins is the shot's own; the instruments go on.
                           "moods": list(now["moods"]), "dynamics": now["dynamics"] if mark is not None else None,
-                          "asked": mark is not None, "jump": jump and k == 0, "speech": bool(span["lines"]), "shot": span["shot"]})
+                          "asked": mark is not None, "jump": jump and k == 0, "speech": bool(span["lines"]), "shot": span["shot"],
+                          **({"feeling": felt["feeling"]} if felt else {})})
     if not parts:
         return None
     parts[0]["start"] = 0.0
@@ -559,7 +565,7 @@ def _sections(parts: list[dict[str, Any]], silent: list[dict[str, Any]]) -> list
     # Too short to be a section: it joins the neighbour it is most like.
     while len(joined) > 1:
         short = [i for i, p in enumerate(joined) if p["end"] - p["start"] < MIN_SECTION_SEC]
-        pairs = [(abs(joined[a]["tension"] - joined[a + 1]["tension"]) + (3 if _feel(joined[a]) != _feel(joined[a + 1]) else 0),
+        pairs = [(abs(joined[a]["tension"] - joined[a + 1]["tension"]) + _apart(joined[a], joined[a + 1]),
                   joined[a + 1]["end"] - joined[a]["start"], a)
                  for i in short for a in (i - 1, i) if 0 <= a < len(joined) - 1 and _may_join(joined[a], joined[a + 1])]
         if not pairs:
@@ -575,7 +581,9 @@ def _sections(parts: list[dict[str, Any]], silent: list[dict[str, Any]]) -> list
             "tension": max(p["tension"] for p in (first, second) if p is keep or p["end"] - p["start"] >= base.MIN_PART_SEC),
             "moods": list(dict.fromkeys([*keep["moods"], *(other["moods"] if other["asked"] else [])]))[:base.MAX_MOODS],
             "dynamics": keep["dynamics"] or other["dynamics"], "asked": first["asked"] or second["asked"],
-            "speech": first["speech"] or second["speech"], "fresh": first["fresh"], "jump": first["jump"]}]
+            "speech": first["speech"] or second["speech"], "fresh": first["fresh"], "jump": first["jump"],
+            **({"feeling": max((p for p in (first, second) if p.get("feeling")), key=lambda p: length[id(p)])["feeling"]}
+               if first.get("feeling") or second.get("feeling") else {})}]
     # The silences belong to the part before them, or are a rest.
     whole: list[dict[str, Any]] = []
     for part in joined:
@@ -592,7 +600,15 @@ def _sections(parts: list[dict[str, Any]], silent: list[dict[str, Any]]) -> list
 
 
 def _feel(part: dict[str, Any]) -> tuple[Any, ...]:
-    return (*part["moods"], part["dynamics"])
+    return (*part["moods"], part["dynamics"], *([part["feeling"]] if part.get("feeling") else []))
+
+
+def _apart(first: dict[str, Any], second: dict[str, Any]) -> int:
+    """How unlike two sections are; by their feelings, a far one costs more than a near one."""
+    if _feel(first) == _feel(second):
+        return 0
+    known = first.get("feeling") and second.get("feeling")
+    return 3 if not known or feelings_of.near(first["feeling"], second["feeling"]) else 6
 
 
 def _may_join(first: dict[str, Any], second: dict[str, Any]) -> bool:
@@ -622,7 +638,7 @@ def _pieces(sections: list[dict[str, Any]], total: float) -> list[dict[str, Any]
         end = max(group[-1]["end"], group[0]["start"] + base.MIN_PART_SEC)
         pieces.append({"start": start, "length": min(end, max(total, start + base.MIN_PART_SEC)) - start, "parts": [
             {"start": p["start"] - start, "length": p["end"] - p["start"],
-             **{k: p[k] for k in ("tension", "moods", "dynamics", "rest", "speech")}} for p in group]})
+             **{k: p[k] for k in ("tension", "moods", "dynamics", "rest", "speech", "feeling") if k in p}} for p in group]})
     return pieces
 
 
@@ -647,9 +663,37 @@ CLOSE_NEVER = ("percussion", "drums", "marching rhythm", "pounding bass", "epic 
 OVER_SEC = 1.5  # one song rings on under the beginning of the next
 
 
+def _new_song(before: dict[str, Any], parts: list[dict[str, Any]], i: int, turns: bool) -> bool:
+    """Whether another song begins with section ``i``. By feelings: where the feeling is far from the one before, after a pause or
+    a change of place at once, else only if both last long enough to be music."""
+    part, last = parts[i], next(p for p in reversed(before["parts"]) if not p["rest"])
+    if not (part.get("feeling") and last.get("feeling")):
+        return turns and _kind(part) != before["kind"]
+    if feelings_of.near(part["feeling"], last["feeling"]):
+        return False
+    lasts = 0.0
+    for p in parts[i:]:
+        if not p["rest"] and not (p.get("feeling") and feelings_of.near(p["feeling"], part["feeling"])):
+            break
+        lasts += p["end"] - p["start"]
+    return turns or min(lasts, last["end"] - before["parts"][0]["start"]) >= feelings_of.MIN_SPLIT_SEC
+
+
+def _by_feeling(song: dict[str, Any], key: str, named: list[str]) -> tuple[str, list[str]]:
+    """The feeling a song is of (the one it is in the longest) and what its sections share."""
+    lasts: dict[str, float] = {}
+    for part in (p for p in song["parts"] if not p["rest"]):
+        lasts[part["feeling"]] = lasts.get(part["feeling"], 0.0) + part["end"] - part["start"]
+    feeling = max(lasts, key=lambda f: (f != feelings_of.MOMENT, lasts[f]))
+    own = feelings_of.FEELINGS[feeling]
+    return feeling, [f"in {key} {own.mode}", own.tempo, f"led by {max(dict.fromkeys(named), key=named.count) if named else own.lead}"]
+
+
 def _kind(part: dict[str, Any]) -> str:
     """What kind of music a section wants. A height is tense, or still where the music is faint; below it the first mood that
     is of a kind says it."""
+    if part.get("feeling"):
+        return part["feeling"]
     if part["tension"] >= 4 and "grand and uplifting" not in part["moods"]:
         return "still" if part["dynamics"] == FAINT else "tense"
     for mood in part["moods"]:
@@ -663,12 +707,12 @@ def _songs(sections: list[dict[str, Any]], total: float, project_id: str) -> lis
     """The sections as pieces of their own kind; a silence between two pieces belongs to neither."""
     songs: list[dict[str, Any]] = []
     rest: dict[str, Any] | None = None
-    for part in sections:
+    for i, part in enumerate(sections):
         if part["rest"]:
             rest = part
             continue
-        turns = rest is not None or part.get("jump")
-        if not songs or turns and _kind(part) != songs[-1]["kind"]:
+        turns = rest is not None or bool(part.get("jump"))
+        if not songs or _new_song(songs[-1], sections, i, turns):
             songs.append({"kind": _kind(part), "parts": []})
         elif rest is not None:
             songs[-1]["parts"].append(rest)
@@ -676,19 +720,28 @@ def _songs(sections: list[dict[str, Any]], total: float, project_id: str) -> lis
         rest = None
     out: list[dict[str, Any]] = []
     for i, song in enumerate(songs):
-        _, tempo, mode, lead = SONGS[song["kind"]]
         named = [_LEADS[style] for part in song["parts"] for style in part["moods"] if style in _LEADS]
         key = identity(project_id, song["parts"])[0].split()[1]
+        if all(p.get("feeling") or p["rest"] for p in song["parts"]):
+            kind, own = _by_feeling(song, key, named)
+            out += [{**piece, "identity": own, "kind": kind, "feeling": True} for piece in _pieces(song["parts"], total)]
+            _rings_over(songs, i, out[-1])
+            continue
+        _, tempo, mode, lead = SONGS[song["kind"] if song["kind"] in SONGS else "plain"]
         own = [f"in {key} {mode}", f"about {tempo} BPM throughout", f"led by {max(dict.fromkeys(named), key=named.count) if named else lead}"]
         close = song["kind"] == "tense" and not any(p["dynamics"] == FULL or BIG & set(p["moods"]) for p in song["parts"])
         if close:
             own = [own[0], CLOSE[0], CLOSE[1] if not named or own[2] == "led by strings" else own[2]]
         pieces = [{**piece, "identity": own, "kind": song["kind"], **({"close": True} if close else {})} for piece in _pieces(song["parts"], total)]
-        follows = songs[i + 1]["parts"][0]["start"] if i + 1 < len(songs) else None
-        if follows is not None and abs(follows - song["parts"][-1]["end"]) < 1e-6:
-            pieces[-1]["over"] = OVER_SEC
+        _rings_over(songs, i, pieces[-1])
         out += pieces
     return out
+
+
+def _rings_over(songs: list[dict[str, Any]], i: int, last: dict[str, Any]) -> None:
+    follows = songs[i + 1]["parts"][0]["start"] if i + 1 < len(songs) else None
+    if follows is not None and abs(follows - songs[i]["parts"][-1]["end"]) < 1e-6:
+        last["over"] = OVER_SEC
 
 
 def spans(piece: dict[str, Any], silent: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -729,6 +782,11 @@ def _enters(before: dict[str, Any] | None, now: dict[str, Any]) -> str:
     return "the theme takes a new colour" if _feel(now) != _feel(before) else "the theme goes on and develops"
 
 
+def styles_said(part: dict[str, Any]) -> list[str]:
+    """What the approved note itself asks of the music."""
+    return [*part["moods"], *([SAID[part["dynamics"]]] if part["dynamics"] else [])]
+
+
 def composition(piece: dict[str, Any], shared: list[str], length_sec: float | None = None) -> dict[str, Any]:
     """The provider's ``composition_plan`` of one piece: a chunk per section and per rest, on half seconds, with a few seconds
     more than needed at its end (as ``rc4_story_music.composition``)."""
@@ -762,7 +820,12 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
             styles = [*part["moods"], *([SAID[part["dynamics"]]] if part["dynamics"] else []), _enters(before, part),
                       *([UNDER] if faint and part["tension"] >= 3 else [] if faint else [feel]), *([ROOM] if part["speech"] else []),
                       *shared, *ALWAYS]
-            if piece.get("close"):
+            if piece.get("feeling"):
+                own = feelings_of.FEELINGS[part["feeling"]]
+                add(own.name, [*feelings_of.styles(part["feeling"], part["tension"]), *styles_said(part), _enters(before, part),
+                               *([ROOM] if part["speech"] else []), *shared, *ALWAYS],
+                    length_ms, (*base.FLAT, *feelings_of.never(part["feeling"], part["moods"], part["dynamics"] == FULL)))
+            elif piece.get("close"):
                 add("Faint" if faint else "Quiet suspense", [CLOSE_SAID, *styles], length_ms, (*base.FLAT, *CLOSE_NEVER))
             else:
                 add("Faint" if faint else name, styles, length_ms, base.FLAT)
@@ -770,6 +833,11 @@ def composition(piece: dict[str, Any], shared: list[str], length_sec: float | No
     if total + TAIL_SEC <= base.MAX_PIECE_SEC and len(chunks) < base.MAX_PARTS:
         last = next((p for p in reversed(parts) if not p["rest"]), parts[-1])
         close = bool(piece.get("close"))
+        if piece.get("feeling"):
+            own = feelings_of.FEELINGS[last["feeling"]]
+            add(own.name, [*own.said, *styles_said(last), *base.GOES_ON, *shared, *ALWAYS], round(TAIL_SEC * 1000),
+                (*base.NO_END, *feelings_of.never(last["feeling"], last["moods"], last["dynamics"] == FULL)))
+            return {"chunks": chunks}
         add("Quiet suspense" if close else base.TENSION[last["tension"]][0], [*last["moods"], *base.GOES_ON, *shared, *ALWAYS],
             round(TAIL_SEC * 1000), (*base.NO_END, *CLOSE_NEVER) if close else base.NO_END)
     return {"chunks": chunks}
@@ -791,4 +859,5 @@ def report(found: dict[str, Any]) -> dict[str, Any]:
                         **({"kind": p["kind"], "identity": p["identity"]} if p.get("identity") else {}),
                         **({"theme": "home" if p["theme"]["home"] else p["theme"]["says"]} if p.get("theme") else {}),
                         "parts": [{"startSec": round(p["start"] + x["start"], 2), "tension": x["tension"], "moods": x["moods"],
+                                   **({"feeling": x["feeling"]} if x.get("feeling") else {}),
                                    **({"rest": True} if x["rest"] else {})} for x in p["parts"]]} for p in found["pieces"]]}

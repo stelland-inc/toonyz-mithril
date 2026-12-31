@@ -1987,6 +1987,12 @@ class Settings(BaseSettings):
     # instrument. Needs rc4_music_sections_enabled. The same price per second. Off: byte-identical
     # (tests/test_rc4_music_sections.py).
     rc4_music_songs_enabled: bool = False
+    # Owner, 2027-01-01 (app/core/rc4_music_feelings.py): the music follows what the viewer should feel. One Gemini 4 Neon text
+    # call reads the approved story and names a feeling of a fixed list for every shot (a battle, a fear, a loss, being moved,
+    # joy, anger ...), with the words it took it from; each feeling has its own tempo, mode, instruments and what it must never
+    # sound like, and the scene's tension only says how much. Read once per approved story and kept. If it cannot be read the
+    # music is made as without this switch. Needs rc4_music_songs_enabled. Off: byte-identical (tests/test_rc4_music_feelings.py).
+    rc4_music_feelings_enabled: bool = False
     # Owner, 2026-12-31 (app/core/rc4_music_theme.py): one theme through the songs of a cut. The theme is written
     # first, 14 s of one instrument alone, and measured: with no melody it is written once more, and then the songs are made
     # without one. Every song is made with it to listen to (the provider's conditioning_ref) and is told what the theme does
