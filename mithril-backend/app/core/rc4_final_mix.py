@@ -155,7 +155,7 @@ def clip_steps(clips: list[Heard | None], target: float) -> tuple[list[Steps], l
                 out.append((since + LINE_EDGE if i else 0.0, round(rest, 2)))
             if i < len(own):
                 out.append((max(until - LINE_RAMP, 0.0) if out else 0.0, gains[i]))
-                since = own[i][1]
+                since = max(since, own[i][1])  # a line inside another ends before it
         steps.append(out)
     return steps, said
 
@@ -180,11 +180,24 @@ def lifted(steps: Steps, windows: list[tuple[float, float, float]], lines: list[
     return [x for i, x in enumerate(out) if not i or x[1] != out[i - 1][1]]
 
 
+JOINT = 0.05  # a piece of a laid line is no shorter
+
+
 def carried(layers: list[video_cut.SoundLayer], clips: list[video_cut.CutClip]) -> list[video_cut.SoundLayer]:
-    """The J and L cuts: a line laid over the clip beside it keeps the gain it has in its own."""
-    steps = {c.path: c.level_steps for c in clips}
-    return [replace(x, kind="line", volume=round(x.volume * db(gain_at(steps.get(x.path) or [], x.source_start + x.length / 2)), 4))
-            for x in layers]
+    """The J and L cuts: a line laid over the clip beside it keeps the gains it has in its own, each from where it has it: a line
+    that begins late in what is laid is not as soft as the room before it."""
+    steps, out = {c.path: c.level_steps for c in clips}, []
+    for x in layers:
+        own, end = steps.get(x.path) or [], x.source_start + x.length
+        marks = [x.source_start]
+        for at, _ in own:
+            if at - marks[-1] > JOINT and end - at > JOINT and gain_at(own, at) != gain_at(own, marks[-1]):
+                marks.append(at)
+        for i, (a, b) in enumerate(zip(marks, [*marks[1:], end], strict=True)):
+            gain = gain_at(own, a if i else min(a + JOINT, end))
+            out.append(replace(x, kind="line", start=round(x.start + a - x.source_start, 3), length=round(b - a, 3), source_start=round(a, 3),
+                               volume=round(x.volume * db(gain), 4), **({"fade": 0.01} if i else {}), **({"fade_out": 0.01} if b < end else {})))
+    return out
 
 
 # --- The music, the place, the effects --------------------------------------------------------------------------------

@@ -221,7 +221,12 @@ async def lay_sound(
             else:
                 data = await render_music(prompt, int(length), api_key)
                 cost = length * settings.rc3_music_usd_per_sec
-            await s3.upload_binary_object(key, data, content_type="audio/mpeg")
+            try:
+                await s3.upload_binary_object(key, data, content_type="audio/mpeg")
+            except Exception:
+                if kind != "effect":
+                    raise
+                logger.warning("[RC3-SOUND] a made sound was not kept; this film has it", exc_info=True)  # paid: laid and booked
             seconds = BED_SEC if kind == "bed" else FOLEY_SEC if kind == "foley" else length
             with ledger_scope(cost_ledger.job_record(
                     job, provider="elevenlabs", model=None, task=f"sound_{kind}", cost_usd=cost, estimated=True,

@@ -64,7 +64,9 @@ class Kind:
     deed: str | None = None  # as an action names it; None: an action alone is no reason for a sound
 
 
-_DOOR = r"(?:현관문|유리문|철문|방문|대문|교실문|문(?!장|자|득|제|서|화|의|양|구|을\s*두))(?:짝)?(?:이|을|은|도)?"
+# A question, an order, a rumour or a newspaper ends in the same syllable as a door.
+_DOOR = (r"(?:현관문|유리문|철문|방문(?!객|자|한|하)|대문|교실문|"
+         r"(?<![질소주의논신전본지작공반설영한원비심자가부학인천항례도내때입명훈선언과방])문(?!장|자|득|제|서|화|의|양|구|을\s*두))(?:짝)?(?:이|을|은|도)?")
 _EN_DOOR = r"\b(?:door|gate|hatch)\b"
 KINDS: tuple[Kind, ...] = (
     Kind("applause", RUN, r"박수갈채|박수\s*세례|갈채|(?:관객|청중|하객|사람들|모두)[^.,]{0,10}박수|\bapplause\b|\bapplaud\w*", "a group of people clapping in a room",
@@ -89,7 +91,7 @@ KINDS: tuple[Kind, ...] = (
     Kind("slap", HIT, r"찰싹|짝\s*소리|뺨을?\s*(?:때리|후려)|\bslap(?:s|ped)?\b[^.,]{0,16}\b(?:cheek|face)\b", "a sharp slap on a cheek",
          r"뺨을?\s*(?:때리|때린|후려|내리)|\bslaps?\b[^.,]{0,12}\b(?:cheek|face|him|her)\b"),
     Kind("punch", HIT, r"주먹[^.,]{0,10}(?:꽂|박히|때리|소리)|\bpunch(?:es)?\b", "a hard punch landing on a body", r"주먹을\s*[^.,]{0,14}(?:날리|날린|꽂|휘두)|주먹으로\s*[^.,]{0,10}(?:때리|때린|후려|가격)|\bpunch(?:es)?\b"),
-    Kind("metal_clatter", HIT, r"(?:숟가락|젓가락|은검|검|칼|열쇠|냄비|쇠)[^.,]{0,20}(?:쨍그랑|떨어지)|\b(?:spoon|fork|knife|sword|keys?|metal)\b[^.,]{0,16}\bclatter\w*", "a metal object clattering on a hard floor"),
+    Kind("metal_clatter", HIT, r"(?:숟가락|젓가락|은검|(?<![가-힣])검(?!은|정|게|고)|칼(?!같)|열쇠|냄비|(?<![가-힣])쇠)[^.,]{0,20}(?:쨍그랑|떨어지)|\b(?:spoon|fork|knife|sword|keys?|metal)\b[^.,]{0,16}\bclatter\w*", "a metal object clattering on a hard floor"),
     Kind("glass_break", HIT, r"쨍그랑|유리[^.,]{0,10}(?:깨|박살)|(?:컵|잔(?!향|잔|디|해)|접시|화병)[이가]?\s*[^.,]{0,6}깨|\b(?:glass|window|plate|vase|cup)\b[^.,]{0,12}(?:\bshatter\w*|\bbreak(?:s|ing)\b)|\bshattering (?:glass|window)",
          "glass shattering on a hard floor", r"(?:유리|컵|잔(?!향|잔|디|해)|접시|화병)[을를이가]?\s*[^.,]{0,10}(?:깨뜨|깨트|박살|산산)|\bsmash(?:es)?\b[^.,]{0,14}\b(?:glass|cup|plate|vase|window)\b"),
     Kind("gunshot", HIT, r"총성|총소리|\bgunshots?\b", "a single gunshot", r"방아쇠를?\s*당기|\bfires? (?:the|his|her) (?:gun|pistol|rifle)\b"),
@@ -111,10 +113,10 @@ KINDS: tuple[Kind, ...] = (
     Kind("brakes", HIT, r"급정거|급브레이크|타이어[^.,]{0,8}마찰|\b(?:tires?|tyres?|brakes?) (?:screech|squeal|skid)\w*", "tyres skidding to a sudden stop"),
     Kind("horn", HIT, r"경적|클랙슨|\b(?:car )?horns?\b(?=[^.,]{0,10}(?:blar|honk|sound))|\bhonk\w*", "a car horn honking once"),
     Kind("putdown", HIT, r"(?:잔|컵|그릇|접시)[을를이가]?\s*[^.,]{0,10}(?:내려놓|달그락|닿는)|달그락|\b(?:cup|glass|plate|mug|bowl)\b[^.,]{0,14}\b(?:clinks?|set down|down)\b|\bclinking\b", "a cup set down on a table"),
-    Kind("knock_against", HIT, r"(?<!심장이\s)(?<!가슴이\s)쿵(?!쿵)|쾅|퍽|부딪히는|부딪치는|부딪혀|부딪쳐|충돌음|\bcollision\b|\bthud\w*|\bthump\w*|\bclank\w*|\bclang\w*", "one dull knock of something heavy"),
-    Kind("alarm", RUN, r"알람|모닝콜|\balarm\b", "a smartphone alarm ringing, bright and insistent"),
+    Kind("knock_against", HIT, r"(?<!심장이\s)(?<!가슴이\s)쿵(?!쿵)|쾅|퍽|부딪히는|부딪치는|부딪혀|부딪쳐|충돌음|\bcollision\b|(?<!heart )(?<!pulse )\bth(?:ud|ump)\w*|\bclank\w*|\bclang\w*", "one dull knock of something heavy"),
+    Kind("alarm", RUN, r"알람|모닝콜|\balarm\b(?!\s+in\s+(?:his|her|their|the voice))", "a smartphone alarm ringing, bright and insistent"),
     Kind("phone_ring", RUN, r"벨\s*소리|전화벨|\b(?:ringtone|phone rings?|ringing phone|telephone rings?)\b", "a telephone ringing"),
-    Kind("phone_buzz", RUN, r"진동\s*(?:소리|음|이)|\bphone\b[^.,]{0,14}\b(?:buzz|vibrat)\w*", "a smartphone vibrating on a table"),
+    Kind("phone_buzz", RUN, r"진동\s*(?:소리|음|이(?!\s*느껴))|\bphone\b[^.,]{0,14}\b(?:buzz|vibrat)\w*", "a smartphone vibrating on a table"),
     Kind("running", RUN, r"(?:뛰|달리|뛰어가|달려가)는\s*(?:발|소리)|뜀박질|\brunning (?:foot)?steps\b|\brunning feet\b", "fast running footsteps",
          r"(?:전력으로|급히|다급히|허겁지겁|황급히)\s*[^.,]{0,8}(?:달려|뛰어|달리|뛰)|\b(?:sprints?|runs?) (?:down|across|toward|through|out|away)\b"),
     Kind("footsteps", RUN, r"발소리|발자국\s*소리|발걸음(?:\s*소리)?|(?:구두|운동화|하이힐|굽|신발|부츠)[^.,]{0,8}(?:소리|또각|내딛)|또각|\bfootsteps?\b|\bfootfalls?\b|\b(?:shoe|boot)s?(?: ?steps?)\b|\bheels? click\w*",
@@ -144,17 +146,22 @@ _NAMED = tuple((kind, re.compile(kind.words, re.I), re.compile(kind.deed, re.I) 
 
 # What a place sounds of, in the words of its shots' notes.
 PLACES = tuple((said, re.compile(words, re.I)) for said, words in (
-    ("a light wind in the grass and trees", r"바람|\bwind\b|\bbreeze\b"), ("distant birdsong", r"새소리|새들|지저귀|\bbirds?(?:ong)?\b|\bchirp\w*"),
+    ("a light wind in the grass and trees", r"(?<!그 )(?<!는 )바람(?!둥이|피)|(?<=부는 )바람|\bwind\b|\bbreeze\b"), ("distant birdsong", r"새소리|새들|지저귀|\bbirds?(?:ong)?\b|\bchirp\w*"),
     ("insects", r"풀벌레|매미|귀뚜라미|벌레\s*소리|\b(?:crickets?|cicadas?|insects?)\b"), ("steady rain", r"빗소리|비가\s*(?:내리|쏟)|빗방울|\brain(?:fall|drops?)?\b"),
     ("sea waves", r"파도|\bwaves\b"), ("a running stream", r"시냇물|계곡물|물\s*흐르는|\bstream\b(?! of)"),
     ("distant street traffic", r"차\s*소리|차량|자동차\s*(?:소리|소음)|도로\s*소음|도시(?:의)?\s*소음|거리\s*소음|\btraffic\b|\bcity (?:noise|hum)\b"),
     ("murmur of people", r"웅성|수군|인파|사람들(?:의)?\s*(?:말소리|소음|소리)|\bcrowd\b|\bchatter\b|\bmurmur\w*"),
     ("muffled life of an apartment corridor", r"복도(?:의)?\s*(?:생활\s*)?소음|\bhallway noise\b"), ("a quiet refrigerator hum", r"냉장고|\b(?:fridge|refrigerator)\b"),
     ("a clock ticking", r"시계\s*(?:초침|소리)|초침|째깍|\bclock ticks?\b|\bticking\b"), ("a crackling fire", r"모닥불|장작|\b(?:campfire|fireplace|crackling)\b"),
-    ("a low hum of an air conditioner", r"에어컨|환풍기|\bair condition\w+|\bventilation\b"), ("a train passing", r"전철|지하철|기차|열차|\btrains?\b|\bsubway\b"),
+    ("a low hum of an air conditioner", r"에어컨|환풍기|\bair condition\w+|\bventilation\b"), ("a train passing", r"전철|지하철|기차|열차|\btrains?\b(?!\s+(?:hard|for|with|his|her|their|every|at)\b)|\bsubway\b"),
 ))
 _GONE = re.compile(r"(?:이|가|도|은|는|을|를|마저)?\s*(?:완전히\s*|모두\s*|전혀\s*|뚝\s*|점차\s*|서서히\s*)?(?:없|사라|사그라|멎|멈추|멈춘|그치|그친|잦아든|잦아들|비워|걷히|끊기|끊긴|끊겨)|^\s*(?:stops?|fades?|dies|is gone|falls silent|vanish\w*|ceases?)\b", re.I)
-_NOT = re.compile(r"\b(?:no|without|not a|instead of|never)\s+(?:\w+\s+){0,2}$", re.I)
+_NOT = re.compile(
+    r"\b(?:no|without|not a|instead of|never)\s+(?:\w+\s+){0,2}$|아무(?:도|런|\s*소리도)[^.,]{0,14}$|"
+    r"(?:\b(?:not|never|nobody|no one|nothing|refuses? to|fails? to|cannot)\b|n['’]t\b)(?!\s+only)(?:(?!\b(?:but|only|except|until|and|as|when|while|because)\b)[^.,;]){0,30}$", re.I)
+_DENIED = re.compile(  # said right after it: "does not ring", "it is no gunshot"
+    r"^(?:(?!고 |며 |자 |지만|서 |는데|면 )[^.,]){0,12}?지(?:는|도)?\s*(?:않|못|말)|^(?:\s*소리)?(?:가|이|은|는)?\s*아니|^\s*(?:does|do|did|is|are|was|has|will|can)(?:\s+not|n['’]t|\s+never)\b", re.I)
+_DENIED_IN = re.compile(r"\b(?:not|never)\b|n['’]t\b|지\s*않", re.I)
 # "Is about to", "as if", "without a sound": not heard.
 _ONLY_MEANT = re.compile(r"^(?:[으이히리]?려(?!\s*(?:오|온|나오|들))|[히는]?\s*듯|기\s*(?:전|직전)|기도\s*전)")
 _WITHOUT = re.compile(r"(?:소리\s*없이|소리\s*내지\s*않고|조용히|살며시)[^.,]{0,14}$|\b(?:silently|soundlessly|without a sound|as if to|about to|tr(?:y|ies|ying) to|almost)\s+(?:\w+\s+){0,2}$", re.I)
@@ -193,7 +200,7 @@ def heard_in(text: str, *, deed: bool = False) -> list[tuple[Kind, int]]:
         pattern = action if deed else words
         for m in pattern.finditer(text) if pattern else ():
             before = text[:m.start()]
-            if _NOT.search(before) or _ONLY_MEANT.match(text[m.end():]) or (_WITHOUT.search(before) if deed else _is_gone(text, m)):
+            if denied(text, m) or _ONLY_MEANT.match(text[m.end():]) or (_WITHOUT.search(before) if deed else _is_gone(text, m)):
                 continue
             if any(m.start() < b and a < m.end() for _, a, b in found) or any(k is kind for k, _, _ in found):
                 continue
@@ -201,15 +208,27 @@ def heard_in(text: str, *, deed: bool = False) -> list[tuple[Kind, int]]:
     return [(kind, at) for kind, at, _ in sorted(found, key=lambda x: x[1])]
 
 
+def denied(text: str, m: re.Match[str]) -> bool:
+    """What is named is said not to happen: "the bell does not ring", "nobody applauds", "it was no gunshot". A sound that does
+    not stop is heard."""
+    after = notes._GOES_ON.sub(" ", text[m.end():])
+    return bool(_NOT.search(text[:m.start()]) or _DENIED.match(after) or _DENIED_IN.search(m.group()))
+
+
 def _is_gone(text: str, m: re.Match[str]) -> bool:
     """"The alarm stops", "the birdsong has died down": said of the sound, not heard. One that is cut off was heard."""
-    rest = re.sub(r"^\s*(?:소리|음)", "", text[m.end():])
+    rest = re.sub(r"^\s*(?:소리|음)", "", notes._GOES_ON.sub(" ", text[m.end():]))
     return bool(_GONE.match(rest) or re.match(r"[^.,]{0,12}(?:내지|나지|들리지)\s*않", rest))
+
+
+_NOR = re.compile(r"^(?:\s*소리)?(?:도|이나|나)\s*(?:[가-힣]+\s*(?:소리)?(?:도|이나|나)\s*){0,3}없|"
+                  r"^(?:\s*소리)?(?:와|과|하고)\s*(?:[가-힣]+\s*){1,3}?(?:소리|소음)(?:가|이|도|는)\s*(?:[가-힣]+\s*){0,1}(?:사라|멎|그치|그친|잦아)|^\s*(?:has|have|had)\s+(?:stopped|died|gone|faded)\b", re.I)
 
 
 def places(texts: list[str]) -> list[str]:
     """What the notes of one place say it sounds of, in the order of the table."""
-    return [said for said, words in PLACES if any(words.search(notes._NOT_THE_SCORE.sub(" ", t or "")) for t in texts)]
+    told = [notes._NOT_THE_SCORE.sub(" ", t or "") for t in texts]
+    return [said for said, words in PLACES if any(not (denied(t, m) or _is_gone(t, m) or _NOR.match(t[m.end():])) for t in told for m in words.finditer(t))]
 
 
 def place_prompt(where: str, sounds: list[str]) -> str:
@@ -281,6 +300,7 @@ def shot(note: str, length: float, *, lines: list[tuple[float, float]] | None = 
                          "start": event["at"], "end": min(event["at"] + HIT_SEC, length), "level": LEVEL[HIT if event["verb"] in ("close", "fall", "injure") else BODY],
                          "prompt": f"{event['prompt']}. A single clean sound effect, close and dry. No music, no voices.", "timed": True})
     order = {id(c): i for i, c in enumerate(cues)}
+    still = _still(note, read, length, lines, sounds)
 
     # The blows first: their moment is what the clip says, and the sounds told before one end before it.
     _place_hits([c for c in cues if c["way"] == HIT], length, lines, sounds or [], motion, asked or {})
@@ -309,6 +329,9 @@ def shot(note: str, length: float, *, lines: list[tuple[float, float]] | None = 
             else:
                 cue["still"] = True
         cue["known"] = cue["end"] - cue["start"] >= SHORTEST_SEC - 1e-6 and not cue.get("still")
+    for cue in cues:
+        if cue["way"] != VOICE and still:
+            _hush(cue, still)
     for cue in cues:
         cue.setdefault("known", True)
         a, b = (cue["start"] - 0.1, cue["start"] + HIT_SEC) if cue["way"] == HIT else (cue["start"] - 0.2, cue["end"] + 0.2)
@@ -369,6 +392,32 @@ def _place_hits(hits: list[dict[str, Any]], length: float, lines: list[tuple[flo
         cue["end"] = min(cue["start"] + HIT_SEC, length)
 
 
+def _still(note: str, read: list[dict[str, Any]], length: float, lines: list[tuple[float, float]],
+           sounds: list[tuple[float, float]] | None) -> list[tuple[float, float]]:
+    """Where the note wants nothing at all to be heard, not only no music."""
+    whole = any(c["stop"] and _NOTHING.search(c["text"]) for c in read)
+    return [(g["start"], g["end"]) for g in notes.read_shot(note, length, lines, None, sounds)["silent"] if g["all"] or whole]
+
+
+_NOTHING = re.compile(r"(?:완전한|완벽한|깊은|무거운)\s*(?:[가-힣]+\s*)?(?:정적|침묵|적막)|무음|\b(?:complete|dead|total|utter|absolute) silence\b|\bno sounds?\b", re.I)
+
+
+def _hush(cue: dict[str, Any], still: list[tuple[float, float]]) -> None:
+    """A silence the note asks for is not filled. What the note itself names in it is heard ("in dead silence only his steps"), what
+    it named before ends there; an action is no reason for a sound in it."""
+    for a, b in still:
+        if cue["from"] == "note":
+            if cue["way"] != HIT and cue["start"] < a - SHORTEST_SEC and cue["end"] > a:
+                cue["end"] = a
+        elif cue["way"] == HIT or cue.get("timed"):
+            cue["hushed"] = cue.get("hushed") or a - 1e-6 <= cue["start"] < b
+        else:
+            before, after = (cue["start"], min(cue["end"], a)), (max(cue["start"], b), cue["end"])
+            cue["start"], cue["end"] = max(before, after, key=lambda x: x[1] - x[0])
+            if cue["end"] - cue["start"] < SHORTEST_SEC:
+                cue["hushed"], cue["end"] = True, max(cue["start"], cue["end"])
+
+
 def _moving_near(motion: list[float], a: float, b: float, since: float, until: float) -> tuple[float, float] | None:
     """The stretch of the most movement in ``a``..``b``, else the nearest one at most ``NEAR_SEC`` from it."""
     runs: list[list[float]] = []  # start, end, how much
@@ -391,15 +440,20 @@ def decide(cues: list[dict[str, Any]], full_db: float) -> None:
     """What is done for each cue of the cut, written into it (``do``): ``lift`` a sound the clip has, ``make`` one it does not,
     ``voice`` (a character's own), ``unsure`` (a blow whose moment is not known), ``crowded`` (it does not fit), ``covered`` (a voice is over it: whether the clip has it cannot be told, and it would hardly be
     heard), ``carried`` (the sound made for the shot before goes on through it), ``same`` (another sound of its kind is heard then), ``left``
-    (enough are made).
+    (enough are made), ``hushed`` (the note wants silence there).
     ``full_db``: the level of the clips' own voices, which their sounds are held against."""
     made = 0
-    carry_over(cues)
+    since = carry_over(cues, full_db)
     rank = {HIT: 0, RUN: 1, BODY: 2}
     per_shot: dict[int, int] = {}
     for cue in sorted((c for c in cues if c["way"] != VOICE), key=lambda c: (c["index"], rank[c["way"]], c["from"] != "note", c["start"])):
+        first = since.get(id(cue))
+        if first and first["do"] != "make":  # the first is not made after all: each is a sound of its own again
+            first["end"], cue["carried"] = min(first["end"], first.pop("own_end", first["end"])), False
         missing = full_db + cue["level"] - (cue["db"] if cue["db"] is not None else -120.0)
-        if not cue["known"]:
+        if cue.get("hushed"):
+            cue["do"] = "hushed"
+        elif not cue["known"]:
             cue["do"] = "unsure" if cue["way"] == HIT else "crowded"
         elif cue.get("carried"):
             cue["do"] = "carried"
@@ -417,15 +471,23 @@ def decide(cues: list[dict[str, Any]], full_db: float) -> None:
             per_shot[cue["index"]] = per_shot.get(cue["index"], 0) + 1
     for cue in cues:
         cue.setdefault("do", "voice")
+        cue.pop("own_end", None)
 
 
-def carry_over(cues: list[dict[str, Any]]) -> None:
-    """An alarm that begins before the cut and rings on in the next shot is one sound: made once, over both."""
-    for cue in (c for c in cues if c["way"] == RUN and c["known"] and not c["there"]):
-        own = next((c for c in cues if c["index"] == cue["index"] + 1 and c["way"] == RUN and c["known"] and c["start"] - cue["end"] <= 0.5
-                    and c["in"] <= 0.5 and c["kind"] == cue["kind"]), None)
-        if own and own["end"] - cue["start"] <= RUN_MAX_SEC:
-            cue["end"], cue["carries"], own["carried"] = own["end"], True, True
+def carry_over(cues: list[dict[str, Any]], full_db: float = NO_VOICE_DB) -> dict[int, dict[str, Any]]:
+    """An alarm that begins before the cut and rings on in the next shot, or the next few, is one sound: made once, over all of
+    them. A clip that already plays it as loud as it is asked for needs none (a second one over it would double it); a softer
+    sound there may be anything. By the ``id`` of each cue it goes on through: the one that is made."""
+    since: dict[int, dict[str, Any]] = {}
+    for cue in sorted((c for c in cues if c["way"] == RUN and c["known"] and not c["there"] and not c.get("hushed")), key=lambda c: c["start"]):
+        if id(cue) in since:
+            continue
+        cue["own_end"], index = cue["end"], cue["index"]
+        while own := next((c for c in cues if c["index"] == index + 1 and c["way"] == RUN and c["known"] and not c.get("hushed") and not c.get("under")
+                           and not (c["there"] and c["db"] >= full_db + c["level"]) and c["start"] - cue["end"] <= 0.5 and c["in"] <= 0.5 and c["kind"] == cue["kind"]
+                           and c["end"] - cue["start"] <= RUN_MAX_SEC), None):
+            cue["end"], cue["carries"], own["carried"], since[id(own)], index = own["end"], True, True, cue, index + 1
+    return since
 
 
 def deeds(shot_doc: dict[str, Any], kinds: dict[str, str], length: float, lines: list[tuple[float, float]]) -> list[dict[str, Any]]:

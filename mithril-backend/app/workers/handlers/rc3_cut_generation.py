@@ -947,7 +947,7 @@ async def _final_mix(
             if not again or (abs(off) <= 0.5 and over <= 0.1):
                 break
             if abs(off) > 0.5:
-                gain += off  # the limiter took some of it
+                gain = max(-20.0, min(20.0, gain + off))  # the limiter took some of it
             if over > 0.1:
                 ceiling -= over  # the encoder went over the limit by more than its margin
         os.replace(mixed, output_path)
@@ -1410,6 +1410,8 @@ async def _sound_plan(runs: Any, ids: tuple, requested: list[dict[str, Any]], cu
         pieces = told["pieces"] if track is None else [{"start": 0.0, "length": min(track.duration_sec, sum(durations))}]
         lines = [rc4_music_sections.line_times(_dialogue_timing(item, clips_by_shot.get(item["shot_id"])), clip.trim_in or 0.0,
                                                video_cut.clamp_rate(clip.playback_rate))
+                 # A voice at a moment nobody knows may be anywhere in its clip, and must not pass for a door.
+                 or ([(0.0, video_cut.effective_duration(clip))] if _speaks(item, clips_by_shot.get(item["shot_id"])) else [])
                  for item, clip in zip(requested, cut_clips, strict=True)]
         return rc4_sound_plan.plan(direction_doc, run_doc.get("script"), [r["shot_id"] for r in requested], durations, lines, own,
                                    [(s["start"], s["start"] + s["length"]) for p in pieces for s in rc4_music_sections.spans(p, told["silent"])])

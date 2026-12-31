@@ -32,9 +32,21 @@ def test_what_sounds_is_read_in_korean_and_english(text, deed, found):
     ("소리 없이 박수를 친다", True), ("문을 쾅 닫으려 당긴다", True), ("She tries to slam the door", True), ("손뼉을 치듯 웃는다", True),
     ("휴대폰으로 눈을 떨어뜨린다", True), ("꿈의 잔향을 깨뜨리고", False), ("no footsteps", False), ("알람이 멈춘 방", False),
     ("문이 닫히는 소리는 내지 않는다", False), ("백은호의 나지막한 목소리", False), ("문제가 생긴다", False), ("심장이 쿵 내려앉는다", False),
+    ("벨소리가 울리지 않는다", False), ("알람은 울리지 않는다", False), ("아무도 박수를 치지 않는다", False), ("아무도 박수를 치지 않는다", True),
+    ("문이 닫히지 않는다", False), ("총소리가 아니라", False), ("Nobody applauds", True), ("The door does not slam", False),
+    ("He refuses to slam the door", True), ("소문이 거칠게 돈다", False), ("방문객이 부딪힐 듯 온다", True), ("The alarm in his voice", False),
+    ("His heart thuds", False),
 ])
 def test_what_is_only_meant_or_gone_is_no_sound(text, deed):
     assert _names(text, deed) == []
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("알람이 멈추지 않는다", ["alarm"]), ("The alarm never stops ringing", ["alarm"]), ("He does not look back as footsteps approach", ["footsteps"]),
+    ("문이 쾅 닫히고 그는 움직이지 않는다", ["door_slam"]), ("Nobody moves; only footsteps sound", ["footsteps"]), ("창문이 쾅 닫힌다", ["door_slam"]),
+])
+def test_a_denial_of_something_else_takes_no_sound(text, found):
+    assert _names(text) == found
 
 
 def _levels(length, *loud, floor=-70.0):
@@ -128,6 +140,37 @@ def test_an_alarm_over_a_cut_is_one_sound():
     doc = _doc(("A", "다음 샷의 알람 소리가 먼저 들어온다.", []), ("B", "앞 샷에서 넘어온 알람 소리가 방을 채운다.", []))
     found = _plan(doc, [2.0, 2.0], [{"levels": _levels(2)}, {"levels": _levels(2, (0, 2, -30))}])
     assert [c["do"] for c in found["cues"]] == ["make", "carried"] and found["cues"][0]["end"] > 3.0
+    three = _plan(_doc(*((x, "알람 소리가 울린다.", []) for x in "ABC")), [1.5] * 3, [{"levels": _levels(1.5)}] * 3)
+    assert [(c["do"], c["end"]) for c in three["cues"]] == [("make", 4.5), ("carried", 3.0), ("carried", 4.5)]
+
+
+def test_an_alarm_is_not_doubled_nor_lost_at_a_cut():
+    doc = _doc(("A", "알람 소리가 울린다.", []), ("B", "알람 소리가 울린다.", []))
+    own = _plan(doc, [2.0, 2.0], [{"levels": _levels(2)}, {"levels": _levels(2, (0, 2, -20))}])
+    assert [(c["do"], c["end"]) for c in own["cues"]] == [("make", 2.0), ("lift", 4.0)]  # the next clip rings loud itself
+    under = _plan(doc, [2.0, 2.0], [{"levels": _levels(2)}, {"levels": _levels(2)}], [[(0.0, 1.8)], []])
+    assert [(c["do"], c["start"], c["end"]) for c in under["cues"]] == [("covered", 0.0, 2.0), ("make", 2.0, 4.0)]
+    many = _doc(("A", "문이 쾅 닫힌다. 컵이 깨진다. 알람 소리가 울린다.", []), ("B", "알람 소리가 울린다.", []))
+    left = _plan(many, [4.0, 2.0], [{"levels": _levels(4), "asked": {"door_slam": 0.5, "glass_break": 1.5}}, {"levels": _levels(2)}])
+    assert [c["do"] for c in left["cues"]] == ["make", "make", "left", "make"]
+
+
+@pytest.mark.parametrize(("note", "deed"), [
+    ("모든 소리가 사라진다. 완전한 정적.", "그는 급히 복도를 달려간다."), ("음악도 소음도 없는 완전한 정적.", "그녀를 꽉 끌어안는다."),
+    ("Complete silence. No sound at all.", "He sprints out."), ("Dead silence.", "The audience applauds."),
+])
+def test_a_silence_the_note_asks_for_is_not_filled(note, deed):
+    found = _plan(_doc(("A", note, [deed])), [6.0], [{"levels": _levels(6)}])
+    assert [c["do"] for c in found["cues"]] == ["hushed"] and p.to_make(found) == []
+
+
+def test_what_the_note_names_in_its_silence_is_heard_and_what_came_before_ends_there():
+    only = _plan(_doc(("A", "완전한 정적 속에 발소리만 울린다.", [])), [6.0], [{"levels": _levels(6)}])
+    assert [m["kind"] for m in p.to_make(only)] == ["footsteps"]
+    cut_off = _plan(_doc(("A", "알람이 울린다. 모든 소리가 뚝 끊긴다.", [])), [6.0], [{"levels": _levels(6)}])
+    assert p.to_make(cut_off)[0]["length"] < 3.0
+    score = _plan(_doc(("A", "음악이 멈춘다.", ["그는 급히 복도를 달려간다."])), [6.0], [{"levels": _levels(6)}])
+    assert [m["kind"] for m in p.to_make(score)] == ["running"]  # only the music is to be still
 
 
 def test_a_shot_gets_few_made_sounds_and_a_muted_clip_none():
@@ -158,6 +201,9 @@ def test_a_place_sounds_as_its_notes_say():
               {"shot_ids": ["B"], "ambience": {"key": "q", "place": "bedroom", "time": "morning"}}]
     told = p.places_of(_doc(("A", "바람 소리와 새소리", []), ("B", "나린의 목소리", [])), scenes)
     assert list(told) == ["k"] and "wind" in told["k"] and "birdsong" in told["k"] and "No music" in told["k"]
+    for still in ("No wind, no birds, no traffic. Dead silence.", "빗소리가 그친다", "바람 소리도 새소리도 없다", "그 바람에 넘어진다", "She trains hard"):
+        assert p.places([still]) == [], still
+    assert p.places(["The wind never stops."]) and p.places(["바람이 분다"])
 
 
 def test_a_clip_s_sound_is_raised_from_its_first_moment_and_never_over_a_line():
@@ -219,6 +265,7 @@ def test_the_check_of_a_clip_is_asked_when_and_its_answer_is_no_finding():
     assert rc3_visual_qa.judge(items, said) == {"level": "ok", "findings": [], "asked": 0, "passed": 0, "unsure": 0, "unanswered": 0}
     check = {"items": items, "answers": [{"id": items[0]["id"], "answer": "yes", "seconds": 2.3}]}
     assert rc3_visual_qa.event_times(check, "sound") == {"A~door_slam": 2.3} and rc3_visual_qa.event_times(check) == {}
+    assert rc3_visual_qa.calibration_rows("clip", "A", {"items": items, **said}) == []  # no verdict to check the checker by
 
 
 def _gap(a, b):
@@ -304,6 +351,15 @@ async def test_a_clip_without_the_door_gets_one_at_the_second_its_check_gave(cut
 
 
 @pytest.mark.asyncio
+async def test_a_voice_at_a_moment_nobody_knows_is_no_door(cut):
+    """The clip speaks, but its lines have no seconds: what is loud in it may be the voice."""
+    says = {**SHOT, "spokenLine": "가지 마!"}
+    items = [{"shot_id": "A", "video_key": "k/a"}]
+    found = await cut._sound_plan(cut.runs, ("P", "R", "D", "S", "V"), items, [_clip()], {"A": says}, None, "P", None)
+    assert [c["do"] for c in found["cues"]] == ["covered"] and cut._lifted(found, items, [_clip()], {"A": says}) == [_clip()]
+
+
+@pytest.mark.asyncio
 async def test_a_plan_that_cannot_be_read_leaves_the_sounds_as_they_were(cut):
     cut.runs = None
     assert await cut._sound_plan(cut.runs, ("P", "R", "D", "S", "V"), [{"shot_id": "A"}], [_clip()], {}, None, "P", None) is None
@@ -343,6 +399,14 @@ async def test_a_made_sound_is_bought_once_and_one_that_fails_costs_the_film_not
     assert bought == [("a door", 2.0)] and booked == [2.0 * sound.get_settings().rc3_sound_effect_usd_per_sec]
     assert [(x.start, x.kind, x.level) for x in layers] == [(1.0, "made", -2.0), (5.0, "made", -2.0)]
     assert report["effects"] == 2 and report["effectErrors"][0]["kind"] == "slap"
+
+    async def refused(*a, **k):
+        raise RuntimeError("no store")
+
+    monkeypatch.setattr(sound.s3, "upload_binary_object", refused)
+    layers, _ = await sound.lay_sound(job=None, project_id="P", plan=None, shot_ids=["A"], durations=[9.0], tmpdir=str(tmp_path), effects=[
+        {**door, "prompt": "a gate"}])
+    assert len(layers) == 1 and len(booked) == 2  # paid for: heard in this film and in the books, though not kept
 
 
 @pytest.mark.parametrize("off", ["rc4_sound_plan_enabled", "rc4_final_mix_enabled", "rc4_music_sections_enabled", "rc3_sound_bed_enabled"])

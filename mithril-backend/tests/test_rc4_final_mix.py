@@ -93,6 +93,15 @@ def test_a_line_carried_over_a_cut_keeps_its_gain():
     clip = video_cut.CutClip("/t/a.mp4", 8.0, True, level_steps=[(0.0, -6.0), (4.0, 6.0)])
     (layer,) = mix.carried([video_cut.SoundLayer("/t/a.mp4", 5.0, 1.0, 1.0, source_start=5.0)], [clip])
     assert layer.kind == "line" and layer.volume == pytest.approx(mix.db(6.0), abs=1e-3)
+    # A line that begins late in what is laid is not as soft as the room before it.
+    two = mix.carried([video_cut.SoundLayer("/t/a.mp4", 2.0, 1.4, 1.0, source_start=3.2)], [clip])
+    assert [(x.start, x.length, x.source_start) for x in two] == [(2.0, 0.8, 3.2), (2.8, 0.6, 4.0)]
+    assert [x.volume for x in two] == [pytest.approx(mix.db(g), abs=1e-3) for g in (-6.0, 6.0)]
+
+
+def test_a_line_inside_another_does_not_end_it():
+    (steps,), said = mix.clip_steps([heard([(6, -20), (8, -40)], [(1.0, 6.0), (2.0, 3.0)])], T)
+    assert len(said) == 1 and not any(3.0 < at < 5.9 for at, _ in steps)
 
 
 # --- the music, the place, the effects ----------------------------------------------------------------------------------

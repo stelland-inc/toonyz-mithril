@@ -927,7 +927,7 @@ def calibration_rows(media: str, shot_id: str, check: dict[str, Any] | None) -> 
     rows = []
     for it in check["items"]:
         answer = answers.get(it.get("id")) or {}
-        if answer.get("answer") not in ("yes", "no"):
+        if answer.get("answer") not in ("yes", "no") or it.get("ask_only"):
             continue
         rows.append(
             {
