@@ -342,3 +342,19 @@ def warped_words(take_words: list[dict], segments: list[dict]) -> list[dict]:
 
         out.append({**w, "start": at(start), "end": at(float(w.get("end") or start))})
     return out
+
+
+PAUSE_SEC = 0.5
+
+
+def sec_without_pauses(words: list[dict]) -> float:
+    """When the take's last word ends, with every pause longer than ``PAUSE_SEC`` (between two words, or before the first)
+    counted as that: what it needs of a clip whose mouth says when each word comes."""
+    if any(w.get("start") is None or w.get("end") is None for w in words):
+        return max((w["end"] for w in words if w.get("end") is not None), default=0.0)
+    timed = sorted((w["start"], w["end"]) for w in words)
+    out = at = 0.0
+    for start, end in timed:
+        out += min(max(start - at, 0.0), PAUSE_SEC) + max(end - max(start, at), 0.0)
+        at = max(at, end)
+    return round(out, 3)

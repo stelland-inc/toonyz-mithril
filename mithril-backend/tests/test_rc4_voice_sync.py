@@ -442,3 +442,72 @@ async def test_a_re_voiced_clip_says_when_its_voice_misses_the_mouth(lip, monkey
     assert clip["lipsyncTiming"]["offMouth"]["pastEndMs"] > 1000
     check = next(c for c in clip["audioQa"]["checks"] if c["kind"] == "mouth")
     assert check["level"] == "warn" and check["value"] > 1
+
+
+# The take of 3-2 (paid listening test, 2026-12-31): 1.5 s between its two sentences.
+TAKE_32 = _w(("약속대로", 0.22, 0.68), ("돌아왔어.", 0.78, 1.36), ("널", 2.82, 2.98), ("내", 3.58, 3.66), ("신부로", 3.76, 4.04), ("맞으려고.", 4.22, 4.56))
+
+
+def test_a_long_pause_of_the_take_is_not_time_the_line_needs():
+    assert vs.sec_without_pauses(TAKE_32) == pytest.approx(4.56 - 0.96 - 0.1, abs=0.01)
+    assert vs.sec_without_pauses(_w(("I'm", 0.1, 0.4), ("back.", 0.5, 1.0))) == 1.0 and vs.sec_without_pauses([]) == 0.0
+    assert vs.sec_without_pauses([{"text": "a", "end": 3.0}]) == 3.0  # not timed: as it is
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_take_with_a_long_pause_is_laid_on_its_finished_clip_only_with_the_switch(monkeypatch, on):
+    settings = rc3_lipsync.get_settings()
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "k")
+    monkeypatch.setattr(settings, "rc4_line_acting_enabled", on)
+    monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line", lambda *a: {"text": "약속", "speaker": "C_A", "beats": []})
+    words = {"now": TAKE_32}
+
+    async def none(*a, **kw):
+        return None
+
+    async def choose(*a, **kw):
+        return "v1", None
+
+    async def v3_line(*a, **kw):
+        return LineAudio(audio=b"v3", words=words["now"])
+
+    async def url(*a, **kw):
+        return "https://ref"
+
+    for name, made in {"speaker_gender": none, "choose_voice": choose, "v3_line": v3_line, "reference_url": url,
+                       "take_reference_url": url}.items():
+        monkeypatch.setattr(rc3_lipsync, name, made)
+    kwargs = dict(project_id="p1", plan_doc={}, plan_job={"job_id": "J1", "shot_ids": ["SH1"]}, direction_doc={}, script={},
+                  duration_sec=5, tmpdir="/tmp", media=None)
+    assert isinstance(await rc3_lipsync.prepare(**kwargs), rc3_lipsync.Skipped)  # not made yet: the old rule
+    assert isinstance(await rc3_lipsync.prepare(**kwargs, rendered=True), rc3_lipsync.Prepared if on else rc3_lipsync.Skipped)
+    words["now"] = _w(("약속대로", 0.2, 2.4), ("돌아왔어.", 2.5, 4.9))  # words alone do not fit
+    assert isinstance(await rc3_lipsync.prepare(**kwargs, rendered=True), rc3_lipsync.Skipped)
+
+
+@pytest.mark.asyncio
+async def test_a_new_voice_does_not_keep_an_earlier_re_voice_s_unchanged_mark(lip, monkeypatch):  # noqa: F811
+    async def measured(path):
+        return {"duration": 12.0, "lufs": -16.0, "truePeak": -3.0, "silences": []}
+
+    async def passes(params, line, ref_path, raw_path, attempt, report, result, transcribe, media, rng, align):
+        result.video_path = raw_path.replace("raw.mp4", "shipped.mp4")
+        with open(result.video_path, "wb") as f:
+            f.write(b"NEW")
+        result.dialogue_timing, result.timing_source = [{"beatId": "B2", "startSec": 0.7, "endSec": 1.6}], "stt"
+        return []
+
+    monkeypatch.setattr(lipsync_dialogue, "check_render", passes)
+    monkeypatch.setattr(handler.settings, "rc3_voice_delivery_enabled", True)
+    monkeypatch.setattr(handler.rc3_audio_qa, "run_measure", measured)
+    monkeypatch.setattr(handler, "FfmpegMedia", _WarpMedia)
+    lip.fakes.prepare_result = PREPARED
+    revoice_env(lip, monkeypatch, done_clip(revoice={"status": "done", "unchanged": True}, lipsyncTake={"digest": "another take"}))
+    async def merged(p, r, d, sb, plan_id, shot_id, fields):  # as Firestore's merge: a map keeps what is not written
+        clip = lip.runs.clips[shot_id]
+        clip.update({k: {**clip[k], **v} if isinstance(v, dict) and isinstance(clip.get(k), dict) else v for k, v in fields.items()})
+
+    monkeypatch.setattr(lip.runs, "upsert_clip", merged)
+    await handler.process_rc3_clip("clip-SH1")
+    assert lip.runs.clips["SH1"]["revoice"]["unchanged"] is False

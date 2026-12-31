@@ -3431,6 +3431,8 @@ async def _revoice_in(
         before = (previous.get("lipsyncTake") or {}).get("digest")
         if before and before == fields["lipsyncTake"]["digest"]:
             fields["revoice"]["unchanged"] = True
+        elif (previous.get("revoice") or {}).get("unchanged"):
+            fields["revoice"]["unchanged"] = False  # the document keeps an earlier re-voice's mark otherwise
     if settings.rc3_audio_qa_enabled:
         fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)
     return fields

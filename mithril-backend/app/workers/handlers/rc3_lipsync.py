@@ -949,6 +949,9 @@ async def _prepare_rc4(
         limit_sec = rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max)
         if rendered:
             limit_sec = max(limit_sec, duration_sec - rc3_dialogue.ONSET_ALLOWANCE_S - rc3_dialogue.MUX_TAIL_S)
+            if settings.rc4_line_acting_enabled:
+                # The words go where the finished clip's mouth says them, so a long pause of the take takes no time (3-2).
+                line_sec = rc4_voice_sync.sec_without_pauses(line.words)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max) and not (rendered and line_sec <= limit_sec):
             return Skipped(
                 rc3_dialogue.LINE_TOO_LONG,
