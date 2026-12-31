@@ -44,6 +44,7 @@ from app.core import (
     rc4_cut_joins,
     rc4_final_mix,
     rc4_first_frame_voice,
+    rc4_line_acting,
     rc4_music_sections,
     rc4_music_theme,
     rc4_sound_plan,
@@ -322,7 +323,8 @@ async def process_rc3_cut(job_id: str) -> dict:
         final_mix = get_settings().rc4_final_mix_enabled
         if final_mix:
             # Owner, 2026-12-31: every line at one level, before a J or L cut lays part of one clip's sound over another.
-            cut_clips, join_fields["audioLevels"] = await _level_lines(requested, clips_by_shot, cut_clips)
+            cut_clips, join_fields["audioLevels"] = await _level_lines(
+                requested, clips_by_shot, cut_clips, await _asked_loudness(runs, ids, requested, clips_by_shot))
         elif audio_joins:
             # Every voice at one level, before a J or L cut lays part of one clip's sound over another.
             cut_clips, join_fields["audioLevels"] = await _match_levels(requested, clips_by_shot, cut_clips)
@@ -850,8 +852,32 @@ async def _loudness_rows(path: str) -> list[tuple[float, float]]:
     return rc4_final_mix.parse_rows(await _ffmpeg_stderr(rc4_final_mix.measure_args(path)))
 
 
+async def _asked_loudness(runs: Any, ids: tuple, requested: list[dict[str, Any]],
+                          clips_by_shot: dict[str, dict[str, Any]]) -> dict[tuple[str, str], str | None]:
+    """How loud the approved Direction has each line of the cut (``rc4_line_acting.asked_loudness``), by shot and beat. Empty when
+    it cannot be read: the lines then keep how they were played."""
+    try:
+        direction_doc, run_doc = await runs.get_direction(*ids[:3]) or {}, await _run_doc(runs, ids)
+        speakers = {b.get("beat_id"): str((b.get("actor_refs") or [""])[0]) for scene in (run_doc.get("script") or {}).get("scenes") or []
+                    for b in scene.get("beats") or [] if b.get("kind") == "dialogue"}
+        shots = {s.get("shot_id"): s for s in (direction_doc.get("direction") or {}).get("shots") or []}
+        out = {}
+        for item in requested:
+            shot = item["shot_id"]
+            for line in _dialogue_timing(item, clips_by_shot.get(shot)):
+                beat = str(line.get("beatId") or "")
+                if beat in speakers and beat in ((shots.get(shot) or {}).get("primary_beat_ids") or []):
+                    out[shot, beat] = rc4_line_acting.asked_loudness(
+                        shots[shot], rc3_scene_graph.performance_of(direction_doc, shot, speakers[beat]), beat, speakers[beat])
+        return out
+    except Exception:
+        logger.warning("[RC3-CUT] could not read how loud the lines are said", exc_info=True)
+        return {}
+
+
 async def _level_lines(
     requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]], cut_clips: list[video_cut.CutClip],
+    asked: dict[tuple[str, str], str | None] | None = None,
 ) -> tuple[list[video_cut.CutClip], list[dict[str, Any]]]:
     """Every line at the film's loudness (``rc4_final_mix.clip_steps``), measured where it is spoken. A clip that speaks at a
     time nobody knows is one line; a file that cannot be measured keeps its level."""
@@ -866,7 +892,10 @@ async def _level_lines(
         kept = video_cut.clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
         lines = _line_spans(item, clips_by_shot.get(item["shot_id"])) or (
             [kept] if _speaks(item, clips_by_shot.get(item["shot_id"])) else [])
-        heard.append(rc4_final_mix.Heard(rows[clip.path], kept, lines) if rows.get(clip.path) else None)
+        said_how = tuple((asked or {}).get((item["shot_id"], str(t.get("beatId") or "")))
+                         for t in _dialogue_timing(item, clips_by_shot.get(item["shot_id"]))
+                         if t.get("startSec") is not None and t.get("endSec") is not None)
+        heard.append(rc4_final_mix.Heard(rows[clip.path], kept, lines, said_how) if rows.get(clip.path) else None)
     steps, said = rc4_final_mix.clip_steps(heard, get_settings().rc3_master_lufs)
     report = []
     for item, own, lines in zip(requested, steps, said, strict=True):

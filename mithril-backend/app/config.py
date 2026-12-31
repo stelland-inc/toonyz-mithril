@@ -2000,7 +2000,7 @@ class Settings(BaseSettings):
     # is made as without this switch, and the cut says so. Needs rc4_music_songs_enabled. Off: byte-identical (tests/test_rc4_music_theme.py).
     rc4_music_theme_enabled: bool = False
     # Owner, 2026-12-31 (app/core/rc4_final_mix.py): the cut's last mix, in one pass. Each line is measured and brought to one
-    # loudness (half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
+    # loudness (as loud as the approved Direction has it; where that says nothing, half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
     # the voices, the music steps back under a line (further under a soft one, and comes back slowly), a little of the place stays in a
     # silence, and the film ends at rc3_master_lufs / rc3_master_true_peak with one gain
     # and a limiter, whoever made its music (it was -14 with a track and -16 without). Takes the place of the volume matching
@@ -2071,7 +2071,9 @@ class Settings(BaseSettings):
     rc4_clip_sleeve_words_enabled: bool = False
     # Owner, 2026-12-31 (app/core/rc4_line_acting.py): every line is voiced as its own approved acting note says (feeling,
     # loudness, pace), the second speaker's like the first's, and "out of breath" ends after two shots or when somebody
-    # speaks calmly. Before, one loudness and one feeling went out for all a person says in a shot (3-4: a mutter sent as
+    # speaks calmly. A breath caught before a line is in its take; a line whose speaker is not in the picture waits for its moment
+    # in the shot; a voice stretched onto a mouth keeps one pace, and one played too fast is reported (owner, 2027-01-01: 1-4, 3-1).
+    # Before, one loudness and one feeling went out for all a person says in a shot (3-4: a mutter sent as
     # "very angry, loudly"). Needs rc3_voice_performance_enabled, as today's direction does. Off: byte-identical
     # (tests/test_rc4_line_acting.py).
     rc4_line_acting_enabled: bool = False

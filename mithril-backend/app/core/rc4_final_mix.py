@@ -6,7 +6,9 @@ by chance; the voices were brought together per clip, and lines were still 7 LU 
 depending on who made the music, and a normaliser that cannot reach its peak turns the quiet parts up. Here:
 
 - A line is measured where it is spoken, and brought to the film's loudness. Half of how much louder or softer it was played
-  stays (at most ``KEEP_MAX``), so a shout is still a shout.
+  stays (at most ``KEEP_MAX``), so a shout is still a shout. Where the approved Direction says how loud a line is (its acting
+  note, else the staging), that decides instead (``ASKED``): a voice model gives a whisper and a shout much the same level,
+  and in 사방신 ep.1 Eunho's whisper came out louder than the shout after the vanishing boy (owner review, 2027-01-01).
 - The music, the place and the effects are measured too, and laid a set distance under the voices (``OPEN`` and the ones after
   it); under a line the music steps back. Where the story gives the music sections, a faint or calm one lies lower.
 - Under a line the music is measured from *that* line, not from the film: a whisper has more room than a shout
@@ -31,6 +33,9 @@ from app.core import video_cut
 
 VERSION = "rc4.final_mix.v2"
 KEEP, KEEP_MAX = 0.5, 3.0
+ASKED = {"whisper": -3.0, "mutter": -2.5, "soft": -1.5, "loud": 1.5, "shout": 4.0}  # LU from the film's loudness
+ASKED_KEEP = 1.0  # what an ordinary line, or one of these, keeps of how it was played
+PLAYED_MAX = 4.0
 OPEN = -7.0  # the music where nobody speaks
 UNDER = -13.0  # and under a line: 6 LU further back (owner review 2026-12-21: at 12 it was hardly heard)
 UNDER_PLAYED = 7 / 3  # and lower or higher by this much for each LU the line itself is played softer or louder
@@ -107,16 +112,22 @@ class Heard:
     rows: list[tuple[float, float]]
     kept: Window
     lines: list[Window]
+    asked: tuple[str | None, ...] = ()  # how loud the Direction has each line; none said: as it was played
 
 
-def line_gains(levels: list[float | None], target: float) -> list[float]:
-    """What brings each line to ``target``, half of its own distance from the middle line left to it."""
+def line_gains(levels: list[float | None], target: float, asked: list[str | None] | None = None) -> list[float]:
+    """What brings each line to ``target``, half of its own distance from the middle line left to it, or to how loud it is
+    ``asked`` to be."""
     known = [x for x in levels if x is not None and x > QUIETEST_LINE]
     if not known:
         return [0.0] * len(levels)
     middle = median(known)
-    return [0.0 if x is None or x <= QUIETEST_LINE else
-            _bound(target + max(-KEEP_MAX, min(KEEP_MAX, (x - middle) * KEEP)) - x, LINE_GAIN_MAX) for x in levels]
+    out = []
+    for x, how in zip(levels, asked or [None] * len(levels), strict=True):
+        own = 0.0 if x is None else (x - middle) * KEEP
+        own = max(-KEEP_MAX, min(KEEP_MAX, own)) if how is None else ASKED.get(how, 0.0) + max(-ASKED_KEEP, min(ASKED_KEEP, own))
+        out.append(0.0 if x is None or x <= QUIETEST_LINE else _bound(target + max(-PLAYED_MAX, min(PLAYED_MAX, own)) - x, LINE_GAIN_MAX))
+    return out
 
 
 def clip_steps(clips: list[Heard | None], target: float) -> tuple[list[Steps], list[list[dict[str, float | None]]]]:
@@ -125,11 +136,15 @@ def clip_steps(clips: list[Heard | None], target: float) -> tuple[list[Steps], l
     What lies between two lines keeps the lower gain of the two, so a place is not turned up and down around each line, and
     is turned down where it is louder than ``BETWEEN``."""
     spans: list[list[Window]] = []
+    asked: list[str | None] = []
     for clip in clips:
-        found = [(max(a, clip.kept[0]), min(b, clip.kept[1])) for a, b in clip.lines] if clip else []
-        spans.append(sorted((a, b) for a, b in found if b - a > 0.05))
+        how = clip.asked if clip and len(clip.asked) == len(clip.lines) else [None] * len(clip.lines if clip else [])
+        found = [(max(a, clip.kept[0]), min(b, clip.kept[1]), k) for (a, b), k in zip(clip.lines, how, strict=True)] if clip else []
+        found = sorted((x for x in found if x[1] - x[0] > 0.05), key=lambda x: x[:2])
+        spans.append([(a, b) for a, b, _ in found])
+        asked += [k for _, _, k in found]
     levels = [[loudness(clip.rows, [w]) for w in own] if clip else [] for clip, own in zip(clips, spans, strict=True)]
-    flat = iter(line_gains([x for own in levels for x in own], target))
+    flat = iter(line_gains([x for own in levels for x in own], target, asked))
     steps: list[Steps] = []
     said: list[list[dict[str, float | None]]] = []
     for clip, own, measured in zip(clips, spans, levels, strict=True):
@@ -220,7 +235,7 @@ def played(lines: list[dict[str, Any]], window: Window, target: float) -> float:
     if not near:
         return 0.0
     own = max(near, key=lambda x: min(x["endSec"], window[1]) - max(x["startSec"], window[0]))
-    return round(max(-KEEP_MAX, min(KEEP_MAX, own["lufs"] + own["gainDb"] - target)), 2)
+    return round(max(-PLAYED_MAX, min(PLAYED_MAX, own["lufs"] + own["gainDb"] - target)), 2)
 
 
 def bridged(speech: list[Window]) -> list[Window]:

@@ -1,0 +1,230 @@
+"""Owner review of the demo film, 2027-01-01: at 25-30 s (1-4) a shout after somebody who vanishes was quiet, came without its
+breath and before its moment; at 35-38 s (3-1) a line was cut into five paces and played too fast. All behind
+``rc4_line_acting_enabled`` / ``rc4_final_mix_enabled``. Word times are the real ones of 3-1. Offline, $0."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.core import rc3_audio_qa
+from app.core import rc4_final_mix as mix
+from app.core import rc4_line_acting as la
+from app.core import rc4_voice_sync as vs
+from app.workers.handlers import rc3_clip_generation as clips
+from app.workers.handlers import rc3_cut_generation, rc3_lipsync
+from tests.test_audio_v6 import wire_layers
+from tests.test_rc3_cut_handler import env  # noqa: F401
+from tests.test_rc4_final_mix import _cut, heard
+from tests.test_rc4_line_acting import _doc, _said
+
+pytestmark = pytest.mark.rc4_audio
+
+
+def _w(*spans):
+    return [{"text": t, "start": a, "end": b} for t, a, b in spans]
+
+
+# --- one pace -------------------------------------------------------------------------------------------------------------
+
+LINE_31 = "아니, 왜 남의 집 문 앞에 서 있-"
+TAKE_31 = _w(("아니,", 0.26, 0.52), ("왜", 0.8, 0.9), ("남의", 1.06, 1.24), ("집", 1.3, 1.38), ("문", 1.52, 1.58), ("앞에", 1.72, 1.82),
+             ("서", 1.88, 1.98), ("있-", 2.04, 2.08))
+HEARD_31 = _w(("어?", 0.54, 0.58), ("아니,", 2.64, 2.8), ("왜", 2.92, 3.02), ("남의", 3.24, 3.34), ("집", 3.4, 3.46), ("문", 3.6, 3.66),
+              ("앞에서...", 3.78, 4.0))
+
+
+def test_a_line_said_in_one_breath_keeps_one_pace():
+    before, after = vs.on_mouth(TAKE_31, LINE_31, HEARD_31), vs.on_mouth(TAKE_31, LINE_31, HEARD_31, even=True)
+    assert len(before) == 5 and max(s["tempo"] for s in before) / min(s["tempo"] for s in before) > 1.35
+    assert len(after) == 1
+    starts = [w["start"] - m["start"] for w, m in zip(vs.warped_words(TAKE_31, after), HEARD_31[1:], strict=False)]
+    assert -vs.SAVED_EARLY_S <= min(starts) and max(starts) <= vs.SAVED_LATE_S
+
+
+def test_an_even_pace_never_joins_two_phrases_nor_goes_further_from_the_mouth_than_is_accepted():
+    take = _w(("Let", 0.1, 0.3), ("go!", 0.34, 0.7), ("If", 1.7, 1.8), ("you", 1.82, 2.1))
+    mouth = _w(("Let", 0.5, 0.62), ("go!", 0.66, 0.95), ("If", 1.8, 1.9), ("you", 1.92, 2.2))
+    first, *rest = vs.even_segments(take, mouth, even=True)
+    assert first["seed_end"] < 1.6 <= rest[0]["seed_start"]  # 0.85 s of a still mouth lies between them
+    slow_then_fast = _w(("One", 0.0, 0.4), ("two", 0.4, 1.6), ("three", 1.6, 2.0))
+    mouth = _w(("One", 0.0, 0.8), ("two", 0.8, 1.6), ("three", 1.6, 2.4))
+    laid = vs.even_segments(slow_then_fast, mouth, even=True)
+    late = [w["start"] - m["start"] for w, m in zip(vs.warped_words(slow_then_fast, laid), mouth, strict=True)]
+    assert len(laid) > 1 and -vs.SAVED_EARLY_S <= min(late) and max(late) <= vs.SAVED_LATE_S
+
+
+def test_a_line_played_too_fast_is_reported():
+    fast = vs.pace(vs.on_mouth(TAKE_31, LINE_31, HEARD_31, even=True))
+    assert fast["tooFast"] and fast["tempo"] > vs.TOO_FAST
+    check = rc3_audio_qa.pace_check(fast)
+    assert check["level"] == "warn" and "longer" in check["action"]
+    assert rc3_audio_qa.pace_check(vs.pace([{"seed_start": 0, "seed_end": 1, "ref_start": 0, "ref_end": 1.1}]))["level"] == "ok"
+    assert vs.pace([]) is None and vs.pace(None) is None
+
+
+# --- the breath and the shout ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("note", "gasps"), [
+    ("두 눈을 크게 뜨고 숨을 짧게 들이켜며 오른쪽을 응시한다.", True), ("뜻밖의 말에 두 눈을 크게 뜨고 숨을 들이켠다.", True),
+    ("숨을 헉 들이마신다.", True), ("화면 밖에서 짧고 날카롭게 숨을 들이켠다.", True),
+    ("Takes a sharp breath in.", True), ("Gasps and steps back.", True), ("With a startled little inhale she turns.", True),
+    ("한 박자 숨을 고른 뒤 말한다.", False), ("깊게 숨을 들이마신다.", False), ("기가 막혀 헛숨을 들이켠다.", False),
+    ("서서히 숨을 들이쉬며 시선을 내린다.", False), ("Breathes in slowly.", False), ("숨을 삼키며 입을 다문다.", False),
+    ("Turns without a gasp.", False)])
+def test_a_sharp_breath_is_told_from_a_slow_one(note, gasps):
+    assert la.gasps_before(_shot(("P1", "B1", note)), "B1", "P1") is gasps
+
+
+def _shot(*acting, beats=("B1", "B2", "B3")):
+    return _doc(acting, beats)["direction"]["shots"][0]
+
+
+def test_the_breath_is_the_speakers_own_and_right_before_the_line():
+    breath, shout = "숨을 짧게 들이켜며 바라본다.", "다급하게 소리친다."
+    assert la.gasps_before(_shot(("P1", "B1", breath), ("P1", "B2", shout)), "B2", "P1")
+    assert not la.gasps_before(_shot(("P2", "B1", breath), ("P1", "B2", shout)), "B2", "P1")
+    # Somebody spoke in between: that breath was before their line.
+    assert not la.gasps_before(_shot(("P1", "B1", breath), ("P2", "B2", "조용히 말한다."), ("P1", "B3", shout)), "B3", "P1")
+    assert not la.gasps_before(_shot(("P1", "B1", breath)), "B9", "P1") and not la.gasps_before(None, "B1", "P1")
+
+
+def test_the_breath_goes_out_once_before_the_shout():
+    lines = [{"id": "B2", "text": "야! 가지마. 지금 그 말이 무슨 뜻이야?!"}]
+    puzzled = [{"at": 0.0, "nuance": "cognition.confusion"}]
+    said = _said(_doc((("P1", "B1", "숨을 짧게 들이켜며 바라본다."), ("P1", "B2", "다급하게 소리친다.")), nuance_path=puzzled), lines)
+    assert said.spoken.startswith("[gasps][urgent][shouting]") and said.spoken.count("[gasps]") == 1
+    assert "confused" not in said.spoken  # nobody shouts with a puzzled face
+    plain = _said(_doc((("P1", "B2", "다급하게 소리친다."),)), lines)
+    assert "[gasps]" not in plain.spoken and plain.spoken.startswith("[urgent][shouting]")
+
+
+def test_a_first_sentence_of_one_letter_is_said_in_one_breath_with_the_next():
+    assert la.segments_of("야! 가지마. 무슨 뜻이야?!", True) == ["야! 가지마.", "무슨 뜻이야?!"]
+    assert la.segments_of("이거 놔요! 신고할 거예요!", True) == ["이거 놔요!", "신고할 거예요!"]
+
+
+# --- its moment -----------------------------------------------------------------------------------------------------------
+
+
+def test_an_unseen_speakers_line_waits_for_what_is_done_before_it():
+    doc = _doc((("P1", "B1", "숨을 짧게 들이켠다."), ("P2", "B2", "빛 속으로 흐려진다."), ("P1", "B3", "다급하게 소리친다."),
+                ("P1", "B4", "손을 뻗어 허공을 움켜쥔다.")), ("B1", "B2", "B3", "B4"))
+    line = [{"lineId": "B3", "shotId": "SH1"}]
+    assert la.moments(doc, line) == [pytest.approx(2 / 3)]
+    how = {"anchor": 0.3, "first_gap": 0.0, "clip_sec": 6.0, "pause": 0.3, "overlap": 0.15}
+    assert rc3_lipsync.layer_plan(line, [2.9], **how)[0] == [0.3]
+    (start,), _ = rc3_lipsync.layer_plan(line, [2.9], **how, moments=[2 / 3])
+    assert start == pytest.approx(2.1, abs=0.05)
+
+
+def test_a_line_that_ends_its_shot_still_fits_and_lines_keep_their_order():
+    how = {"anchor": 0.3, "first_gap": 0.0, "clip_sec": 6.0, "pause": 0.3, "overlap": 0.15}
+    for lengths in ([2.9], [1.1, 1.3], [0.7, 0.9, 1.7], [5.6]):
+        lines = [{"lineId": f"B{i}"} for i in range(len(lengths))]
+        starts, reasons = rc3_lipsync.layer_plan(lines, lengths, **how, moments=[1.0] * len(lengths))
+        assert reasons == [""] * len(lengths) and starts == sorted(starts) and starts[-1] + lengths[-1] <= 5.9
+    assert rc3_lipsync.layer_plan([{"lineId": "B1"}], [5.7], **how, moments=[1.0])[1] == ["does_not_fit"]
+
+
+def test_no_moment_is_made_up():
+    assert la.moments(_doc((("P1", "B1", "조용히 말한다."), ("P1", "B2", "소리친다."))), [{"lineId": "B2", "shotId": "SH1"}]) is None
+    assert la.moments(_doc((("P1", "B1", "문을 연다."),)), [{"lineId": "B9", "shotId": "SH1"}]) is None
+    assert la.moments(_doc(), [{"lineId": "B1", "shotId": "SH1"}, {"lineId": "B1", "shotId": "SH2"}]) is None
+    assert la.moments(None, [{"lineId": "B1", "shotId": "SH1"}]) is None
+
+
+# --- how loud -------------------------------------------------------------------------------------------------------------
+
+
+def test_a_shout_is_louder_than_a_whisper_however_the_voice_model_played_them():
+    levels = [-10.6, -11.6, -16.0]  # the shout of 1-4, Eunho's whisper of 3-3, an ordinary line
+    said = [x + g for x, g in zip(levels, mix.line_gains(levels, -16.0, ["shout", "whisper", "normal"]), strict=True)]
+    assert said[0] - said[1] >= 6 and said[1] < said[2] < said[0] <= -16.0 + mix.PLAYED_MAX
+    assert mix.line_gains(levels, -16.0, [None] * 3) == mix.line_gains(levels, -16.0)
+
+
+def test_each_line_of_a_clip_keeps_its_own_loudness_when_one_is_cut_out():
+    parts = [(1, -40), (3, -16), (5, -40), (8, -16), (10, -40)]
+    clip = heard(parts, [(5.0, 8.0), (1.0, 3.0)])
+    clip = type(clip)(clip.rows, clip.kept, clip.lines, ("shout", "whisper"))
+    _, (said,) = mix.clip_steps([clip], -16.0)
+    assert [x["gainDb"] for x in said] == [mix.ASKED["whisper"], mix.ASKED["shout"]]
+    late = type(clip)(clip.rows, (4.0, 10.0), clip.lines, ("shout", "whisper"))
+    assert [x["gainDb"] for x in mix.clip_steps([late], -16.0)[1][0]] == [mix.ASKED["shout"]]
+
+
+def test_how_loud_a_line_is_comes_from_its_note_and_else_from_the_staging():
+    shot = _shot(("P1", "B1", "다급하게 소리친다."), ("P2", "B2", "귓가에 속삭인다."), ("P1", "B3", "문을 연다."))
+    loud = {"line": {"loudness": "loud"}}
+    assert la.asked_loudness(shot, loud, "B1", "P1") == "shout" and la.asked_loudness(shot, loud, "B2", "P2") == "whisper"
+    assert la.asked_loudness(shot, loud, "B3", "P1") == "loud" and la.asked_loudness(shot, None, "B3", "P1") is None
+
+
+@pytest.mark.asyncio
+async def test_the_cut_asks_the_approved_direction_and_goes_on_without_it(monkeypatch):
+    doc = _doc((("P1", "B1", "다급하게 소리친다."), ("P2", "B2", "귓가에 속삭인다.")))
+
+    class Runs:
+        async def get_direction(self, *ids):
+            return doc
+
+    async def run_doc(runs, ids):
+        return {"script": {"scenes": [{"beats": [{"beat_id": "B1", "kind": "dialogue", "actor_refs": ["P1"]},
+                                                 {"beat_id": "B2", "kind": "dialogue", "actor_refs": ["P2"]}]}]}}
+
+    monkeypatch.setattr(rc3_cut_generation, "_run_doc", run_doc)
+    clip = {"dialogueTiming": [{"beatId": "B1", "startSec": 0, "endSec": 1}, {"beatId": "B2", "startSec": 1, "endSec": 2}]}
+    asked = await rc3_cut_generation._asked_loudness(Runs(), ("p", "r", "e", "x"), [{"shot_id": "SH1"}], {"SH1": clip})
+    assert asked == {("SH1", "B1"): "shout", ("SH1", "B2"): "whisper"}
+    assert await rc3_cut_generation._asked_loudness(None, ("p", "r", "e", "x"), [{"shot_id": "SH1"}], {"SH1": clip}) == {}
+
+
+@pytest.mark.asyncio
+async def test_the_cut_lays_a_line_as_loud_as_it_is_asked(env, monkeypatch):  # noqa: F811
+    async def asked(*_):
+        return {("SH1", ""): "whisper"}
+
+    before, _ = await _cut(env, monkeypatch)
+    monkeypatch.setattr(rc3_cut_generation, "_asked_loudness", asked)
+    env.runs.cut_writes.clear()
+    after, _ = await _cut(env, monkeypatch)
+    gain = [next(x for x in cut["audioLevels"] if x["shotId"] == "SH1")["lines"][0]["gainDb"] for cut in (before, after)]
+    assert gain == [7.0, 6.0]  # 3 LU under the film as it was played, 4 as a whisper
+
+
+# --- the clip handler, and off ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("on", "lipsynced", "start"), [(True, False, 3.03), (False, False, 0.3), (True, True, 1.3)])
+async def test_a_laid_line_waits_only_where_nobody_is_synced_and_only_with_the_switch(monkeypatch, tmp_path, on, lipsynced, start):
+    monkeypatch.setattr(clips.settings, "rc4_line_acting_enabled", on)
+    wire_layers(None, monkeypatch)
+    doc = _doc((("P1", "B1", "문을 연다."), ("P1", "B2", "손을 뻗는다."), ("P1", "B3", "소리친다."), ("P1", "B4", "멈춰 선다.")),
+               ("B1", "B2", "B3", "B4"))
+    fields = {"dialogueTiming": [{"beatId": "B0", "startSec": 0.2, "endSec": 1.0}] if lipsynced else []}
+    line = {"lineId": "B3", "shotId": "SH1", "speaker": "P1", "text": "가지마!"}
+    await clips._lay_dialogue(b"V", [line], fields, str(tmp_path), clips.FfmpegMedia(), "p1", doc, {}, clip_sec=5.5, has_audio=True,
+                              lipsynced=lipsynced, book_tts=None, book_stt=None)
+    assert "error" not in fields.get("dialogueLayers", {}), fields
+    placed = next(t for t in fields["dialogueTiming"] if t.get("beatId") == "B3")
+    assert placed["startSec"] == pytest.approx(start, abs=0.02)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_re_voiced_line_keeps_one_pace_only_with_the_switch(monkeypatch, tmp_path, on):
+    laid = []
+
+    class Media:
+        async def run_ffmpeg(self, args, label):
+            laid.append(args[args.index("-filter_complex") + 1].count("atempo="))
+            with open(args[-1], "wb") as f:
+                f.write(b"WAV")
+
+    monkeypatch.setattr(clips.get_settings(), "rc4_line_acting_enabled", on)
+    attempt = {}
+    take = rc3_lipsync.LineAudio(audio=b"mp3", words=TAKE_31)
+    assert await clips._line_on_mouth(take, LINE_31, HEARD_31, 4.0, str(tmp_path), Media(), attempt)
+    assert laid == [1 if on else 5] and ("laid" in attempt) is on

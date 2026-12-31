@@ -451,19 +451,27 @@ def layer_plan(
     pause: float,
     overlap: float,
     tail: float = 0.1,
+    moments: list[float] | None = None,
 ) -> tuple[list[float | None], list[str]]:
     """Audio V6: where each laid line starts (None: it does not fit) and why it was not placed.
 
     Lines follow each other with ``pause`` between them, starting ``first_gap`` after
     ``anchor``; a line that interrupts the one before starts ``overlap`` before that one ends.
     Once a line does not fit before ``clip_sec - tail``, it and every later line are left out,
-    so the order is never changed.
+    so the order is never changed. ``moments`` (owner review of 1-4, 2027-01-01): how much of what is done in the shot comes
+    before each line (0 to 1); a line waits for that share of the time nobody speaks. She shouted after the boy at 0.5 s of a
+    shot in which he fades until 2.7 s and her hand reaches for him at 3.7 s.
     """
+    free = max(0.0, clip_sec - tail - anchor - first_gap - sum(durations) - pause * max(0, len(lines) - 1) - 0.01) if moments else 0.0
     starts: list[float | None] = []
     reasons: list[str] = []
     cursor, gap, full = anchor, first_gap, False
-    for line, duration in zip(lines, durations, strict=True):
+    waited = 0.0
+    for i, (line, duration) in enumerate(zip(lines, durations, strict=True)):
         start = max(0.0, cursor - overlap) if (line.get("interrupts") and starts) else cursor + gap
+        if moments and not (line.get("interrupts") and starts):
+            wait = max(0.0, free * moments[i] - waited)
+            start, waited = start + wait, waited + wait
         if full or start + duration > clip_sec - tail:
             full = True
             starts.append(None)
@@ -1311,6 +1319,7 @@ def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
         verify_sample_rate=settings.lipsync_verify_sample_rate,
         render_on_mismatch=settings.rc3_audio_fixes_enabled,
         relaxed=bool(settings.rc4_mouth_voice_enabled),
+        even=bool(settings.rc4_line_acting_enabled),
     )
 
 

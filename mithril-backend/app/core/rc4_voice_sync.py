@@ -40,6 +40,8 @@ PHRASE_GAP_S = 0.35  # mouths still for longer than this: the words on either si
 # BT.1359: 45 ms early, 125 ms late); to save a line from being laid off its mouth, what a viewer still accepts (90, 185).
 EVEN_EARLY_S, EVEN_LATE_S = 0.04, 0.09
 SAVED_EARLY_S, SAVED_LATE_S = 0.09, 0.185
+JUMP = 1.12  # two words side by side whose paces differ by more than this are heard as a voice that stumbles
+TOO_FAST = 1.25  # a line played faster than this over all has too little time in its clip: it is reported
 
 
 def repeats(text: str, words: list[dict]) -> bool:
@@ -180,14 +182,14 @@ def _span(words: list[dict]) -> dict:
             "end": float(words[-1]["end"])}
 
 
-def on_mouth(take_words: list[dict], text: str, heard: list[dict]) -> list[dict] | None:
+def on_mouth(take_words: list[dict], text: str, heard: list[dict], even: bool = False) -> list[dict] | None:
     """The warp's pieces (``lipsync_warp.seamless_segments``) that lay the take's words on the heard words that say the
     line: each take word goes with the heard words its letters are aligned with, from the one its first letter is in (a
     heard word no letter reaches, like the "응." and "허!" the render of 3-3 added, is in no piece). A take word whose letters the render never said goes with the word before it when it ends
     the line (a cut-off end) and is left out when it does not (a word the take said twice, or one the render skipped).
     Lines of several speakers chained into one take are laid the same way, each word on its own mouth. ``None``
     when the render is not heard saying the line, a word has no time, or a piece would be stretched past
-    ``TEMPO_MIN``-``TEMPO_MAX``."""
+    ``TEMPO_MIN``-``TEMPO_MAX``. ``even``: see ``steady``."""
     found = line_run(text, heard)
     every = [w for w in take_words or [] if warp._norm(str(w.get("text") or ""))]
     words = once(text, every)
@@ -219,7 +221,7 @@ def on_mouth(take_words: list[dict], text: str, heard: list[dict]) -> list[dict]
             first = 0 if at is None else at
             groups.append([[w], first, first])
         groups[-1][2] = max(groups[-1][2], reach[k])
-    segments = _pieces_of(steady(groups, said, every), said, every)
+    segments = _pieces_of(steady(groups, said, every, even), said, every)
     if any(not TEMPO_MIN <= float(s["tempo"]) <= TEMPO_MAX for s in segments):
         return None
     return segments
@@ -260,7 +262,7 @@ def _off_mouth(group: list[Any], segment: dict, said: list[dict], starts: dict[i
     return max(0.0, -min(errors, default=0.0)), max(0.0, max(errors, default=0.0))
 
 
-def steady(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list[list[Any]]:
+def steady(groups: list[list[Any]], said: list[dict], every: list[dict], even: bool = False) -> list[list[Any]]:
     """The groups with a word that would be played much too fast or slow joined to the word beside it (3-7, 2026-12-31).
 
     One word the voice says longer than the mouth did ("이러면" at 1.9x between words at 1.0x) made the voice jump, and past
@@ -268,7 +270,11 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list
     whole was only a little longer than the mouth's. Two words share one even pace when no word then starts further from
     its mouth than a viewer notices. A piece past ``TEMPO_MIN``-``TEMPO_MAX`` may go as far as a viewer still accepts, and
     at last as far as it must: starting and ending with its mouth is nearer to it than no stretch at all. Words are never
-    joined over a pause of the mouth, nor over a take word left out."""
+    joined over a pause of the mouth, nor over a take word left out.
+
+    ``even`` (owner review of 3-1, 2027-01-01: "not clean, as if too fast"): words whose paces differ by more than ``JUMP``
+    share one too, as far as a viewer still accepts. 3-1 was five pieces at 1.23, 1.0, 1.27, 1.05 and 1.41 in 1.4 s; one pace
+    of 1.3 is 0.1 s from the mouth at most and is one voice."""
     groups = [list(g) for g in groups]
     starts = {id(g[0][0]): float(said[g[1]]["start"]) for g in groups}
     played = {id(w) for g in groups for w in g[0]}
@@ -280,7 +286,10 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list
         for i in range(len(groups) - 1):
             a, b = groups[i], groups[i + 1]
             worst = max(_strain(segments[i]["tempo"]), _strain(segments[i + 1]["tempo"]))
-            if worst <= 0 or float(said[b[1]]["start"]) - float(said[a[2]]["end"]) > PHRASE_GAP_S:
+            jump = abs(math.log(segments[i]["tempo"] / segments[i + 1]["tempo"])) if even and min(
+                segments[i]["tempo"], segments[i + 1]["tempo"]) > 0 else 0.0
+            jumps = jump > math.log(JUMP)
+            if (worst <= 0 and not jumps) or float(said[b[1]]["start"]) - float(said[a[2]]["end"]) > PHRASE_GAP_S:
                 continue
             if any(float(a[0][-1]["end"]) - 1e-9 <= t < float(b[0][0]["start"]) + 1e-9 for t in left_out):
                 continue
@@ -292,6 +301,8 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list
                 1 if early <= SAVED_EARLY_S and late <= SAVED_LATE_S else 2)
             if gain > 1e-6 and (limit == 0 or broken[i] or broken[i + 1]):
                 options.append((limit, -gain, i, joined))
+            elif jumps and gain > -1e-6 and limit <= 1:
+                options.append((limit, -jump, i, joined))
         if not options:
             break
         _, _, i, joined = min(options, key=lambda o: o[:3])
@@ -299,11 +310,21 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list
     return groups
 
 
-def even_segments(take_words: list[dict], heard: list[dict]) -> list[dict]:
+def even_segments(take_words: list[dict], heard: list[dict], even: bool = False) -> list[dict]:
     """``lipsync_warp.seamless_segments`` for words paired one to one, over-stretched ones sharing an even pace."""
     if len(take_words) != len(heard) or not take_words:
         raise ValueError("word counts differ — Seedance did not say the reference line")
-    return _pieces_of(steady([[[w], i, i] for i, w in enumerate(take_words)], heard, take_words), heard, take_words)
+    return _pieces_of(steady([[[w], i, i] for i, w in enumerate(take_words)], heard, take_words, even), heard, take_words)
+
+
+def pace(segments: list[dict] | None) -> dict[str, Any] | None:
+    """How fast a stretched line is played over all, against its take: ``{"tempo", "tooFast"}`` (its clip gives it too little
+    time: a longer shot is the cure, not a faster voice)."""
+    laid = sum(s["seed_end"] - s["seed_start"] for s in segments or [])
+    if laid <= 0:
+        return None
+    tempo = round(sum(s["ref_end"] - s["ref_start"] for s in segments or []) / laid, 2)
+    return {"tempo": tempo, "tooFast": tempo > TOO_FAST}
 
 
 def off_mouth(laid: list[dict], text: str, heard: list[dict]) -> dict[str, int] | None:

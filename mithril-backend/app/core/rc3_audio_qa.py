@@ -168,6 +168,13 @@ def mouth_check(gap: dict[str, int], noticeable: bool) -> dict[str, Any]:
                   "re-voice the line; if it stays off, make the clip again" if noticeable else None)
 
 
+def pace_check(pace: dict[str, Any]) -> dict[str, Any]:
+    """Whether the clip gives a line time enough (``rc4_voice_sync.pace``)."""
+    return _check("pace", "warn" if pace["tooFast"] else "ok", pace["tempo"], None,
+                  f"The voice is played {pace['tempo']:.2f} times as fast as it was spoken, to keep to the mouth",
+                  "make the shot longer and draw the clip again: the mouth has too little time for the line" if pace["tooFast"] else None)
+
+
 def cut_checks(m: dict[str, Any], target_lufs: float | None) -> list[dict[str, Any]]:
     """A final cut's checks: loudness against its target, true peak, clipping."""
     out = []

@@ -82,6 +82,7 @@ from app.core import (
     rc4_close_look,
     rc4_end_picture,
     rc4_fact_gate,
+    rc4_line_acting,
     rc4_object_look,
     rc4_place_names,
     rc4_render_contract,
@@ -3031,6 +3032,7 @@ async def _lay_dialogue(
         starts, reasons = rc3_lipsync.layer_plan(
             lines, durations, anchor=anchor, first_gap=settings.rc3_layer_pause_sec if lipsynced else 0.0,
             clip_sec=clip_sec, pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec,
+            **({"moments": rc4_line_acting.moments(direction_doc, lines)} if settings.rc4_line_acting_enabled and not lipsynced else {}),
         )
         layers, placed, overflow = [], [], []
         for index, (line, voice, start, reason) in enumerate(zip(lines, voiced, starts, reasons, strict=True)):
@@ -3097,6 +3099,11 @@ async def _audio_qa(
         gap = (ship_fields.get("lipsyncTiming") or {}).get("offMouth")
         if gap:
             checks.append(rc3_audio_qa.mouth_check(gap, rc4_voice_sync.noticeable(gap)))
+        last = ((report or {}).get("attempts") or [{}])[-1] if get_settings().rc4_line_acting_enabled else {}
+        # Pieces of a render that was not used are not what is heard.
+        pace = rc4_voice_sync.pace(last.get("laid") or (last.get("segments") if ship_fields.get("lipsyncStatus") == "applied" else None))
+        if pace:
+            checks.append(rc3_audio_qa.pace_check(pace))
         return rc3_audio_qa.record(checks, at)
     except Exception as exc:
         logger.warning("[RC3-CLIP] audio QA failed", exc_info=True)
@@ -3304,7 +3311,7 @@ async def _revoice_in(
             # speaker or several, leaving out words only the take said (3-3's take said "지금 뭐라고?" twice).
             on = await _line_on_mouth(take, prepared.text, _heard_words(report) or _heard_words(old_report),
                                       float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
-                                      tmpdir, media)
+                                      tmpdir, media, attempt)
             if on is not None:
                 take, onset, tempo = on, 0.0, 1.0
         clip_sec = 0.0
@@ -3470,10 +3477,10 @@ def _heard_words(report: dict[str, Any] | None) -> list[dict]:
 
 
 async def _line_on_mouth(take: Any, text: str, heard: list[dict], clip_sec: float, tmpdir: str,
-                         media: Any) -> Any | None:
+                         media: Any, attempt: dict[str, Any] | None = None) -> Any | None:
     """The take stretched word by word onto the heard words that say its line (``rc4_voice_sync.on_mouth``), as a WAV
     take with the words' new times; ``None`` (the take is laid as before) when it cannot be."""
-    segments = rc4_voice_sync.on_mouth(take.words, text, heard)
+    segments = rc4_voice_sync.on_mouth(take.words, text, heard, even=get_settings().rc4_line_acting_enabled)
     if not segments or clip_sec <= 0:
         return None
     take_path = os.path.join(tmpdir, "mouth_take.mp3")
@@ -3487,6 +3494,8 @@ async def _line_on_mouth(take: Any, text: str, heard: list[dict], clip_sec: floa
     except Exception:
         logger.warning("[RC3-CLIP] the line could not be stretched onto the mouth; it is laid as before", exc_info=True)
         return None
+    if attempt is not None and get_settings().rc4_line_acting_enabled:
+        attempt["laid"] = segments
     return rc3_lipsync.LineAudio(audio=audio, words=rc4_voice_sync.warped_words(take.words, segments))
 
 

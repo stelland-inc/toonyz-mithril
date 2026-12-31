@@ -34,6 +34,7 @@ PATH_EARLY = 0.05  # a step this little after a segment's end is the feeling the
 OUT_OF_BREATH = "out of breath"
 QUIET, STRONG = ("whisper", "soft"), ("loud", "shout")
 LOUD_TAGS = {**vp.LOUDNESS_TAGS, "mutter": "muttering"}
+GASPS = "gasps"
 PLAIN = "speaking normally"  # ends a tag of the segment before, which the voice model would carry on
 
 # --- Reading a note ---------------------------------------------------------------------------------------------------
@@ -116,6 +117,12 @@ _LOUDNESS = _table(
 )
 _SLOW = re.compile(r"천천히|느리게|느린|속도를 늦|한 (?:마디|글자|음절|음|자)(?:씩| 한)|\bslow(?:ly)?\b|\bdeliberate", re.I)
 _FAST = re.compile(r"빠[르른]|빨리|거침없이|급[히하]|한 호흡|\bfast\b|\bquick(?:ly)?\b|\brapid|\brush|\bhurried", re.I)
+# A sharp breath in, not a deep or a slow one, nor the scoff of "헛숨".
+_IN = r"(?:들이\s?[켜키켠킨켰켭쉬쉰마])"
+_GASP = re.compile(
+    rf"(?:짧|헉|흡|헙|훅|급[히하한]|깜짝|놀[라란]|경악|눈을? (?:크게|부릅)|눈이 커지)[^.。]{{0,14}}(?<!헛)숨을?\s*{_IN}|"
+    rf"(?<!헛)숨을?\s*(?:(?:짧게|헉|흡|헙|훅|턱|급히|급하게|순간)\s*)+{_IN}|헉['’\"”]?\s*(?:하고|소리)|"
+    r"\bgasp(?:s|ing)?\b|\b(?:sharp|quick|short|startled|sudden)(?:ly)?(?:,? \w+)? (?:inhales?|breath in|intake of breath)\b|\binhal(?:es|ing) sharply", re.I)
 _WINDED = re.compile(r"숨을 몰아|헐떡|(?:거친|가쁜|거칠게) 숨(?!을 (?:[가-힣]+ )?(?:고르|가라앉|가다듬))|숨이 (?:턱까지 |턱 끝까지 )?(?:차|가쁘|가빠)|\bout of breath|\bbreathing hard|\bpanting|\bbreathless", re.I)
 # A composed voice does not also sound afraid or angry: what is staged inside then only leaks through.
 _COMPOSED = ("calm", "firm", "solemn", "flatly", "cold")
@@ -124,6 +131,7 @@ _UPSET_FAMILIES = ("fear", "surprise", "cry", "anger")
 _SAME = {"firm": "determined", "gently": "warmly", "cheerful": "happy", "indignant": "angry", "urgent": "panicked"}
 _CALM = ("calm", "tender", "gently", "cold", "flatly", "solemn")
 _CALM_FAMILIES = ("neutral", "smile")
+_LOUD_FAMILIES = ("fear", "anger", "surprise", "cry", "laugh")  # what somebody shouts with
 
 
 def _spoken_clauses(note: str, voice_only: bool) -> list[str]:
@@ -188,6 +196,44 @@ def acting_note(shot: dict[str, Any] | None, beat_id: str | None, speaker: str) 
                  if isinstance(a, dict) and beat_id and a.get("beat_id") == beat_id and a.get("actor_ref") == speaker), None)
 
 
+def _is_said(shot: dict[str, Any], beat_id: str) -> bool:
+    """Whether somebody speaks in this beat, as its acting notes say."""
+    notes = [_HEARS.sub(" ", _QUOTED.sub(" ", str(a.get("instruction") or ""))) for a in shot.get("acting") or []
+             if isinstance(a, dict) and a.get("beat_id") == beat_id]
+    return any(_VOICE.search(n) or _SPEAKS.search(n) for n in notes)
+
+
+def gasps_before(shot: dict[str, Any] | None, beat_id: str | None, speaker: str) -> bool:
+    """Whether the approved acting has this person catch their breath right before the line: in its own note, or in what they do
+    since the line before it (1-4, 2027-01-01: "두 눈을 크게 뜨고 숨을 짧게 들이켜며", and she then shouted without a breath)."""
+    beats = (shot or {}).get("primary_beat_ids") or []
+    at = beats.index(beat_id) if beat_id in beats else -1
+    since = next((i + 1 for i in range(at - 1, -1, -1) if _is_said(shot or {}, beats[i])), 0)
+    notes = [acting_note(shot, b, speaker) or "" for b in beats[since:at + 1]] if at >= 0 else []
+    return any(_GASP.search(_DENIED.sub(" ", _QUOTED.sub(" ", n))) for n in notes)
+
+
+def moments(direction_doc: dict[str, Any] | None, lines: list[dict[str, Any]]) -> list[float] | None:
+    """How much of what is done in the shot comes before each line, 0 to 1 (``rc3_lipsync.layer_plan``); ``None`` when the lines are
+    of several shots, or nothing but lines is in it."""
+    shots = {line.get("shotId") for line in lines}
+    shot = next((s for s in ((direction_doc or {}).get("direction") or {}).get("shots") or [] if {s.get("shot_id")} == shots), None)
+    beats = (shot or {}).get("primary_beat_ids") or []
+    said = {b for b in beats if _is_said(shot or {}, b)} | {line.get("lineId") for line in lines}
+    done = [i for i, b in enumerate(beats) if b not in said]
+    if not done or any(line.get("lineId") not in beats for line in lines):
+        return None
+    return [sum(i < beats.index(line["lineId"]) for i in done) / len(done) for line in lines]
+
+
+def asked_loudness(shot: dict[str, Any] | None, performance: dict[str, Any] | None, beat_id: str | None, speaker: str) -> str | None:
+    """How loud the approved Direction has this line: its acting note, else the staging; ``None`` when neither says it."""
+    stages = read_note(acting_note(shot, beat_id, speaker))
+    staged = ((performance or {}).get("line") or {}).get("loudness")
+    loudest = [s["loudness"] for s in stages if s.get("loudness")]
+    return loudest[-1] if loudest else _loudness(stages[0] if stages else {}, staged)[0]
+
+
 # --- The feeling at the moment of a line ------------------------------------------------------------------------------
 
 
@@ -215,6 +261,9 @@ def segments_of(text: str, changes: bool) -> list[str]:
         head, tail = (re.sub(r"\W", "", p) for p in parts)
         if len(head) < 2 or tail.startswith(head):
             return [" ".join(text.split())]
+    first = re.sub(r"\W", "", parts[0]) if len(parts) > 2 else ""
+    if len(first) == 1:
+        parts = [" ".join(parts[:2]), *parts[2:]]  # "야! 가지마." is one breath
     return parts
 
 
@@ -259,6 +308,11 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
             staged_feeling = vp.graded(tts_tag(nuance, intensity), intensity)
             if own.get("tag") or (any(f in _COMPOSED for f in feeling) and str(nuance or "").split(".")[0] in _UPSET_FAMILIES):
                 staged_feeling = nuance = None
+            if loudness == "shout" and "loudness" in stage and staged_feeling and str(nuance).split(".")[0] not in _LOUD_FAMILIES:
+                # Nobody shouts with a puzzled or a calm face: what the whole shot is about is louder.
+                nuance = performance.get("nuance")
+                loud_too = str(nuance or "").split(".")[0] in _LOUD_FAMILIES
+                staged_feeling = vp.graded(tts_tag(nuance, intensity), intensity) if loud_too else None
             if not feeling:
                 feeling, staged_feeling = [staged_feeling], None
             elif any(str(staged_feeling or "").endswith((f, _SAME.get(f, f))) for f in feeling):
@@ -274,14 +328,17 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
             written = tags if tags != previous else []
             if previous and not tags:
                 written = [PLAIN]
-            segments.append({"text": text, "nuance": nuance, "tags": tags, "lineId": line.get("lineId")})
+            if i == 0 and line.get("gasps"):
+                written = [GASPS, *(tags or ([PLAIN] if previous else []))]
+            segments.append({"text": text, "nuance": nuance, "tags": tags, "lineId": line.get("lineId"),
+                             **({"gasps": True} if i == 0 and line.get("gasps") else {})})
             spoken.append("".join(f"[{t}]" for t in written) + (" " if written else "") + text)
             previous = tags
         paces.append(pace)
         sources.append({"lineId": line.get("lineId"), "note": line.get("note"), "read": line.get("notes") or None,
                         "from": line.get("noteFrom"), "direction": own or None, "condition": line.get("condition") or None,
-                        "breathless": line.get("breathless") or None})
-    if not any(s["tags"] for s in segments) and not any(paces):
+                        "breathless": line.get("breathless") or None, **({"gasps": True} if line.get("gasps") else {})})
+    if not any(s["tags"] or s.get("gasps") for s in segments) and not any(paces):
         return None
     said = " ".join(spoken).strip()
     # One take has one speed: lines of different paces keep the voice's own.
@@ -352,6 +409,7 @@ def line_facts(direction_doc: dict[str, Any], script_lines: list[dict[str, Any]]
         out.append({
             "lineId": beat, "shotId": shot_id, "text": line["text"], "segments": segments_of(line["text"], changes),
             "performance": performance, "window": window, "note": note if notes else None, "notes": notes,
+            "gasps": gasps_before(shot, beat, speaker),
             "noteFrom": source if notes else None, "direction": (directions or {}).get(str(beat)),
             "condition": sg.condition_of(direction_doc, shot_id, speaker),
             "vocal": [s["kind"] for s in rc3_vocal_state.vocal_states(direction_doc, shot_id, speaker)
