@@ -180,7 +180,7 @@ def melody_check(melody: dict[str, Any]) -> dict[str, Any]:
     move = (melody["takes"][melody["take"]] or {}).get("move")
     return _check("melody", "warn" if melody["flat"] else "ok", move, melody["move"],
                   "The voice was not measured" if move is None else f"The voice moves {move:.0f} semitones; its feeling asks for {melody['move']:.0f}",
-                  "voice the line again, or choose a more lively voice" if melody["flat"] else None)
+                  "change how the line is said, or choose a more lively voice" if melody["flat"] else None)
 
 
 def cut_checks(m: dict[str, Any], target_lufs: float | None) -> list[dict[str, Any]]:

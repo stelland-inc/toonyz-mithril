@@ -1176,14 +1176,15 @@ async def v3_line(
             if on_stt is not None:
                 await on_stt(max((w["end"] for w in words), default=0.0))
         await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
-    if (delivery is not None and _again < rc4_voice_sync.RETAKES and get_settings().rc4_clip_review_words_enabled
+    # One of several takes (``_picked``) is not made again by itself: a take that repeats is not chosen, and the next one is its retake.
+    if (delivery is not None and not _picked and _again < rc4_voice_sync.RETAKES and get_settings().rc4_clip_review_words_enabled
             and rc4_voice_sync.repeats(text, words)):
         import dataclasses
 
         logger.info("[RC3-LIPSYNC] the take says part of its line twice; making it again (%d)", _again + 1)
         again = dataclasses.replace(delivery, seed=int(delivery.seed) + 1, key=f"{delivery.key}#again{_again + 1}")
         return await v3_line(project_id, text, voice_id, f"{tag}#again{_again + 1}", api_key, on_tts, language=language,
-                             on_stt=on_stt, delivery=again, options=options, align=align, _again=_again + 1, _picked=_picked)
+                             on_stt=on_stt, delivery=again, options=options, align=align, _again=_again + 1)
     if align and lipsync_warp.word_check(text, words, same_count=False)[0]:
         # Audio V4: STT above only checks the line said its words; their times come from
         # aligning the known text (cached beside the transcript). A failed check keeps STT's
@@ -1229,7 +1230,8 @@ async def _best_take(
         return await v3_line(project_id, text, voice_id, tag if n == 0 else f"{tag}#take{n + 1}", api_key, on_tts, language=language,
                              on_stt=on_stt, delivery=one, options=options, align=aligned, _picked=True)
 
-    kept = f"{dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))}.melody1"
+    kept = f"{dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))}"
+    kept += f".melody1.{'high' if target['high'] else 'any'}{target['move']:g}"  # what was asked for is part of the choice
     chosen = await dialogue_mux.get_tts_v3_transcript(project_id, kept)
     if not chosen:
         found: list[dict[str, float] | None] = []
@@ -1250,7 +1252,8 @@ async def _best_take(
             except Exception:
                 logger.warning("[RC3-LIPSYNC] the take's voice could not be measured", exc_info=True)
                 found.append(None)
-            fits.append(lipsync_warp.word_check(text, made.words, same_count=False)[0] and not rc4_voice_sync.repeats(text, made.words))
+                whole = False  # measured the next time the line is read
+            fits.append(rc4_voice_melody.says(text, made.words) and not rc4_voice_sync.repeats(text, made.words))
             if fits[-1] and not target["high"] and not rc4_voice_melody.flat(found[-1], target):
                 break
         at = rc4_voice_melody.best(found, target, fits)
@@ -1259,8 +1262,18 @@ async def _best_take(
             await dialogue_mux.put_tts_v3_transcript(project_id, kept, chosen)
     record = chosen[0]
     at = int(record["take"])
+    try:
+        line = await take(at, align)
+    except Exception:
+        # Its sound is gone and could not be made again: the best of the others is still the line.
+        others = [i for i in range(len(record["takes"])) if i != at]
+        if not others:
+            raise
+        logger.warning("[RC3-LIPSYNC] the chosen take could not be read; the next best is used", exc_info=True)
+        at = others[rc4_voice_melody.best([record["takes"][i] for i in others], target, [record["fits"][i] for i in others])]
+        line = await take(at, align)
     target.update(takes=record["takes"], take=at, flat=rc4_voice_melody.flat(record["takes"][at], target))
-    return await take(at, align)
+    return line
 
 
 async def _aligned_line(

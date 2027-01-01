@@ -123,10 +123,12 @@ def studio(monkeypatch):
         sounds: dict[int, list[float]] = {}
         broken: set[int] = set()
         booked: list[int] = []
+        words: dict[int, str] = {}
+        audio: dict[str, bytes] = {}
 
     studio = Studio()
-    studio.made, studio.sounds, studio.broken, studio.booked = [], {}, set(), []
-    audio, words = {}, {}
+    studio.made, studio.sounds, studio.broken, studio.booked, studio.words, studio.audio = [], {}, set(), [], {}, {}
+    audio, words = studio.audio, {}
 
     async def synth(text, voice, key, *, seed=None, **_):
         n = (seed - studio.seed) // vm.SEED_STEP
@@ -136,7 +138,8 @@ def studio(monkeypatch):
         return str(n).encode()
 
     async def heard(data, key, **_):
-        return [{"text": t, "start": i / 2, "end": i / 2 + 0.3} for i, t in enumerate(SHOUT["text"].split())]
+        said = studio.words.get(int(data), SHOUT["text"]).split()
+        return [{"text": t, "start": i / 2, "end": i / 2 + 0.3} for i, t in enumerate(said)]
 
     async def pcm(data):
         return _tone(studio.sounds.get(int(data), [300, 310]))
@@ -198,8 +201,12 @@ async def test_a_take_that_fails_or_is_not_measured_never_fails_the_line(studio,
         raise FileNotFoundError("ffmpeg")
 
     studio.made.clear()
+    measures = rc3_lipsync._pcm
     monkeypatch.setattr(rc3_lipsync, "_pcm", no_ffmpeg)
     assert (await _line(studio, _compiled("겁에 질려 소리친다."))).audio == b"0" and len(studio.made) == 3
+    monkeypatch.setattr(rc3_lipsync, "_pcm", measures)
+    studio.sounds = {2: [300, 620, 300]}
+    assert (await _line(studio, _compiled("겁에 질려 소리친다."))).audio == b"2" and len(studio.made) == 3  # measured after all, nothing bought
     studio.broken = {0}
     with pytest.raises(RuntimeError):
         await _line(studio, _compiled("기쁘게 소리친다."))
@@ -237,9 +244,9 @@ async def test_a_clips_check_says_when_one_of_its_voices_is_flat(monkeypatch, tm
     def voiced(move):
         return {"sources": {"melody": {"high": True, "move": 9.0, "takes": [{"hz": 300, "top": 340, "move": move}], "take": 0, "flat": move < 9}}}
 
-    fields = {"lipsyncDelivery": voiced(10.0), "dialogueLayers": {"placed": [{"directed": voiced(3.0)}, {"lineId": "B2"}]}}
+    fields = {"lipsyncDelivery": voiced(10.0), "lipsyncVoices": [{"speaker": "P1"}, {"directed": voiced(8.0)}], "dialogueLayers": {"placed": [{"directed": voiced(3.0)}, {"lineId": "B2"}]}}
     found = (await clips._audio_qa(b"V", str(tmp_path), fields, None))["checks"]
-    assert [c["level"] for c in found if c["kind"] == "melody"] == ["ok", "warn"]
+    assert [c["level"] for c in found if c["kind"] == "melody"] == ["ok", "warn", "warn"]
     none = (await clips._audio_qa(b"V", str(tmp_path), {"lipsyncDelivery": {"sources": {}}}, None))["checks"]
     assert not [c for c in none if c["kind"] == "melody"]
 
@@ -248,3 +255,41 @@ def test_only_a_cry_of_panic_is_screamed():
     assert "[excited]" in _compiled("신나서 크게 소리친다.").spoken and "screaming" not in _compiled("신나서 크게 소리친다.").spoken
     assert vm.panic([], "fear.panic", "shout") and vm.panic(["urgent"], None, "shout")
     assert not vm.panic(["urgent"], None, "whisper") and not vm.panic(["angry"], "anger.open", "shout") and not vm.panic([], "fear.dread", "shout")
+    for named in (["angry"], ["excited"], ["urgent", "angry"]):  # the note says how it is shouted, not the face
+        assert not vm.panic(named, "fear.panic", "shout")
+    assert "[angry]" in _compiled("화난 목소리로 소리친다.").spoken and "screaming" not in _compiled("화난 목소리로 소리친다.").spoken
+
+
+def test_a_short_title_or_a_number_is_no_end_of_a_cry():
+    wide = {"high": True, "move": 9.0}
+    assert vm.said("Capt. Lee, run.", "shout", wide) == "Capt. Lee, run!" and vm.said("Lt. Kim vs. Prof. Oh.", "shout", wide) == "Lt. Kim vs. Prof. Oh!"
+    assert vm.said("No. 5, go. No.", "shout", wide) == "No. 5, go! No!"
+
+
+@pytest.mark.parametrize("text,heard,ok", [("Don't go.", "don't go", True), ("잘 가.", "잘 까.", True), ("세 시야.", "3시야.", True),
+                                           ("잘 가.", "안녕하세요", False), ("잘 가.", "", False), ("…", "", False)])
+def test_how_a_word_is_spelled_buys_no_other_take(text, heard, ok):
+    assert vm.says(text, [{"text": t} for t in heard.split()]) is ok
+
+
+@pytest.mark.asyncio
+async def test_a_voice_that_says_words_twice_is_still_made_three_times_at_most(studio, monkeypatch):
+    monkeypatch.setattr(rc3_lipsync.get_settings(), "rc4_clip_review_words_enabled", True)
+    twice = SHOUT["text"] + " " + SHOUT["text"]
+    studio.words = {0: twice, 1: twice, 2: twice}
+    await _line(studio, _compiled("다급하게 소리친다."))
+    assert len(studio.made) == 3
+    studio.made.clear()
+    studio.words, studio.sounds = {0: twice}, {1: [180, 300, 180]}
+    assert (await _line(studio, _compiled("다정하게 속삭인다."))).audio == b"1" and len(studio.made) == 2
+
+
+@pytest.mark.asyncio
+async def test_when_the_chosen_sound_is_gone_the_next_best_is_the_line(studio):
+    studio.sounds = {0: [300, 420, 300], 1: [300, 620, 300], 2: [320, 340]}
+    assert (await _line(studio, _compiled("다급하게 소리친다."))).audio == b"1"
+    for key in [k for k, v in studio.audio.items() if v == b"1"]:
+        del studio.audio[key]
+    studio.broken = {1}
+    again = _compiled("다급하게 소리친다.")
+    assert (await _line(studio, again)).audio == b"0" and again.sources["melody"]["take"] == 0

@@ -3001,14 +3001,18 @@ async def _to_their_moments(voiced: list[dict[str, Any]], moments: list[float], 
             continue
         after = sum(max((w["end"] for w in x["words"]), default=0.0) + settings.rc3_layer_pause_sec for x in voiced[i + 1:])
         room = clip_sec - 0.1 - rc3_lipsync.LAST_WORD_S - after - moments[i] * clip_sec
-        said = max(w["end"] for w in words) - words[0]["start"]
+        last = max(w["end"] for w in words)
+        save = last - words[0]["start"] - room
+        if save < rc4_voice_sync.HURRIED_LEAST:
+            continue
         try:
-            shorter = rc4_voice_sync.hurried(words, max(w["end"] for w in words) + 0.1, said - room)
-            if not shorter:
-                continue
             source, laid = os.path.join(tmpdir, f"moment_{i}.mp3"), os.path.join(tmpdir, f"moment_{i}.wav")
             with open(source, "wb") as f:
                 f.write(v["audio"])
+            # To the end of its sound, not of its last word: a voice dies away after it.
+            shorter = rc4_voice_sync.hurried(words, max(last, float(await media.video_duration(source))), save)
+            if not shorter:
+                continue
             await media.run_ffmpeg(rc4_voice_sync.mix_args(source, shorter[0], laid), "rc4 a line for its moment")
             with open(laid, "rb") as f:
                 out[i] = {**v, "audio": f.read(), "words": shorter[1]}
@@ -3055,7 +3059,9 @@ async def _lay_dialogue(
         ]
         moments = rc4_line_acting.moments(direction_doc, lines) if settings.rc4_line_acting_enabled and not lipsynced else None
         if moments:
-            voiced = await _to_their_moments(voiced, moments, clip_sec, tmpdir, media)
+            # A line that interrupts waits for no moment, so nothing is cut from it for one.
+            waiting = [0.0 if line.get("interrupts") and i else m for i, (line, m) in enumerate(zip(lines, moments, strict=True))]
+            voiced = await _to_their_moments(voiced, waiting, clip_sec, tmpdir, media)
         durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
         anchor = max((t.get("endSec") or 0.0) for t in timing) if lipsynced else settings.rc3_closed_mouth_lead_sec
         starts, reasons = rc3_lipsync.layer_plan(
@@ -3137,7 +3143,8 @@ async def _audio_qa(
             pace = {"tempo": round(last["playedAt"], 2), "tooFast": last["playedAt"] > rc4_voice_sync.TOO_FAST}
         if pace:
             checks.append(rc3_audio_qa.pace_check(pace))
-        directed = [ship_fields.get("lipsyncDelivery"), *(x.get("directed") for x in (ship_fields.get("dialogueLayers") or {}).get("placed") or [])]
+        others = [*(ship_fields.get("lipsyncVoices") or []), *((ship_fields.get("dialogueLayers") or {}).get("placed") or [])]
+        directed = [ship_fields.get("lipsyncDelivery"), *(x.get("directed") for x in others)]
         checks += [rc3_audio_qa.melody_check(m) for d in directed if (m := ((d or {}).get("sources") or {}).get("melody")) and m.get("takes")]
         return rc3_audio_qa.record(checks, at)
     except Exception as exc:

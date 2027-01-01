@@ -371,7 +371,8 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
                     *([] if noted else [loud]), staged_feeling, *breath, *vp.condition_tags(line.get("condition")), *(line.get("vocal") or []),
                     vp.leak_tag(staged.get("conceal"), nuance)]
             if melody and vm.panic(noted_as, nuance, loudness) and not own.get("tag"):
-                tags = [*(vm.CRIED if i == 0 else vm.CRIED_ON), *(m for m in manners if "voice" not in m)]
+                tags = [*(vm.CRIED if i == 0 else vm.CRIED_ON), *breath, *vp.condition_tags(line.get("condition")), *(line.get("vocal") or []),
+                        *(m for m in manners if "voice" not in m)]
             tags = list(dict.fromkeys(t for t in tags if t))[:MAX_TAGS + len(up)]
             written = tags if tags != previous else []
             if previous and not tags:

@@ -333,7 +333,13 @@ def test_a_line_without_a_mouth_gives_up_its_pauses_then_a_little_pace_for_its_m
     assert vs.hurried(words, 4.5, 0.0) is None and vs.hurried([{"text": "야!", "start": None, "end": None}], 1.0, 0.5) is None
     pieces, laid = vs.hurried(words, 4.5, 0.3)
     assert len(pieces) == 2 and "tempo" not in pieces[0] and pieces[0]["start"] == 0.0  # the breath before it stays
-    assert laid[2]["start"] - laid[1]["end"] == pytest.approx(0.3) and laid[-1]["end"] == pytest.approx(4.0) and laid[0]["start"] == 0.6
+    assert laid[2]["start"] - laid[1]["end"] == pytest.approx(0.4, abs=0.002) and laid[-1]["end"] == pytest.approx(4.1, abs=0.002)
+    assert laid[0]["start"] == 0.6
+    # A pause that is meant ("잠깐… 뭐라고?") is not lost for a hundredth of a second, and the longest gives way first.
+    slow = _w(("잠깐…", 0.0, 0.5), ("뭐라고?", 2.0, 2.6), ("응?", 3.1, 3.4))
+    assert vs.hurried(slow, 3.5, 0.01) is None
+    _, laid = vs.hurried(slow, 3.5, 0.2)
+    assert laid[1]["start"] - laid[0]["end"] == pytest.approx(1.3, abs=0.002) and laid[2]["start"] - laid[1]["end"] == pytest.approx(0.5)
     pieces, laid = vs.hurried(words, 4.5, 2.0)
     assert pieces[0]["tempo"] == vs.HURRIED and laid[-1]["end"] == pytest.approx(4.0 / 1.1, abs=0.01)
     assert "atempo=1.1000," in " ".join(vs.mix_args("a", pieces, "b"))
@@ -345,8 +351,11 @@ async def test_a_laid_line_is_made_shorter_only_when_its_moment_has_no_room(monk
     made = []
 
     class Media:
+        async def video_duration(self, path):
+            return 5.0
+
         async def run_ffmpeg(self, args, label):
-            made.append(label)
+            made.append(" ".join(map(str, args)))
             with open(args[-1], "wb") as f:
                 f.write(b"W")
 
@@ -356,10 +365,20 @@ async def test_a_laid_line_is_made_shorter_only_when_its_moment_has_no_room(monk
     (kept,) = await clips._to_their_moments([voice()], [0.2], 6.0, str(tmp_path), Media())
     assert kept["audio"] == b"mp3" and not made
     (short,) = await clips._to_their_moments([voice()], [0.5], 6.0, str(tmp_path), Media())
-    assert short["audio"] == b"W" and made and short["words"][-1]["end"] < 3.7
+    assert short["audio"] == b"W" and "end=5.0" in made[0] and short["words"][-1]["end"] < 3.7  # its voice dies away after the last word
 
-    class Broken:
+    class Broken(Media):
         async def run_ffmpeg(self, *_):
             raise RuntimeError("ffmpeg")
 
     assert (await clips._to_their_moments([voice()], [0.5], 6.0, str(tmp_path), Broken()))[0]["audio"] == b"mp3"
+
+
+def test_a_word_is_never_rung_out_past_what_a_viewer_accepts():
+    words = _w(("a", 0.0, 0.4), ("b", 0.8, 1.6))
+    piece = {"text": "a b", "ref_start": 0.0, "ref_end": 1.6, "seed_start": 1.0, "seed_end": 2.0, "tempo": 1.6}
+    mouth = [{"start": 1.0}, {"start": 1.5 - 0.185}]  # "b" is laid 0.185 s after its mouth as it is
+    (rung,) = vs.rung_out([piece], words, None, mouth, vs.FINISHED[1])
+    assert vs.warped_words(words, [rung])[1]["start"] - mouth[1]["start"] <= max(0.185, vs.FINISHED[1]) + 0.002
+    (free,) = vs.rung_out([piece], words, None, [{"start": 1.0}, {"start": None}], vs.FINISHED[1])
+    assert free["seed_end"] >= rung["seed_end"]

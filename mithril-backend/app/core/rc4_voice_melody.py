@@ -20,6 +20,8 @@ from array import array
 from operator import mul
 from typing import Any
 
+from app.core import lipsync_warp as warp
+
 VERSION = "rc4.voice_melody.v1"
 TAKES = 3  # takes made of a raised voice, the best one used; any other line only as long as its takes are flat
 SEED_STEP = 100  # a take that says words twice is made again with the next seed
@@ -41,7 +43,9 @@ _HELD_FAMILIES = ("neutral", "cognition")
 _HELD_NUANCES = {"anger.cold", "anger.suppressed", "cry.suppressed", "cry.silent", "social.determination", "social.contempt"}
 _QUIET = ("whisper", "soft", "mutter")
 _UPSET = ("fear", "surprise", "cry")
-_STATEMENT = re.compile(r"(?<![.…])(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\b[A-Z])\.(?=\s|$)")
+_PANICKED = {"urgent", "fearful", "surprised", "tearful"}
+_STATEMENT = re.compile(r"(?<![.…])(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\bJr)(?<!\bSr)(?<!\bLt)(?<!\bvs)(?<!\bProf)(?<!\bCapt)"
+                        r"(?<!\b[A-Z])\.(?=\s|$)(?!\s*\d)")  # "No. 5" is no sentence end either
 _ASKED = re.compile(r"(?<![!?])\?(?=\s|$)")
 
 
@@ -67,8 +71,17 @@ def asked(feelings: list[str], nuance: str | None, loudness: str | None, intensi
 
 
 def panic(feelings: list[str], nuance: str | None, loudness: str | None) -> bool:
-    """Whether a line is cried out in panic, not only shouted."""
-    return loudness == "shout" and ("urgent" in feelings or nuance in ("fear.panic", "cry.fear", "cry.hysterical"))
+    """Whether a line is cried out in panic, not only shouted. ``feelings``: its note's words; a note that names another feeling
+    ("shouts angrily") is how the line is said, whatever the face shows."""
+    return loudness == "shout" and set(feelings) <= _PANICKED and (
+        "urgent" in feelings or nuance in ("fear.panic", "cry.fear", "cry.hysterical"))
+
+
+def says(text: str, words: list[dict[str, Any]]) -> bool:
+    """Whether a take says the line, for choosing between takes: as the lip-sync checks it, but a capital letter or one letter
+    spelled differently ("잘 까" for "잘 가") is the hearing's, and buys no other take."""
+    want, heard = (warp._norm(t).casefold() for t in (text, "".join(str(w.get("text") or "") for w in words or [])))
+    return bool(want and heard) and warp._edit_distance(want, heard) <= max(1, int(len(want) * warp.WORD_CER_MAX))
 
 
 def together(parts: list[dict[str, Any]]) -> dict[str, Any] | None:

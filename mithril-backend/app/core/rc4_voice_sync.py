@@ -234,7 +234,11 @@ def on_mouth(take_words: list[dict], text: str, heard: list[dict], even: bool = 
     segments = _pieces_of(steady(groups, said, every, FINISHED if even else None), said, every)
     if any(not TEMPO_MIN <= float(s["tempo"]) <= TEMPO_MAX for s in segments):
         return None
-    return with_breath(rung_out(segments, every, clip_sec), every) if even else segments
+    if not even:
+        return segments
+    # Where the mouth begins each word that begins a mouth's word; the letters of the others share one.
+    mouth = {id(g[0][0]): said[g[1]].get("start") for g in groups}
+    return with_breath(rung_out(segments, every, clip_sec, [{"start": mouth.get(id(w))} for w in every], FINISHED[1]), every)
 
 
 def _pieces_of(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list[dict]:
@@ -357,11 +361,12 @@ def even_segments(take_words: list[dict], heard: list[dict], even: bool = False,
     return with_breath(rung_out(segments, take_words, clip_sec, heard), take_words) if even else segments
 
 
-def rung_out(segments: list[dict], every: list[dict], clip_sec: float | None, heard: list[dict] | None = None) -> list[dict]:
+def rung_out(segments: list[dict], every: list[dict], clip_sec: float | None, heard: list[dict] | None = None,
+             latest: float = CHECKED[1]) -> list[dict]:
     """The pieces with the ones played too fast ending a little later where nothing is said after them: a word drawn out ("잠깐…",
     3-3) was pressed into the short word the mouth says, at 1.8 times its pace, with a second of silence behind it. No later than a
-    viewer accepts, and no word of the piece begins noticeably later (``heard``, one for each word: nor further from its mouth than is
-    accepted)."""
+    viewer accepts, and no word of the piece begins noticeably later (``heard``, one for each word: nor more than ``latest`` after
+    its mouth)."""
     out = []
     for i, s in enumerate(segments):
         long, laid = s["ref_end"] - s["ref_start"], s["seed_end"] - s["seed_start"]
@@ -371,8 +376,8 @@ def rung_out(segments: list[dict], every: list[dict], clip_sec: float | None, he
         for k in inside if more > 0 and laid > 0 else ():
             share = (float(every[k]["start"]) - s["ref_start"]) / long  # of ``more``, how much later this word begins
             spare = RING_START_S
-            if heard:
-                spare = min(spare, max(0.0, CHECKED[1] - (s["seed_start"] + share * laid - float(heard[k]["start"]))))
+            if heard and heard[k].get("start") is not None:
+                spare = min(spare, max(0.0, latest - (s["seed_start"] + share * laid - float(heard[k]["start"]))))
             more = min(more, spare / share) if share > 0 else more
         if more >= 0.02 and laid > 0 and inside:
             s = {**s, "seed_end": round(s["seed_end"] + more, 3), "tempo": round(long / (laid + more), 4)}
@@ -481,16 +486,30 @@ def shorter_pauses(words: list[dict], take_sec: float, longest: float = PAUSE_SE
     return [*out, {"start": start, "end": round(max(take_sec, heard), 3), "at": round(at, 3)}]
 
 
+HURRIED_LEAST = 0.05  # less than this is not worth cutting a line for
 HURRIED_PAUSE, HURRIED = 0.3, 1.1  # of a line nobody is seen saying: its longest pause, and how much faster it may be played
 
 
 def hurried(words: list[dict], take_sec: float, save: float) -> tuple[list[dict[str, Any]], list[dict]] | None:
     """``(pieces for mix_args, the words' new times)`` of a line that has to take ``save`` seconds less, to begin at its moment and
-    still end in its clip (1-4, 2027-01-01): its pauses first, then its pace, neither more than goes unnoticed. ``None``: nothing to
-    save, or a word has no time. Only for a line with no mouth to keep to."""
-    if save <= 0 or not words or any(w.get("start") is None or w.get("end") is None for w in words):
+    still end in its clip (1-4, 2027-01-01): its pauses first, the longest before the others and by no more than is needed, then its
+    pace, neither more than goes unnoticed. ``None``: nothing to save, or a word has no time. Only for a line with no mouth to keep
+    to."""
+    if save < HURRIED_LEAST or not words or any(w.get("start") is None or w.get("end") is None for w in words):
         return None
-    pieces = shorter_pauses(words, take_sec, HURRIED_PAUSE, lead=True) or [{"start": 0.0, "end": round(take_sec, 3), "at": 0.0}]
+    timed, heard, pauses = sorted((float(w["start"]), float(w["end"])) for w in words), 0.0, []
+    for i, (begin, end) in enumerate(timed):
+        pauses += [begin - heard] if i else []
+        heard = max(heard, end)
+    longest, low = max([HURRIED_PAUSE, *pauses]), HURRIED_PAUSE
+    if sum(max(0.0, p - HURRIED_PAUSE) for p in pauses) <= save:
+        longest = HURRIED_PAUSE
+    else:
+        for _ in range(20):
+            middle = (low + longest) / 2
+            low, longest = (middle, longest) if sum(max(0.0, p - middle) for p in pauses) >= save else (low, middle)
+        longest = low
+    pieces = shorter_pauses(words, take_sec, longest, lead=True) or [{"start": 0.0, "end": round(take_sec, 3), "at": 0.0}]
     last = max(float(w["end"]) for w in words)
     now = pieces[-1]["at"] + last - pieces[-1]["start"]
     tempo = round(min(HURRIED, max(1.0, now / max(0.1, last - save))), 4)
