@@ -106,12 +106,16 @@ def laid_words(take_words: list[dict], laid: list[dict[str, Any]]) -> list[dict]
     return out
 
 
+def _atempo(piece: dict[str, Any]) -> str:
+    return f"atempo={piece['tempo']:.4f}," if piece.get("tempo") else ""
+
+
 def mix_args(take_path: str, laid: list[dict[str, Any]], out_wav: str) -> list[str]:
     """ffmpeg arguments that cut each line out of the take and lay it at its time, into one mono WAV."""
     chains = []
     for i, p in enumerate(laid):
         chains.append(f"[0:a]atrim=start={p['start']:.3f}:end={p['end']:.3f},asetpts=PTS-STARTPTS,"
-                      f"aformat=sample_rates=44100:channel_layouts=mono,adelay={round(p['at'] * 1000)}:all=1[p{i}]")
+                      f"{_atempo(p)}aformat=sample_rates=44100:channel_layouts=mono,adelay={round(p['at'] * 1000)}:all=1[p{i}]")
     labels = "".join(f"[p{i}]" for i in range(len(laid)))
     mix = f"{labels}amix=inputs={len(laid)}:normalize=0:duration=longest[a]"
     return ["-y", "-v", "error", "-i", take_path, "-filter_complex", ";".join([*chains, mix]), "-map", "[a]",
@@ -456,21 +460,44 @@ def sec_without_pauses(words: list[dict]) -> float:
     return round(out, 3)
 
 
-def shorter_pauses(words: list[dict], take_sec: float) -> list[dict[str, Any]] | None:
+def shorter_pauses(words: list[dict], take_sec: float, longest: float = PAUSE_SEC, lead: bool = False) -> list[dict[str, Any]] | None:
     """The take cut so that every pause longer than ``PAUSE_SEC`` is that long, as ``mix_args`` lays it: what makes
-    ``sec_without_pauses`` true where no mouth says when each word comes. ``None``: no such pause, or a word has no time."""
+    ``sec_without_pauses`` true where no mouth says when each word comes. ``None``: no such pause, or a word has no time.
+    ``longest``: another length than ``PAUSE_SEC``; ``lead``: what comes before the first word (its breath) stays."""
     if not words or any(w.get("start") is None or w.get("end") is None for w in words):
         return None
     out: list[dict[str, Any]] = []
     start = at = heard = 0.0  # where the piece begins in the take, where it is laid, and when the last word ended
     for i, (begin, end) in enumerate(sorted((float(w["start"]), float(w["end"])) for w in words)):
-        if begin - heard > PAUSE_SEC + 1e-6:
-            keep = PAUSE_SEC / 2 if i else 0.0  # half after the word before the cut, half before the next
+        if begin - heard > longest + 1e-6 and (i or not lead):
+            keep = longest / 2 if i else 0.0  # half after the word before the cut, half before the next
             if i:
                 out.append({"start": start, "end": round(heard + keep, 3), "at": round(at, 3)})
                 at += heard + keep - start
-            start = round(begin - (PAUSE_SEC - keep), 3)
+            start = round(begin - (longest - keep), 3)
         heard = max(heard, end)
     if not out and start == 0.0:
         return None
     return [*out, {"start": start, "end": round(max(take_sec, heard), 3), "at": round(at, 3)}]
+
+
+HURRIED_PAUSE, HURRIED = 0.3, 1.1  # of a line nobody is seen saying: its longest pause, and how much faster it may be played
+
+
+def hurried(words: list[dict], take_sec: float, save: float) -> tuple[list[dict[str, Any]], list[dict]] | None:
+    """``(pieces for mix_args, the words' new times)`` of a line that has to take ``save`` seconds less, to begin at its moment and
+    still end in its clip (1-4, 2027-01-01): its pauses first, then its pace, neither more than goes unnoticed. ``None``: nothing to
+    save, or a word has no time. Only for a line with no mouth to keep to."""
+    if save <= 0 or not words or any(w.get("start") is None or w.get("end") is None for w in words):
+        return None
+    pieces = shorter_pauses(words, take_sec, HURRIED_PAUSE, lead=True) or [{"start": 0.0, "end": round(take_sec, 3), "at": 0.0}]
+    last = max(float(w["end"]) for w in words)
+    now = pieces[-1]["at"] + last - pieces[-1]["start"]
+    tempo = round(min(HURRIED, max(1.0, now / max(0.1, last - save))), 4)
+    pieces = [{**p, "at": round(p["at"] / tempo, 3), **({"tempo": tempo} if tempo > 1.0 else {})} for p in pieces]
+
+    def at(t: float) -> float:
+        p = next((p for p in reversed(pieces) if t >= p["start"] - 1e-6), pieces[0])
+        return round(p["at"] + (min(t, p["end"]) - p["start"]) / tempo, 3)
+
+    return pieces, [{**w, "start": at(float(w["start"])), "end": at(float(w["end"]))} for w in words]

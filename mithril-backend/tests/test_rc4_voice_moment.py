@@ -326,3 +326,40 @@ def test_the_last_word_of_a_rung_out_piece_does_not_begin_noticeably_later():
     assert 2.0 < rung["seed_end"] and vs.warped_words(words, [rung])[1]["start"] - 1.5 <= vs.RING_START_S + 0.002
     easy = {**piece, "seed_end": 2.5, "tempo": 1.07}
     assert vs.rung_out([easy], words, None) == [easy] and vs.rung_out([piece], [], None) == [piece]
+
+
+def test_a_line_without_a_mouth_gives_up_its_pauses_then_a_little_pace_for_its_moment():
+    words = _w(("야!", 0.6, 1.1), ("가지마!", 1.2, 2.2), ("무슨", 2.9, 3.3), ("뜻이야?!", 3.4, 4.4))
+    assert vs.hurried(words, 4.5, 0.0) is None and vs.hurried([{"text": "야!", "start": None, "end": None}], 1.0, 0.5) is None
+    pieces, laid = vs.hurried(words, 4.5, 0.3)
+    assert len(pieces) == 2 and "tempo" not in pieces[0] and pieces[0]["start"] == 0.0  # the breath before it stays
+    assert laid[2]["start"] - laid[1]["end"] == pytest.approx(0.3) and laid[-1]["end"] == pytest.approx(4.0) and laid[0]["start"] == 0.6
+    pieces, laid = vs.hurried(words, 4.5, 2.0)
+    assert pieces[0]["tempo"] == vs.HURRIED and laid[-1]["end"] == pytest.approx(4.0 / 1.1, abs=0.01)
+    assert "atempo=1.1000," in " ".join(vs.mix_args("a", pieces, "b"))
+    assert "atempo" not in " ".join(vs.mix_args("a", [{"start": 0, "end": 1, "at": 0}], "b"))
+
+
+@pytest.mark.asyncio
+async def test_a_laid_line_is_made_shorter_only_when_its_moment_has_no_room(monkeypatch, tmp_path):
+    made = []
+
+    class Media:
+        async def run_ffmpeg(self, args, label):
+            made.append(label)
+            with open(args[-1], "wb") as f:
+                f.write(b"W")
+
+    def voice():
+        return {"audio": b"mp3", "words": _w(("야!", 0.6, 1.1), ("가지마!", 1.2, 2.2), ("뜻이야?!", 2.9, 4.4))}
+
+    (kept,) = await clips._to_their_moments([voice()], [0.2], 6.0, str(tmp_path), Media())
+    assert kept["audio"] == b"mp3" and not made
+    (short,) = await clips._to_their_moments([voice()], [0.5], 6.0, str(tmp_path), Media())
+    assert short["audio"] == b"W" and made and short["words"][-1]["end"] < 3.7
+
+    class Broken:
+        async def run_ffmpeg(self, *_):
+            raise RuntimeError("ffmpeg")
+
+    assert (await clips._to_their_moments([voice()], [0.5], 6.0, str(tmp_path), Broken()))[0]["audio"] == b"mp3"

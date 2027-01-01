@@ -2991,6 +2991,32 @@ def _transcriber(prepared: Any, on_stt: Any) -> Any:
     return transcribe
 
 
+async def _to_their_moments(voiced: list[dict[str, Any]], moments: list[float], clip_sec: float, tmpdir: str, media: Any) -> list[dict[str, Any]]:
+    """The lines nobody is seen saying, a little shorter where the clip has no room for one to begin at its moment
+    (``rc4_voice_sync.hurried``). Fail-open: a line that cannot be cut is laid as it was made."""
+    out = list(voiced)
+    for i, v in enumerate(voiced):
+        words = v["words"]
+        if not words or not moments[i] or any(w.get("start") is None or w.get("end") is None for w in words):
+            continue
+        after = sum(max((w["end"] for w in x["words"]), default=0.0) + settings.rc3_layer_pause_sec for x in voiced[i + 1:])
+        room = clip_sec - 0.1 - rc3_lipsync.LAST_WORD_S - after - moments[i] * clip_sec
+        said = max(w["end"] for w in words) - words[0]["start"]
+        try:
+            shorter = rc4_voice_sync.hurried(words, max(w["end"] for w in words) + 0.1, said - room)
+            if not shorter:
+                continue
+            source, laid = os.path.join(tmpdir, f"moment_{i}.mp3"), os.path.join(tmpdir, f"moment_{i}.wav")
+            with open(source, "wb") as f:
+                f.write(v["audio"])
+            await media.run_ffmpeg(rc4_voice_sync.mix_args(source, shorter[0], laid), "rc4 a line for its moment")
+            with open(laid, "rb") as f:
+                out[i] = {**v, "audio": f.read(), "words": shorter[1]}
+        except Exception:
+            logger.warning("[RC3-CLIP] a line could not be made shorter for its moment", exc_info=True)
+    return out
+
+
 async def _lay_dialogue(
     video: bytes,
     lines: list[dict[str, Any]],
@@ -3027,12 +3053,15 @@ async def _lay_dialogue(
                                           **({"plan_doc": plan_doc} if plan_doc else {}))
             for line in lines
         ]
+        moments = rc4_line_acting.moments(direction_doc, lines) if settings.rc4_line_acting_enabled and not lipsynced else None
+        if moments:
+            voiced = await _to_their_moments(voiced, moments, clip_sec, tmpdir, media)
         durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
         anchor = max((t.get("endSec") or 0.0) for t in timing) if lipsynced else settings.rc3_closed_mouth_lead_sec
         starts, reasons = rc3_lipsync.layer_plan(
             lines, durations, anchor=anchor, first_gap=settings.rc3_layer_pause_sec if lipsynced else 0.0,
             clip_sec=clip_sec, pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec,
-            **({"moments": rc4_line_acting.moments(direction_doc, lines),
+            **({"moments": moments,
                 "leads": [float(v["words"][0].get("start") or 0.0) if v["words"] else 0.0 for v in voiced]}
                if settings.rc4_line_acting_enabled and not lipsynced else {}),
         )

@@ -32,7 +32,7 @@ def _compiled(note, text=SHOUT["text"], *, melody=True, expressiveness=None, **d
 def test_a_shout_after_somebody_who_vanishes_is_asked_high_free_and_without_a_full_stop():
     before, after = _compiled("다급하게 소리친다.", melody=False), _compiled("다급하게 소리친다.")
     assert "가지마." in before.spoken and "high-pitched" not in before.spoken and "stability" not in (before.voice_settings or {})
-    assert "[urgent][shouting][high-pitched]" in after.spoken and "가지마! " in after.spoken and "가지마." not in after.spoken
+    assert after.spoken.startswith("[screaming][desperate] 야! 가지마! [panicked][voice cracking] 지금") and "가지마! " in after.spoken and "가지마." not in after.spoken
     assert after.voice_settings["stability"] == 0.0 and after.sources["melody"] == {"high": True, "move": vm.WIDE}
     assert after.key != before.key and "melody" not in before.sources
     assert after.segments[0]["text"] == before.segments[0]["text"]  # what is recorded of the line is the script's
@@ -242,3 +242,9 @@ async def test_a_clips_check_says_when_one_of_its_voices_is_flat(monkeypatch, tm
     assert [c["level"] for c in found if c["kind"] == "melody"] == ["ok", "warn"]
     none = (await clips._audio_qa(b"V", str(tmp_path), {"lipsyncDelivery": {"sources": {}}}, None))["checks"]
     assert not [c for c in none if c["kind"] == "melody"]
+
+
+def test_only_a_cry_of_panic_is_screamed():
+    assert "[excited]" in _compiled("신나서 크게 소리친다.").spoken and "screaming" not in _compiled("신나서 크게 소리친다.").spoken
+    assert vm.panic([], "fear.panic", "shout") and vm.panic(["urgent"], None, "shout")
+    assert not vm.panic(["urgent"], None, "whisper") and not vm.panic(["angry"], "anger.open", "shout") and not vm.panic([], "fear.dread", "shout")

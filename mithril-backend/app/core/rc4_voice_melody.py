@@ -27,6 +27,9 @@ WIDE, SOME, LITTLE = 9.0, 6.0, 4.0  # semitones between the low and the high end
 RATE = 8000  # of the sound measured
 CREATIVE = 0.0  # the voice model's freest stability
 HIGH_PITCHED = "high-pitched"
+# A cry of panic, measured on 1-4 (2027-01-01): "urgent, shouting, high-pitched" stayed at 320 Hz; these went up to 430-540, and each
+# part is asked its own way, as the voice first calls and then breaks.
+CRIED, CRIED_ON = ("screaming", "desperate"), ("panicked", "voice cracking")
 
 _RAISED_NUANCES = {"fear.panic", "fear.startle", "cry.fear", "cry.hysterical", "surprise.shock", "surprise.pleasant",
                    "smile.joyful", "laugh.genuine", "laugh.hysterical", "cry.joy"}
@@ -61,6 +64,11 @@ def asked(feelings: list[str], nuance: str | None, loudness: str | None, intensi
     if nuance in _HELD_NUANCES or family in _HELD_FAMILIES:
         return {"high": False, "move": LITTLE}
     return {"high": False, "move": SOME}
+
+
+def panic(feelings: list[str], nuance: str | None, loudness: str | None) -> bool:
+    """Whether a line is cried out in panic, not only shouted."""
+    return loudness == "shout" and ("urgent" in feelings or nuance in ("fear.panic", "cry.fear", "cry.hysterical"))
 
 
 def together(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
