@@ -4813,11 +4813,13 @@ export interface Rc3Clip {
     source: 'alignment' | 'stt' | 'placed-alignment' | 'placed-stt';
     alignmentLoss?: number | null;
     onsetErrorMs?: { medianMs: number; p95Ms: number; words: number } | null;
+    /** A line laid outside the checks: its start and end after its mouth's (below 0: before). */
+    offMouth?: { startMs: number; pastEndMs: number } | null;
   } | null;
   /** Audio V6: the job's other lines laid in the clip (off-screen), and those that did not fit. */
   dialogueLayers?: {
     mode: 'after_lipsync' | 'closed_mouth';
-    placed: { lineId: string; speaker: string; voiceId: string; startSec: number; endSec: number; delivery?: string }[];
+    placed: { lineId: string; speaker: string; voiceId: string; startSec: number; endSec: number; delivery?: string; directed?: { spoken?: string } | null }[];
     overflow: { lineId: string; speaker: string; reason: string }[];
     error?: string | null;
   } | null;
@@ -4855,6 +4857,8 @@ export interface Rc3Clip {
   /** Audio V4: which fallback shipped when the line could not be synced. */
   lipsyncFallback?: 'talking' | 'closed_mouth' | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
+  /** A shot said by two mouths or more (`rc4_mouth_voice_enabled`): each speaker's voice, and how the ones after the first were directed. */
+  lipsyncVoices?: { speaker: string; voiceId: string; directed?: { spoken?: string } | null }[];
   lipsyncDelivery?: {
     spoken: string;
     voiceSettings?: Record<string, number> | null;
@@ -5069,7 +5073,11 @@ export interface Rc3Cut {
   seams?: { after: string; before: string; kind: string; similarity: number | null; weak: boolean }[];
   /** Steps 6-7 audit: the dips between two scenes, and the level each clip's sound was brought to. */
   sceneJoins?: { after: string; before: string; dipSec: number }[];
-  audioLevels?: { shotId: string; lufs: number | null; gainDb: number }[];
+  /** `lines` (the last mix): each line as it was measured and what it was turned up or down by. */
+  audioLevels?: {
+    shotId: string; lufs: number | null; gainDb: number;
+    lines?: { startSec: number; endSec: number; lufs: number | null; gainDb: number }[];
+  }[];
   createdBy: string;
   createdAt: Timestamp | null;
 }

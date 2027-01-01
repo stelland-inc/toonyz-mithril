@@ -5,6 +5,10 @@ Python port of `assignVoiceToCharacter` in `src/utils/voiceAssignment.ts`: same 
 voice for the same ID. Held in step by `tests/fixtures/voice_assignment_parity.json`, which
 both this module's test and a vitest assert.
 
+The pool is the character voices of the vetted Korean list (``rc3_voices.json``), with their gender and age group (owner,
+2026-12-31). Until then it was ten old English premades, which ElevenLabs retired one by one and ends on 2026-12-31; they
+stay in ``voice_pool`` only by name, so a stored one can be marked. ``ELEVENLABS_VOICE_POOL`` still replaces the whole pool.
+
 RC3 speakers are glossary IDs (`actor_refs`, e.g. `C_ELISA_PRESENT`). Sandbox 2026-11-09:
 no character record carries a `voiceId` and the legacy `characterSheet` path is empty, so
 today every RC3 speaker takes the pool hash. `voice_overrides` is the hook for a future
@@ -15,50 +19,15 @@ voices; normalising era suffixes is also deferred.
 
 from __future__ import annotations
 
-import json
-import os
-
 from app.core.rc3_script import UNKNOWN_SPEAKER
-
-# (id, name, gender) — keep in the same order as DEFAULT_VOICE_POOL in voiceAssignment.ts.
-DEFAULT_VOICE_POOL: list[dict] = [
-    {"id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel", "gender": "female"},
-    {"id": "29vD33N1CtxCmqQRPOHJ", "name": "Drew", "gender": "male"},
-    {"id": "2EiwWnXFnvU5JabPnv8n", "name": "Clyde", "gender": "male"},
-    {"id": "AZnzlk1XvdvUeBnXmlld", "name": "Domi", "gender": "female"},
-    {"id": "CYw3kZ02Hs0563khs1Fj", "name": "Dave", "gender": "male"},
-    {"id": "D38z5RcWu1voky8WS1ja", "name": "Fin", "gender": "male"},
-    {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Bella", "gender": "female"},
-    {"id": "ErXwobaYiN019PkySvjV", "name": "Antoni", "gender": "male"},
-    {"id": "MF3mGyEYCl7XYWbV9V6O", "name": "Elli", "gender": "female"},
-    {"id": "TxGEqnHWrfWFTfGW9XjX", "name": "Josh", "gender": "male"},
-]
+from app.core.voice_pool import (  # noqa: F401 - read from here by callers
+    DEFAULT_VOICE_POOL,
+    RETIRED_VOICES,
+    is_retired_voice,
+    load_voice_pool,
+)
 
 # The RC3 narrator (a speaker with no voice) lives in `rc3_voices.py` (#1033).
-
-
-def load_voice_pool(raw: str | None = None) -> list[dict]:
-    """`ELEVENLABS_VOICE_POOL` JSON if valid, else the default pool (as the frontend does)."""
-    if raw is None:
-        raw = os.environ.get("ELEVENLABS_VOICE_POOL") or os.environ.get(
-            "NEXT_PUBLIC_ELEVENLABS_VOICE_POOL"
-        )
-    if not raw:
-        return DEFAULT_VOICE_POOL
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        return DEFAULT_VOICE_POOL
-    if (
-        isinstance(parsed, list)
-        and parsed
-        and all(
-            isinstance(v, dict) and isinstance(v.get("id"), str) and isinstance(v.get("name"), str)
-            for v in parsed
-        )
-    ):
-        return parsed
-    return DEFAULT_VOICE_POOL
 
 
 def _hash(character_id: str) -> int:
@@ -108,24 +77,56 @@ def pool_for_gender(pool: list[dict], gender: str | None) -> list[dict]:
     return [v for v in pool if v.get("gender") == gender] or pool
 
 
+# The glossary's life stages -> the list's age groups. The list has no child's voice: a child gets the youngest there is,
+# and the Voice Bible marks it (VS-9) until a voice is designed for the age.
+AGE_GROUPS = {
+    "young_child": "young",
+    "pre_teen": "young",
+    "teenager": "young",
+    "young_adult": "young",
+    "middle_aged": "middle",
+    "elderly": "older",
+}
+_NEAREST = {
+    "young": (("young",), ("middle",), ("older",)),
+    "middle": (("middle",), ("young",), ("older",)),
+    "older": (("older",), ("middle",), ("young",)),
+    # Age unknown: an adult who is not old, the likeliest guess.
+    None: (("young", "middle"), ("older",)),
+}
+
+
+def voices_by_age(pool: list[dict], gender: str | None, age: str | None) -> list[list[dict]]:
+    """The pool's voices of ``gender`` in tiers, the best-fitting age group first; never empty.
+
+    Gender is kept before age. A custom pool with no age groups is one tier, exactly as before."""
+    voices = pool_for_gender(pool, gender)
+    if not all(v.get("group") for v in voices):
+        return [voices]
+    tiers = [[v for v in voices if v["group"] in groups] for groups in _NEAREST[AGE_GROUPS.get(age or "")]]
+    return [tier for tier in tiers if tier] or [voices]
+
+
 def voice_for_speaker(
     actor_ref: str,
     voice_overrides: dict[str, str] | None = None,
     pool: list[dict] | None = None,
     gender: str | None = None,
+    age: str | None = None,
 ) -> str | None:
     """Voice for an RC3 speaker, or None when the speaker is unknown (skip lip-sync).
 
     Precedence: an explicit per-speaker override, then the pool hash. With a known ``gender``
-    the hash picks from that gender's voices only, so a woman is never given a man's voice.
-    The same ID, gender and pool always give the same voice.
+    the hash picks from that gender's voices only, so a woman is never given a man's voice,
+    and of those from the age group of ``age`` (a glossary ``ageCategory``).
+    The same ID, gender, age and pool always give the same voice.
     """
     ref = (actor_ref or "").strip()
     if not ref or ref == UNKNOWN_SPEAKER:
         return None
     if voice_overrides and voice_overrides.get(ref):
         return voice_overrides[ref]
-    return assign_voice_to_character(ref, pool_for_gender(pool or load_voice_pool(), gender))
+    return assign_voice_to_character(ref, voices_by_age(pool or load_voice_pool(), gender, age)[0])
 
 
 # --- Batch 8 (intent rc3-episodes-forget-the-episode-before): series voices ------------------
@@ -144,15 +145,18 @@ def glossary_identities(glossary: object) -> dict[str, str]:
     return out
 
 
-def pick_voice(identity: str, gender: str | None, used: set[str], pool: list[dict] | None = None) -> str:
-    """The first voice of the gender's pool, from the identity's hash position, not in ``used``.
+def pick_voice(identity: str, gender: str | None, used: set[str], pool: list[dict] | None = None,
+               age: str | None = None) -> str:
+    """The first voice of the gender and age group, from the identity's hash position, not in ``used``; then of the
+    nearest age groups, so two people do not share a voice while the gender has one left.
 
-    When every voice is used, the hash position's voice (a collision nobody can avoid).
+    When every voice is used, the hash position's voice of the best-fitting group (a collision nobody can avoid).
     """
-    voices = pool_for_gender(pool or load_voice_pool(), gender)
-    start = _hash(identity) % len(voices)
-    for step in range(len(voices)):
-        voice = voices[(start + step) % len(voices)]["id"]
-        if voice not in used:
-            return voice
-    return voices[start]["id"]
+    tiers = voices_by_age(pool or load_voice_pool(), gender, age)
+    for voices in tiers:
+        start = _hash(identity) % len(voices)
+        for step in range(len(voices)):
+            voice = voices[(start + step) % len(voices)]["id"]
+            if voice not in used:
+                return voice
+    return assign_voice_to_character(identity, tiers[0])

@@ -194,11 +194,12 @@ STORY_REASONING_TEMPLATES = {"rc4_story_reasoning"}
 CHARACTER_CARDS_TEMPLATES = {"rc3_character_cards"}  # owner decision 2026-12-19: Step 3's cards filled from the story
 PLACE_PLAN_TEMPLATES = {"rc3_place_plan"}  # owner decision 2026-12-19: the places worked out from the script
 FIRST_VIEWER_TEMPLATES = {"rc4_first_viewer_watch", "rc4_first_viewer_compare"}  # Step 6 story audit, 2026-12-19
+MUSIC_FEELINGS_TEMPLATES = {"rc4_music_feelings"}  # Step 7 music by feeling, 2027-01-01
 CLOSE_LOOK_TEMPLATES = {"rc4_close_look_find", "rc4_close_look"}  # the same audit: a drawn picture looked at enlarged
 ROOM_CHECK_TEMPLATES = {"rc3_room_check"}  # 2026-12-20: a drawn picture of a place looked at against its plan
 END_AIM_TEMPLATES = {"rc4_end_picture_aim"}  # 2026-12-20: what a camera that moves closer ends on
 LATER_TEMPLATES = (
-    END_AIM_TEMPLATES | ROOM_CHECK_TEMPLATES | PLACE_PLAN_TEMPLATES | FIRST_VIEWER_TEMPLATES | CLOSE_LOOK_TEMPLATES |
+    END_AIM_TEMPLATES | ROOM_CHECK_TEMPLATES | PLACE_PLAN_TEMPLATES | FIRST_VIEWER_TEMPLATES | CLOSE_LOOK_TEMPLATES | MUSIC_FEELINGS_TEMPLATES |
     STORY_REASONING_TEMPLATES | ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | NARRATIVE_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES

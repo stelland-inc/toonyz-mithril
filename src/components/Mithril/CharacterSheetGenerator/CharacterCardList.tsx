@@ -19,7 +19,8 @@ import { buildMasterSheetDetails } from "./prompts";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { ProfileEditModal } from "./ProfileEditModal";
-import { TTS_VOICES, assignVoiceToCharacter } from "@/utils/voiceAssignment";
+import { interpolate } from "@/lib/i18n";
+import { TTS_VOICES, assignVoiceToCharacter, retiredVoiceName } from "@/utils/voiceAssignment";
 import { shortDisplayName } from "../shared/displayName";
 import { applyProjectStyle } from "../Studio/styleConfig";
 
@@ -49,6 +50,7 @@ function VoiceSection({
   const isAuto = !voiceId;
   const activeId = voiceId || assignVoiceToCharacter(characterId);
   const activeVoice = TTS_VOICES.find((v) => v.id === activeId);
+  const retired = retiredVoiceName(activeId);
 
   const handlePreview = useCallback(
     async (id: string) => {
@@ -110,7 +112,7 @@ function VoiceSection({
         <span className="flex items-center gap-1.5 min-w-0">
           <Play className="w-3 h-3 text-[#619CD1] shrink-0" />
           <span className="truncate">
-            {activeVoice?.name ?? activeId}
+            {activeVoice?.name ?? (retired ? interpolate(t("rc3_voice_retired_option"), { name: retired }) : activeId)}
             {activeVoice?.gender && (
               <span className="text-gray-500"> · {t(activeVoice.gender === "male" ? "charsheet_voice_gender_male" : "charsheet_voice_gender_female")}</span>
             )}

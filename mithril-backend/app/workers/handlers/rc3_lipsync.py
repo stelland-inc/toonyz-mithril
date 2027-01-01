@@ -46,10 +46,13 @@ from app.core import (
     rc3_vocal_state,
     rc3_voice_performance,
     rc3_voices,
+    rc4_line_acting,
     rc4_record_voice,
+    rc4_voice_melody,
     rc4_voice_sync,
     speech_language,
     story_identity,
+    voice_bible,
 )
 from app.core.rc3_script import UNKNOWN_SPEAKER
 from app.core.rc3_voices import NARRATOR_VOICE_ID
@@ -268,13 +271,18 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
     a voice; a new identity gets the first voice of its gender the cast does not use yet.
     """
     try:
-        doc = await get_id_converter_service().get_data(project_id)
-        identity = glossary_identities((doc or {}).get("glossary")).get(speaker) or speaker
+        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+        identity = glossary_identities(glossary).get(speaker) or speaker
         runs = get_rc3_run_service()
         cast = await runs.list_cast_voices(project_id)
         if identity in cast:
             return cast[identity]
-        choice = pick_voice(identity, gender, set(cast.values()))
+        # One voice for every age of the character: the one of its present day, the oldest age the glossary knows. A
+        # character of one age: the approved Step 3 age before the glossary's, as the Voice Bible's draft.
+        entity = voice_bible.entity_for(glossary, speaker)
+        approved = None if voice_bible.staged(entity) else (rc4_record_voice.of(speaker) or {}).get("ageCategory")
+        age = approved or voice_bible.entity_age(entity)
+        choice = pick_voice(identity, gender, set(cast.values()), age=age)
         return await runs.claim_cast_voice(project_id, identity, choice, gender)
     except Exception:
         logger.warning("[RC3-LIPSYNC] could not cast a series voice for %s", speaker, exc_info=True)
@@ -328,12 +336,15 @@ def line_delivery(
     profile: dict | None,
     direction: dict | None = None,
     perf2: bool = False,
+    beats: list[dict] | None = None,
+    plan_doc: dict[str, Any] | None = None,
 ) -> rc3_voice_performance.Delivery | None:
     """Audio V2: the line's compiled delivery with its gate (and the batch 4 performance gate),
     else None. The PD's delivery tag is checked by the caller and wins.
 
     ``perf2`` (audit P3.1): the PD's ``direction`` steers the compiled line, and the speaker's
-    voice-only states join it."""
+    voice-only states join it. ``beats`` (the lines the take says) and ``plan_doc``: with rc4_line_acting_enabled each line
+    is directed by itself, from its own approved acting note (``rc4_line_acting``)."""
     settings = get_settings()
     if not (
         settings.rc3_voice_performance_enabled
@@ -345,6 +356,14 @@ def line_delivery(
     if not shot_id:
         return None
     try:
+        if settings.rc4_line_acting_enabled and beats:
+            facts = rc4_line_acting.line_facts(
+                direction_doc, beats, list(plan_job.get("shot_ids") or []), speaker,
+                {str(b.get("id")): line_direction(plan_doc or {}, plan_job, [b]) or {} for b in beats},
+            )
+            return rc4_line_acting.compile_lines(facts, voice_id=voice_id, model=ELEVENLABS_V3_MODEL_ID,
+                                                 expressiveness=(profile or {}).get("expressiveness"),
+                                                 **({"melody": True} if settings.rc4_voice_melody_enabled else {}))
         return rc3_voice_performance.compile_line(
             text,
             rc3_scene_graph.performance_of(direction_doc, shot_id, speaker),
@@ -389,9 +408,11 @@ async def voice_layer(
     on_tts: OnTts | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
     acknowledged: dict[str, Any] | None = None,
+    plan_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audio V6: one laid line voiced the way a lip-synced one is (Voice Bible voice, language,
-    dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``."""
+    dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``, and with
+    rc4_line_acting_enabled ``directed`` (how it was directed; ``plan_doc`` carries the person's own settings)."""
     settings = get_settings()
     speaker, text = line["speaker"], line["text"]
     gender = await speaker_gender(project_id, speaker)
@@ -405,7 +426,12 @@ async def voice_layer(
         # W8: an active persona or possession with its own voice speaks with it.
         voice_id = story_identity.persona_voice(direction_doc, line["shotId"], speaker) or voice_id
     shot_job = {**plan_job, "shot_ids": [line["shotId"]]}
-    delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile)
+    acting: dict[str, Any] = {}
+    if settings.rc4_line_acting_enabled:
+        # The person's settings for this line; the job's own tag is of its first speaker's line.
+        acting = {"beats": [{"id": line.get("lineId"), "text": text}],
+                  "plan_doc": {"lineDirection": (plan_doc or {}).get("lineDirection")}}
+    delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile, **acting)
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
         None, performance_tag(direction_doc, shot_job, speaker), english=settings.rc3_audio_fixes_enabled
     )
@@ -413,7 +439,11 @@ async def voice_layer(
         project_id, text, voice_id, tag, settings.elevenlabs_api_key, on_tts, language=language, on_stt=on_stt,
         delivery=delivery, options=v3_options, align=settings.rc3_alignment_enabled,
     )
-    return {"audio": audio.audio, "words": audio.words, "voiceId": voice_id, "profile": profile, "language": language}
+    return {"audio": audio.audio, "words": audio.words, "voiceId": voice_id, "profile": profile, "language": language,
+            **({"directed": delivery.record()} if acting and delivery else {})}
+
+
+LAST_WORD_S = 0.1  # a line that waits for its moment still ends this long before the latest it could
 
 
 def layer_plan(
@@ -426,19 +456,26 @@ def layer_plan(
     pause: float,
     overlap: float,
     tail: float = 0.1,
+    moments: list[float] | None = None,
+    leads: list[float] | None = None,
 ) -> tuple[list[float | None], list[str]]:
     """Audio V6: where each laid line starts (None: it does not fit) and why it was not placed.
 
     Lines follow each other with ``pause`` between them, starting ``first_gap`` after
     ``anchor``; a line that interrupts the one before starts ``overlap`` before that one ends.
     Once a line does not fit before ``clip_sec - tail``, it and every later line are left out,
-    so the order is never changed.
+    so the order is never changed. ``moments`` (owner review of 1-4, 2027-01-01): the share of the shot that is over when each
+    line begins (0 to 1); its first word (``leads``: the seconds of breath before it) waits for that moment, or as long as
+    everything still fits. She shouted after the boy at 0.5 s of a shot in which he fades, beside the child she was, until 3 s.
     """
     starts: list[float | None] = []
     reasons: list[str] = []
     cursor, gap, full = anchor, first_gap, False
-    for line, duration in zip(lines, durations, strict=True):
+    for i, (line, duration) in enumerate(zip(lines, durations, strict=True)):
         start = max(0.0, cursor - overlap) if (line.get("interrupts") and starts) else cursor + gap
+        if moments and not (line.get("interrupts") and starts):
+            latest = clip_sec - tail - LAST_WORD_S - sum(durations[i:]) - pause * (len(lines) - 1 - i)
+            start = max(start, min(moments[i] * clip_sec - (leads[i] if leads else 0.0), latest))
         if full or start + duration > clip_sec - tail:
             full = True
             starts.append(None)
@@ -477,6 +514,15 @@ async def voice_vocal(
 async def choose_voice(
     project_id: str, speaker: str, gender: str | None, hashed: str,
     acknowledged: dict[str, Any] | None = None,
+) -> tuple[str, dict | None]:
+    """The voice that speaks for ``speaker`` and its profile (``_choose_voice``), checked in the background."""
+    voice_id, profile = await _choose_voice(project_id, speaker, gender, hashed, acknowledged)
+    maybe_check_used_voice(voice_id, speaker)
+    return voice_id, profile
+
+
+async def _choose_voice(
+    project_id: str, speaker: str, gender: str | None, hashed: str, acknowledged: dict[str, Any] | None,
 ) -> tuple[str, dict | None]:
     """Audio V1: the Voice Bible's voice and profile with its gate, else the batch 8 cast with
     that gate, else the hashed voice. A Bible error falls through to the next choice.
@@ -571,6 +617,7 @@ async def measure_lines(
             delivery = line_delivery(
                 direction_doc, plan_job, speaker, found["text"], voice_id, profile,
                 perf2=settings.rc3_voice_delivery_enabled,
+                **({"beats": found["beats"]} if settings.rc4_line_acting_enabled else {}),
             )
             tag = delivery.key if delivery else lipsync_warp.delivery_tag(
                 None, performance_tag(direction_doc, plan_job, speaker), english=fixes
@@ -660,6 +707,34 @@ def maybe_check_voices(now: datetime | None = None) -> bool:
     return True
 
 
+_used_voice_checks: dict[str, str] = {}
+
+
+async def _run_used_voice_check(api_key: str, voice_id: str, speaker: str) -> None:
+    try:
+        problems = await rc3_voices.check_voices(api_key, [(voice_id, f"{speaker}'s voice ({voice_id})")])
+    except Exception:
+        logger.warning("[RC3-VOICES] the check of %s failed to run", voice_id, exc_info=True)
+        return
+    for problem in problems:
+        logger.warning("[RC3-VOICES] unhealthy voice in use: %s", problem)
+
+
+def maybe_check_used_voice(voice_id: str | None, speaker: str, now: datetime | None = None) -> bool:
+    """The list's daily check never saw a voice outside the list (a designed one, an old premade, a PD's own), nor a job
+    of the RC4 path. Each voice a line is about to use is checked once per UTC day and worker, in the background, and a
+    missing, redirected or ending one is logged. Returns True when a check was started."""
+    api_key = get_settings().elevenlabs_api_key
+    day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
+    if not api_key or not voice_id or _used_voice_checks.get(voice_id) == day:
+        return False
+    _used_voice_checks[voice_id] = day
+    task = asyncio.get_running_loop().create_task(_run_used_voice_check(api_key, voice_id, speaker))
+    _voice_check_tasks.add(task)
+    task.add_done_callback(_voice_check_tasks.discard)
+    return True
+
+
 async def read_voice_context(project_id: str) -> tuple[dict, dict, dict]:
     """What picks a speaker's voice, each read once and fail-open (#1033): the glossary genders
     and descriptions, the character props' descriptions (``name`` = variant ID) and the PD's
@@ -687,6 +762,16 @@ async def read_voice_context(project_id: str) -> tuple[dict, dict, dict]:
     return genders, {**glossary_text, **prop_text}, picks
 
 
+async def glossary_age(project_id: str, speaker: str) -> str | None:
+    """The speaker's life stage in the project glossary, or None (fail-open: any error or gap)."""
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        return voice_bible.stage_of(voice_bible.entity_for((doc or {}).get("glossary"), speaker), speaker)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the glossary age of %s", speaker, exc_info=True)
+        return None
+
+
 async def listed_voice(project_id: str, speaker: str) -> str | None:
     """Merge 2026-11-24: the RC4 audio paths' starting voice, the #1033 way (the PD's pick, else the automatic
     voice from the RC3 list), in place of the retired pool. ``None`` for an unknown speaker, as before; the Voice
@@ -695,12 +780,14 @@ async def listed_voice(project_id: str, speaker: str) -> str | None:
     if not ref or ref == UNKNOWN_SPEAKER:
         return None
     genders, descriptions, picks = await read_voice_context(project_id)
-    # Owner decision 2026-11-24 (merge of integration/rc4-redesign): the PD's #1033 pick when it is a listed voice,
-    # else integration/rc4-redesign's voice pool, as before the merge.
+    # The PD's #1033 pick when it is a listed voice, else the pool's voice of the speaker's gender and age. The pool is
+    # the same Korean list (owner, 2026-12-31; the old premades of the 2026-11-24 merge decision are retired).
     pick = (picks or {}).get(ref)
     if pick and any(v["id"] == pick for v in rc3_voices.character_voices()):
         return pick
-    return voice_for_speaker(ref, gender=rc4_record_voice.gender_of(ref, genders.get(ref)))  # CC-7: approved first
+    # CC-7: the approved Step 3 gender and age first.
+    age = (rc4_record_voice.of(ref) or {}).get("ageCategory") or await glossary_age(project_id, ref)
+    return voice_for_speaker(ref, gender=rc4_record_voice.gender_of(ref, genders.get(ref)), age=age)
 
 
 async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:
@@ -859,10 +946,14 @@ async def _prepare_rc4(
         delivery = line_delivery(
             direction_doc, plan_job, speaker, text, voice_id, profile,
             direction=line_direction(plan_doc, plan_job, found["beats"]), perf2=True,
+            **({"beats": found["beats"], "plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}),
         )
     else:
         # Audio V2: without a PD tag, the line is voiced from its compiled delivery.
-        delivery = None if override else line_delivery(direction_doc, plan_job, speaker, text, voice_id, profile)
+        delivery = None if override else line_delivery(
+            direction_doc, plan_job, speaker, text, voice_id, profile,
+            **({"beats": found["beats"], "plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}),
+        )
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
         override, performance_tag(direction_doc, plan_job, speaker), english=fixes
     )
@@ -876,6 +967,10 @@ async def _prepare_rc4(
         limit_sec = rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max)
         if rendered:
             limit_sec = max(limit_sec, duration_sec - rc3_dialogue.ONSET_ALLOWANCE_S - rc3_dialogue.MUX_TAIL_S)
+            if settings.rc4_line_acting_enabled:
+                # The words go where the finished clip's mouth says them, so a long pause of the take takes no time (3-2);
+                # laid in one piece, the take's long pauses are cut to that (``rc4_voice_sync.shorter_pauses``).
+                line_sec = rc4_voice_sync.sec_without_pauses(line.words)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max) and not (rendered and line_sec <= limit_sec):
             return Skipped(
                 rc3_dialogue.LINE_TOO_LONG,
@@ -1016,6 +1111,7 @@ async def v3_line(
     options: dict | None = None,
     align: bool = False,
     _again: int = 0,
+    _picked: bool = False,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
 
@@ -1030,7 +1126,13 @@ async def v3_line(
     costs nothing), so a caller that books credits can do it there.
 
     Audio V3: ``options`` (``language_code``, ``dictionaries``) go to the request and the cache key.
+
+    Owner review of 1-4, 2027-01-01 (``rc4_voice_melody_enabled``): a delivery that says how its voice moves is made more than
+    once, and the take that does it best is the line (``_best_take``).
     """
+    if delivery is not None and not _picked and (delivery.sources or {}).get("melody"):
+        return await _best_take(project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt,
+                                delivery=delivery, options=options, align=align)
     cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))
     extra = {
         k: v
@@ -1074,7 +1176,8 @@ async def v3_line(
             if on_stt is not None:
                 await on_stt(max((w["end"] for w in words), default=0.0))
         await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
-    if (delivery is not None and _again < rc4_voice_sync.RETAKES and get_settings().rc4_clip_review_words_enabled
+    # One of several takes (``_picked``) is not made again by itself: a take that repeats is not chosen, and the next one is its retake.
+    if (delivery is not None and not _picked and _again < rc4_voice_sync.RETAKES and get_settings().rc4_clip_review_words_enabled
             and rc4_voice_sync.repeats(text, words)):
         import dataclasses
 
@@ -1090,6 +1193,87 @@ async def v3_line(
         if aligned is not None:
             words = aligned
     return LineAudio(audio=audio, words=words)
+
+
+async def _pcm(audio: bytes) -> bytes:
+    """The sound as mono 16-bit at ``rc4_voice_melody.RATE``."""
+    process = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(rc4_voice_melody.RATE), "-f", "s16le", "pipe:1",
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(audio), timeout=60)
+    except TimeoutError:
+        process.kill()
+        raise
+    if process.returncode:
+        raise RuntimeError("the take could not be decoded")
+    return out
+
+
+async def _best_take(
+    project_id: str, text: str, voice_id: str, tag: str, api_key: str, on_tts: OnTts | None, *,
+    language: dict | None, on_stt: Callable[[float], Awaitable[None]] | None,
+    delivery: rc3_voice_performance.Delivery, options: dict | None, align: bool,
+) -> LineAudio:
+    """Of up to ``rc4_voice_melody.TAKES`` takes of a line, the one whose voice moves as its feeling asks. A raised voice is made
+    that many times, any other only until a take is not flat. What was found is kept beside the takes (a line read again buys
+    and measures nothing) and on the delivery. A take after the first that cannot be made, or a measurement that fails, never
+    fails the line."""
+    import dataclasses
+
+    target = delivery.sources["melody"]
+
+    async def take(n: int, aligned: bool = False) -> LineAudio:
+        one = delivery if n == 0 else dataclasses.replace(
+            delivery, seed=int(delivery.seed) + n * rc4_voice_melody.SEED_STEP, key=f"{delivery.key}#take{n + 1}")
+        return await v3_line(project_id, text, voice_id, tag if n == 0 else f"{tag}#take{n + 1}", api_key, on_tts, language=language,
+                             on_stt=on_stt, delivery=one, options=options, align=aligned, _picked=True)
+
+    kept = f"{dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))}"
+    kept += f".melody1.{'high' if target['high'] else 'any'}{target['move']:g}"  # what was asked for is part of the choice
+    chosen = await dialogue_mux.get_tts_v3_transcript(project_id, kept)
+    if not chosen:
+        found: list[dict[str, float] | None] = []
+        fits: list[bool] = []
+        whole = True
+        for n in range(rc4_voice_melody.TAKES):
+            try:
+                made = await take(n)
+            except Exception:
+                if n == 0:
+                    raise
+                logger.warning("[RC3-LIPSYNC] another take could not be made; the best so far is used", exc_info=True)
+                whole = False
+                break
+            try:
+                heard = await asyncio.to_thread(rc4_voice_melody.contour, await _pcm(made.audio))
+                found.append(rc4_voice_melody.measured(heard))
+            except Exception:
+                logger.warning("[RC3-LIPSYNC] the take's voice could not be measured", exc_info=True)
+                found.append(None)
+                whole = False  # measured the next time the line is read
+            fits.append(rc4_voice_melody.says(text, made.words) and not rc4_voice_sync.repeats(text, made.words))
+            if fits[-1] and not target["high"] and not rc4_voice_melody.flat(found[-1], target):
+                break
+        at = rc4_voice_melody.best(found, target, fits)
+        chosen = [{"take": at, "takes": found, "fits": fits}]
+        if whole:
+            await dialogue_mux.put_tts_v3_transcript(project_id, kept, chosen)
+    record = chosen[0]
+    at = int(record["take"])
+    try:
+        line = await take(at, align)
+    except Exception:
+        # Its sound is gone and could not be made again: the best of the others is still the line.
+        others = [i for i in range(len(record["takes"])) if i != at]
+        if not others:
+            raise
+        logger.warning("[RC3-LIPSYNC] the chosen take could not be read; the next best is used", exc_info=True)
+        at = others[rc4_voice_melody.best([record["takes"][i] for i in others], target, [record["fits"][i] for i in others])]
+        line = await take(at, align)
+    target.update(takes=record["takes"], take=at, flat=rc4_voice_melody.flat(record["takes"][at], target))
+    return line
 
 
 async def _aligned_line(
@@ -1228,6 +1412,7 @@ def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
         verify_sample_rate=settings.lipsync_verify_sample_rate,
         render_on_mismatch=settings.rc3_audio_fixes_enabled,
         relaxed=bool(settings.rc4_mouth_voice_enabled),
+        even=bool(settings.rc4_line_acting_enabled),
     )
 
 

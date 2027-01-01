@@ -287,3 +287,46 @@ describe('VoiceBiblePanel: a voice per age (VS)', () => {
     await waitFor(() => expect(mockCall).toHaveBeenCalledWith('approve', { projectId: 'p1', docId: 'd-hana-child' }));
   });
 });
+
+describe('an old voice that is no longer offered (owner 2026-12-31)', () => {
+  const DREW = '29vD33N1CtxCmqQRPOHJ';
+  const old = { ...narin, voice: { ...narin.voice, providerVoiceId: DREW } };
+  const list = (profile: unknown) =>
+    mockSubscribe.mockImplementation((_p: string, _s: string | null, cb: (c: unknown[]) => void) => {
+      cb([profile]);
+      return () => {};
+    });
+
+  it('is named, marked and not approvable; picking a listed voice sends it', async () => {
+    list(old);
+    show();
+    const select = screen.getByTestId('voice-select-name:Narin') as HTMLSelectElement;
+    expect(select.value).toBe(DREW);
+    expect(select.selectedOptions[0].textContent).toBe(interpolate(t('rc3_voice_retired_option'), { name: 'Drew' }));
+    expect(screen.getByTestId('voice-retired-name:Narin').textContent).toBe(t('rc3_voice_retired_note'));
+    expect((screen.getByTestId('voice-approve-name:Narin') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: female[1].id } });
+    await waitFor(() =>
+      expect(mockCall).toHaveBeenCalledWith('voice', { projectId: 'p1', docId: 'd-narin', voiceId: female[1].id })
+    );
+  });
+
+  it('marks an approved profile and one language\'s own voice too', () => {
+    list({ ...old, status: 'approved', approvedBy: 'PD Kim' });
+    show();
+    expect(screen.getByTestId('voice-retired-name:Narin')).toBeTruthy();
+    cleanup();
+    list({ ...narin, languageVoices: { en: { voiceId: DREW } } });
+    show();
+    expect(screen.getByTestId('voice-retired-name:Narin')).toBeTruthy();
+  });
+
+  it('a listed voice has no mark and is shown with its age group; the old ones are never offered', () => {
+    list(narin);
+    show();
+    const select = screen.getByTestId('voice-select-name:Narin') as HTMLSelectElement;
+    expect(screen.queryByTestId('voice-retired-name:Narin')).toBeNull();
+    expect(select.selectedOptions[0].textContent).toBe(`${female[0].name} · ${t('rc3_voice_group_young')}`);
+    expect(Array.from(select.options).map((o) => o.value)).not.toContain(DREW);
+  });
+});

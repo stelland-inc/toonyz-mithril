@@ -159,6 +159,30 @@ def clip_checks(
     return out
 
 
+def mouth_check(gap: dict[str, int], noticeable: bool) -> dict[str, Any]:
+    """Whether a line laid outside the lip-sync checks meets its mouth (``rc4_voice_sync.off_mouth``)."""
+    start, past = gap["startMs"] / 1000, gap["pastEndMs"] / 1000
+    return _check("mouth", "warn" if noticeable else "ok", round(max(abs(start), past), 2), None,
+                  f"The voice starts {abs(start):.2f} s {'before' if start < 0 else 'after'} the mouth and ends "
+                  f"{abs(past):.2f} s {'before' if past < 0 else 'after'} it",
+                  "re-voice the line; if it stays off, make the clip again" if noticeable else None)
+
+
+def pace_check(pace: dict[str, Any]) -> dict[str, Any]:
+    """Whether the clip gives a line time enough (``rc4_voice_sync.pace``)."""
+    return _check("pace", "warn" if pace["tooFast"] else "ok", pace["tempo"], None,
+                  f"The voice is played {pace['tempo']:.2f} times as fast as it was spoken, to keep to the mouth",
+                  "make the shot longer and draw the clip again: the mouth has too little time for the line" if pace["tooFast"] else None)
+
+
+def melody_check(melody: dict[str, Any]) -> dict[str, Any]:
+    """Whether a voice rises and falls as much as its feeling asks (``rc4_voice_melody``)."""
+    move = (melody["takes"][melody["take"]] or {}).get("move")
+    return _check("melody", "warn" if melody["flat"] else "ok", move, melody["move"],
+                  "The voice was not measured" if move is None else f"The voice moves {move:.0f} semitones; its feeling asks for {melody['move']:.0f}",
+                  "change how the line is said, or choose a more lively voice" if melody["flat"] else None)
+
+
 def cut_checks(m: dict[str, Any], target_lufs: float | None) -> list[dict[str, Any]]:
     """A final cut's checks: loudness against its target, true peak, clipping."""
     out = []

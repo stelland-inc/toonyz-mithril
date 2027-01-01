@@ -340,3 +340,208 @@ async def test_a_refused_single_line_is_re_voiced_onto_its_mouth_only_with_the_s
     else:
         assert warps == [] and call["take"].audio == b"v3"
         assert timing[0]["startSec"] < 2.4  # moved earlier and sped up to fit, beside the mouth
+
+
+# --- 3-7: a word stretched far more than the ones beside it shares an even pace with one (owner, 2026-12-31) -------------
+
+LINE_37 = "이거 놔요! 자꾸 이러면 경찰에 신고할 거예요!"
+# What the render said (its real word times), and a take of the length 3-7 shipped with: one word needs 2.09x.
+HEARD_37 = _w(("이거", 0.54, 0.7), ("놔요!", 0.8, 1.14), ("자꾸", 1.96, 2.18), ("이러면", 2.22, 2.52),
+              ("경찰에", 2.7, 3.0), ("신고할", 3.08, 3.4), ("거예요!", 3.5, 3.8))
+TAKE_37 = _w(("이거", 0.10, 0.42), ("놔요!", 0.50, 0.98), ("자꾸", 1.56, 1.90), ("이러면", 1.98, 2.72),
+             ("경찰에", 2.78, 3.20), ("신고할", 3.28, 3.66), ("거예요!", 3.72, 4.06))
+
+
+def _misses_ms(take, segments, heard):
+    return [round((w["start"] - m["start"]) * 1000) for w, m in zip(vs.warped_words(take, segments), heard, strict=True)]
+
+
+def test_one_word_past_the_limit_no_longer_lays_the_whole_line_off_its_mouth():
+    word_by_word = warp.seamless_segments(TAKE_37, HEARD_37)
+    assert max(s["tempo"] for s in word_by_word) > vs.TEMPO_MAX  # refused before: laid at its own pace, 1.3 s too long
+    segments = vs.on_mouth(TAKE_37, LINE_37, HEARD_37)
+    assert max(s["tempo"] for s in segments) < 1.6
+    misses = _misses_ms(TAKE_37, segments, HEARD_37)
+    assert min(misses) >= -90 and max(misses) <= 185, misses
+    assert vs.off_mouth(vs.warped_words(TAKE_37, segments), LINE_37, HEARD_37)["pastEndMs"] <= 50
+
+
+def test_the_same_holds_for_an_english_line():
+    line = "Let go! If you keep this up I'll call the police!"
+    heard = _w(("Let", 0.5, 0.62), ("go!", 0.66, 0.95), ("If", 1.8, 1.88), ("you", 1.9, 2.0), ("keep", 2.04, 2.2),
+               ("this", 2.24, 2.36), ("up", 2.4, 2.5), ("I'll", 2.62, 2.74), ("call", 2.78, 2.98), ("the", 3.0, 3.06),
+               ("police!", 3.1, 3.5))
+    take = _w(("Let", 0.1, 0.3), ("go!", 0.34, 0.7), ("If", 1.3, 1.4), ("you", 1.42, 1.54), ("keep", 1.58, 2.02),
+              ("this", 2.06, 2.2), ("up", 2.24, 2.4), ("I'll", 2.5, 2.66), ("call", 2.7, 2.96), ("the", 2.98, 3.06),
+              ("police!", 3.1, 3.6))
+    assert max(s["tempo"] for s in warp.seamless_segments(take, heard)) > vs.TEMPO_MAX
+    segments = vs.on_mouth(take, line, heard)
+    assert all(vs.TEMPO_MIN <= s["tempo"] <= vs.TEMPO_MAX for s in segments)
+    misses = _misses_ms(take, segments, heard)
+    assert min(misses) >= -90 and max(misses) <= 185, misses
+
+
+def test_a_line_whose_words_all_fit_is_laid_word_by_word_as_before():
+    take = _w(("잠깐,", 0.1, 0.5), ("지금", 0.6, 0.9), ("뭐라고?", 1.0, 1.4))
+    heard = _w(("잠깐,", 1.0, 1.35), ("지금", 1.45, 1.75), ("뭐라고?", 1.85, 2.3))
+    assert vs.on_mouth(take, "잠깐, 지금 뭐라고?", heard) == warp.seamless_segments(take, heard)
+    assert vs.even_segments(take, heard) == warp.seamless_segments(take, heard)
+
+
+def test_words_are_never_joined_over_a_pause_of_the_mouth_or_a_word_left_out():
+    heard = _w(("놔요!", 0.5, 0.7), ("자꾸", 1.5, 1.9))  # 0.8 s of a still mouth between them
+    assert vs.on_mouth(_w(("놔요!", 0.1, 0.9), ("자꾸", 1.0, 1.4)), "놔요! 자꾸", heard) is None
+    take = _w(("잠깐,", 0.1, 0.9), ("진짜", 0.95, 1.05), ("지금", 1.1, 1.4))
+    assert vs.on_mouth(take, "잠깐, 진짜 지금", _w(("잠깐,", 1.0, 1.2), ("지금", 1.3, 1.6))) is None
+
+
+def test_the_checked_path_uses_the_even_pace_and_still_refuses_another_line():
+    pieces = vs.even_segments(TAKE_37, HEARD_37)
+    assert max(s["tempo"] for s in pieces) < 1.6 < max(s["tempo"] for s in warp.seamless_segments(TAKE_37, HEARD_37))
+    with pytest.raises(ValueError):
+        vs.even_segments(TAKE_37, HEARD_37[:5])
+
+
+def test_a_voice_that_misses_its_mouth_is_measured():
+    laid = [{**w, "start": w["start"] + 1.16, "end": w["end"] + 1.16} for w in TAKE_37]  # as 3-7 shipped
+    gap = vs.off_mouth(laid, LINE_37, HEARD_37)
+    assert gap == {"startMs": 720, "pastEndMs": 1420} and vs.noticeable(gap) is True
+    assert vs.off_mouth(laid, "전혀 다른 말", HEARD_37) is None and vs.noticeable(None) is False
+    for start, past, seen in ((-90, 0, False), (-91, 0, True), (185, 185, False), (186, 0, True), (0, 186, True),
+                              (0, -900, False)):
+        assert vs.noticeable({"startMs": start, "pastEndMs": past}) is seen
+
+
+@pytest.mark.asyncio
+async def test_a_re_voiced_clip_says_when_its_voice_misses_the_mouth(lip, monkeypatch):  # noqa: F811
+    """A take far too long for its mouth is still laid at its own pace: the clip now says so."""
+    long = _w(*[(w["text"], w["start"] * 3, w["end"] * 3) for w in TAKE_31])
+    prepared = type(PREPARED)(**{**PREPARED.__dict__, "text": LINE_31, "line": LineAudio(audio=b"v3", words=long),
+                                 "beats": [{"id": "B2", "text": LINE_31}]})
+
+    async def wrong_line(*a):
+        return [warp.WRONG_LINE]
+
+    async def download_json(key):
+        return {"attempts": [{"seed_words": HEARD_31}]}
+
+    async def measured(path):
+        return {"duration": 12.0, "lufs": -16.0, "truePeak": -3.0, "silences": []}
+
+    monkeypatch.setattr(lipsync_dialogue, "check_render", wrong_line)
+    monkeypatch.setattr(handler.settings, "rc4_mouth_voice_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_clip_review_words_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc3_audio_qa_enabled", True)
+    monkeypatch.setattr(handler.rc3_audio_qa, "run_measure", measured)
+    revoice_env(lip, monkeypatch, done_clip(durationSec=12, lipsyncStatus="fallback", lipsyncFallback="talking"))
+    lip.fakes.prepare_result = prepared
+    monkeypatch.setattr(handler, "download_json_object", download_json)
+    monkeypatch.setattr(handler, "FfmpegMedia", _WarpMedia)
+    await handler.process_rc3_clip("clip-SH1")
+    clip = lip.runs.clips["SH1"]
+    assert clip["lipsyncTiming"]["offMouth"]["pastEndMs"] > 1000
+    check = next(c for c in clip["audioQa"]["checks"] if c["kind"] == "mouth")
+    assert check["level"] == "warn" and check["value"] > 1
+
+
+# The take of 3-2 (paid listening test, 2026-12-31): 1.5 s between its two sentences.
+TAKE_32 = _w(("약속대로", 0.22, 0.68), ("돌아왔어.", 0.78, 1.36), ("널", 2.82, 2.98), ("내", 3.58, 3.66), ("신부로", 3.76, 4.04), ("맞으려고.", 4.22, 4.56))
+
+
+def test_a_long_pause_of_the_take_is_not_time_the_line_needs():
+    assert vs.sec_without_pauses(TAKE_32) == pytest.approx(4.56 - 0.96 - 0.1, abs=0.01)
+    assert vs.sec_without_pauses(_w(("I'm", 0.1, 0.4), ("back.", 0.5, 1.0))) == 1.0 and vs.sec_without_pauses([]) == 0.0
+    assert vs.sec_without_pauses([{"text": "a", "end": 3.0}]) == 3.0  # not timed: as it is
+
+
+def test_a_long_pause_is_cut_to_what_was_counted_for_it():
+    laid = vs.shorter_pauses(TAKE_32, 5.0)
+    words = vs.laid_words(TAKE_32, laid)
+    assert len(laid) == 3 and words[-1]["end"] == pytest.approx(vs.sec_without_pauses(TAKE_32), abs=0.01)
+    assert [w["text"] for w in words] == [w["text"] for w in TAKE_32]
+    assert all(b["at"] >= a["at"] + a["end"] - a["start"] - 1e-6 for a, b in zip(laid, laid[1:], strict=False))
+    for a, b, was in zip(words, words[1:], zip(TAKE_32, TAKE_32[1:], strict=False), strict=False):
+        assert b["start"] - a["end"] == pytest.approx(min(was[1]["start"] - was[0]["end"], vs.PAUSE_SEC), abs=0.01)
+    late = _w(("I'm", 2.0, 2.4), ("back.", 2.5, 3.0))
+    assert vs.laid_words(late, vs.shorter_pauses(late, 3.2))[0]["start"] == pytest.approx(vs.PAUSE_SEC)
+    assert vs.shorter_pauses(_w(("I'm", 0.1, 0.4), ("back.", 0.5, 1.0)), 1.1) is None and vs.shorter_pauses([], 1.0) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mouth", [False, True])
+@pytest.mark.parametrize("fits", [True, False])
+async def test_a_line_laid_in_one_piece_is_heard_to_its_end(lip, monkeypatch, mouth, fits):  # noqa: F811
+    # Review 2027-01-01, High: over a closed mouth the take was laid whole, pause and all, and the clip cut its second sentence off.
+    words = _w(("I", 0.2, 0.6), ("waited.", 0.7, 1.4), ("You", 5.4, 5.7), ("never", 5.8, 6.4), ("came.", 6.5, 7.0 if fits else 10.5))
+    text = "I waited. You never came."
+    for name in ("rc4_line_acting_enabled", *(("rc4_mouth_voice_enabled", "rc4_clip_review_words_enabled") if mouth else ())):
+        monkeypatch.setattr(handler.settings, name, True)
+    monkeypatch.setattr(handler, "FfmpegMedia", _WarpMedia)
+    lip.fakes.prepare_result = type(PREPARED)(**{**PREPARED.__dict__, "text": text, "line": LineAudio(audio=b"v3", words=words),
+                                                 "beats": [{"id": "B2", "text": text}]})
+    revoice_env(lip, monkeypatch, done_clip(durationSec=5, lipsyncStatus="fallback", lipsyncFallback="closed_mouth"))
+    out = await handler.process_rc3_clip("clip-SH1")
+    clip = lip.runs.clips["SH1"]
+    if fits:
+        assert clip["revoice"]["status"] == "done" and 3.0 < clip["dialogueTiming"][-1]["endSec"] <= 5.0
+    else:  # never sold as done with words missing
+        assert clip["revoice"]["error"]["code"] == "revoice_unavailable" and "line_too_long" in str(out)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_take_with_a_long_pause_is_laid_on_its_finished_clip_only_with_the_switch(monkeypatch, on):
+    settings = rc3_lipsync.get_settings()
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "k")
+    monkeypatch.setattr(settings, "rc4_line_acting_enabled", on)
+    monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line", lambda *a: {"text": "약속", "speaker": "C_A", "beats": []})
+    words = {"now": TAKE_32}
+
+    async def none(*a, **kw):
+        return None
+
+    async def choose(*a, **kw):
+        return "v1", None
+
+    async def v3_line(*a, **kw):
+        return LineAudio(audio=b"v3", words=words["now"])
+
+    async def url(*a, **kw):
+        return "https://ref"
+
+    for name, made in {"speaker_gender": none, "choose_voice": choose, "v3_line": v3_line, "reference_url": url,
+                       "take_reference_url": url}.items():
+        monkeypatch.setattr(rc3_lipsync, name, made)
+    kwargs = dict(project_id="p1", plan_doc={}, plan_job={"job_id": "J1", "shot_ids": ["SH1"]}, direction_doc={}, script={},
+                  duration_sec=5, tmpdir="/tmp", media=None)
+    assert isinstance(await rc3_lipsync.prepare(**kwargs), rc3_lipsync.Skipped)  # not made yet: the old rule
+    assert isinstance(await rc3_lipsync.prepare(**kwargs, rendered=True), rc3_lipsync.Prepared if on else rc3_lipsync.Skipped)
+    words["now"] = _w(("약속대로", 0.2, 2.4), ("돌아왔어.", 2.5, 4.9))  # words alone do not fit
+    assert isinstance(await rc3_lipsync.prepare(**kwargs, rendered=True), rc3_lipsync.Skipped)
+
+
+@pytest.mark.asyncio
+async def test_a_new_voice_does_not_keep_an_earlier_re_voice_s_unchanged_mark(lip, monkeypatch):  # noqa: F811
+    async def measured(path):
+        return {"duration": 12.0, "lufs": -16.0, "truePeak": -3.0, "silences": []}
+
+    async def passes(params, line, ref_path, raw_path, attempt, report, result, transcribe, media, rng, align):
+        result.video_path = raw_path.replace("raw.mp4", "shipped.mp4")
+        with open(result.video_path, "wb") as f:
+            f.write(b"NEW")
+        result.dialogue_timing, result.timing_source = [{"beatId": "B2", "startSec": 0.7, "endSec": 1.6}], "stt"
+        return []
+
+    monkeypatch.setattr(lipsync_dialogue, "check_render", passes)
+    monkeypatch.setattr(handler.settings, "rc3_voice_delivery_enabled", True)
+    monkeypatch.setattr(handler.rc3_audio_qa, "run_measure", measured)
+    monkeypatch.setattr(handler, "FfmpegMedia", _WarpMedia)
+    lip.fakes.prepare_result = PREPARED
+    revoice_env(lip, monkeypatch, done_clip(revoice={"status": "done", "unchanged": True}, lipsyncTake={"digest": "another take"}))
+    async def merged(p, r, d, sb, plan_id, shot_id, fields):  # as Firestore's merge: a map keeps what is not written
+        clip = lip.runs.clips[shot_id]
+        clip.update({k: {**clip[k], **v} if isinstance(v, dict) and isinstance(clip.get(k), dict) else v for k, v in fields.items()})
+
+    monkeypatch.setattr(lip.runs, "upsert_clip", merged)
+    await handler.process_rc3_clip("clip-SH1")
+    assert lip.runs.clips["SH1"]["revoice"]["unchanged"] is False

@@ -534,10 +534,12 @@ def _no_daily_voice_check():
     if lipsync is None:
         yield
         return
-    before = lipsync._voice_check_day
+    before, used = lipsync._voice_check_day, lipsync.maybe_check_used_voice
     lipsync._voice_check_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # The check of each voice a line uses is the same kind of background call; its own test calls the real function.
+    lipsync.maybe_check_used_voice = lambda *args, **kwargs: False
     yield
-    lipsync._voice_check_day = before
+    lipsync._voice_check_day, lipsync.maybe_check_used_voice = before, used
 
 
 _RC3_JOB_ROUTE_MODULES = (

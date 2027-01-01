@@ -1,5 +1,7 @@
 import type { TranslationKey } from '@/lib/i18n';
 import type { Rc3VoiceProfile } from '@/components/Mithril/services/firestore/rc3VoiceBible';
+import type { Rc3VoiceGroup } from '@/lib/rc3/voices';
+import { retiredVoiceName } from '@/utils/voiceAssignment';
 
 /**
  * VS (owner decisions VS-1..VS-9, 2026-11-19): a character whose glossary variants carry two or more
@@ -115,6 +117,19 @@ export function sharedWith(
     out.set(profile.docId, [...(out.get(profile.docId) ?? []), row.id]);
   }
   return out;
+}
+
+/** The voice list's age groups, by their word. */
+export const VOICE_GROUP_KEYS: Record<Rc3VoiceGroup, TranslationKey> = {
+  young: 'rc3_voice_group_young',
+  middle: 'rc3_voice_group_middle',
+  older: 'rc3_voice_group_older',
+};
+
+/** The profile speaks, in its main voice or one language's, with an old voice ElevenLabs has retired. */
+export function usesRetiredVoice(profile: Rc3VoiceProfile): boolean {
+  const languages = Object.values(profile.languageVoices ?? {}).map((entry) => entry?.voiceId);
+  return [profile.voice?.providerVoiceId, ...languages].some((id) => retiredVoiceName(id) !== null);
 }
 
 /** VS-9: a young stage still on the pool voice it was seeded with. */

@@ -620,6 +620,20 @@ SWITCHES: tuple[S, ...] = (
       "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
     S("rc4_music_per_clip_enabled", "C", "Owner review 2026-12-21: the music has a part for every clip, read with more words, "
       "is asked to follow the picture, and steps back only to half under a line", needs=("rc4_story_music_enabled",)),
+    S("rc4_music_sections_enabled", "C", "Owner 2026-12-31: the music is directed by sections of the story, only from what a note "
+      "says of the music, peaks where a moment must land, and is silent at the line or moment the note says",
+      needs=("rc4_story_music_enabled",)),
+    S("rc4_music_songs_enabled", "C", "Owner 2026-12-31: the cut's own music is several pieces, a new one where the scene changes "
+      "or after a long silence if another kind of music is wanted there", needs=("rc4_music_sections_enabled",)),
+    S("rc4_final_mix_enabled", "C", "Owner 2026-12-31: the cut's last mix: every line measured and brought to one loudness, the "
+      "music, the place and the effects a set distance under the voices, and the film at one target whoever made its music"),
+    S("rc4_music_theme_enabled", "C", "Owner 2026-12-31: one theme through the songs of a cut: the others are made with a piece of the home song to "
+      "listen to", needs=("rc4_music_songs_enabled",)),
+    S("rc4_music_feelings_enabled", "C", "Owner 2027-01-01: the music follows what the viewer should feel: a text call names each shot's feeling, "
+      "and each feeling has its own music", needs=("rc4_music_songs_enabled",)),
+    S("rc4_sound_plan_enabled", "C", "Owner 2026-12-31: one plan of what is heard: the sounds a note or an action names are found in "
+      "the finished clip and made clear, or made where the clip is silent; the clip check is asked when a blow happens",
+      needs=("rc4_final_mix_enabled", "rc4_music_sections_enabled", "rc3_sound_bed_enabled")),
     S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
       "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",),
       interacts=(*_DRAWN_WITH_THE_PLAN, "rc4_shot_agreement_enabled")),
@@ -656,6 +670,16 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc4_clip_place_drawn_enabled",)),
     S("rc4_clip_sleeve_words_enabled", "C", "Research 2026-12-30: a short sleeve worn under a garment with sleeves is not named in a "
       "clip's clothes, so it is not drawn over the outer sleeve"),
+    S("rc4_line_acting_enabled", "C", "Owner 2026-12-31: each line is voiced as its own approved acting note says, the second "
+      "speaker's too, and out of breath ends after two shots", needs=("rc3_voice_performance_enabled",),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_voice_melody_enabled", "C", "Owner review of 1-4, 2027-01-01: a line's voice goes up and moves as its feeling asks, and "
+      "the best of up to three takes is used", needs=("rc4_line_acting_enabled",),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_line_acting_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
       "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
     S("rc4_auto_remake_enabled", "C", "Owner decision 2026-12-20: a finished clip that cuts to another view partway through, or "
@@ -894,6 +918,20 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Owner review 2026-12-21: acts only where rc4_story_music_enabled does (a track or a cut), which no driven request makes.
     # Off and on: tests/test_rc4_music_per_clip.py.
     "rc4_music_per_clip_enabled",
+    # Owner 2026-12-31: as the two before it. Off and on: tests/test_rc4_music_sections.py.
+    "rc4_music_sections_enabled",
+    # Owner 2026-12-31: acts only where the one before it does. Off and on: tests/test_rc4_music_sections.py.
+    "rc4_music_songs_enabled",
+    # Owner 2026-12-31: acts only where the one before it does. Off and on: tests/test_rc4_music_theme.py.
+    "rc4_music_theme_enabled",
+    # Owner 2027-01-01: read only where the cut's worker makes its songs. Off and on: tests/test_rc4_music_feelings.py.
+    "rc4_music_feelings_enabled",
+    # Owner 2026-12-31: read only by the final cut's worker, which the matrix does not drive. Off and on:
+    # tests/test_rc4_final_mix.py.
+    "rc4_final_mix_enabled",
+    # Owner 2026-12-31: read by the final cut's worker, and by the check of a finished clip, whose questions the matrix does not
+    # drive. Off and on: tests/test_rc4_sound_plan.py.
+    "rc4_sound_plan_enabled",
     # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
     # Off and on: tests/test_rc4_first_viewer.py.
     "rc4_first_viewer_enabled",

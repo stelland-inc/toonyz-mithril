@@ -40,6 +40,7 @@ _STATUS = {
     "same_voice": status.HTTP_409_CONFLICT,
     "already_approved": status.HTTP_409_CONFLICT,
     "shared_voice": status.HTTP_409_CONFLICT,
+    "retired_voice": status.HTTP_409_CONFLICT,
     "child_needs_designed_voice": status.HTTP_409_CONFLICT,
     "unknown_preview": status.HTTP_409_CONFLICT,
     "no_series": status.HTTP_409_CONFLICT,

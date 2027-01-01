@@ -689,6 +689,14 @@ def clip_checklist(
     return _numbered(items)
 
 
+def with_sound_questions(items: list[dict[str, Any]], shot_id: str, sounds: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """The checklist and one question for each blow the shot is to sound of (``rc4_sound_plan.questions``): when it happens in the
+    clip. Its answer is no verdict on the clip (``ask_only``)."""
+    more = [{**_item("sound", SOFT, f"Does this happen in the clip: {s['what']}? If it does, give the second it happens in seconds, "
+                     "to a tenth.", "yes", ""), "event": f"{shot_id}~{s['kind']}", "ask_only": True} for s in sounds]
+    return [*items, *({"id": f"s{i + 1}", **item} for i, item in enumerate(more))]
+
+
 def payload(
     media: str, items: list[dict[str, Any]], reference_names: list[str], structured: bool = False
 ) -> dict[str, Any]:
@@ -828,6 +836,8 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None, structured:
     findings = []
     counts = {"passed": 0, "unsure": 0, "unanswered": 0}
     for it in items:
+        if it.get("ask_only"):
+            continue
         answer = answers.get(it["id"]) or {}
         value = answer.get("answer")
         if structured:
@@ -877,7 +887,7 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None, structured:
                     "correction": it["correction"],
                 }
             )
-    return {"level": level_of(findings), "findings": findings, "asked": len(items), **counts}
+    return {"level": level_of(findings), "findings": findings, "asked": sum(not it.get("ask_only") for it in items), **counts}
 
 
 def level_of(findings: list[dict[str, Any]]) -> str:
@@ -917,7 +927,7 @@ def calibration_rows(media: str, shot_id: str, check: dict[str, Any] | None) -> 
     rows = []
     for it in check["items"]:
         answer = answers.get(it.get("id")) or {}
-        if answer.get("answer") not in ("yes", "no"):
+        if answer.get("answer") not in ("yes", "no") or it.get("ask_only"):
             continue
         rows.append(
             {
@@ -1362,14 +1372,15 @@ def story_summary(findings: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def event_times(check: dict[str, Any] | None) -> dict[str, float]:
-    """Batch 17: ``{"SHOT#i": seconds}`` for each timing question answered yes with a time."""
+def event_times(check: dict[str, Any] | None, kind: str = "timing") -> dict[str, float]:
+    """Batch 17: ``{"SHOT#i": seconds}`` for each timing question answered yes with a time. ``kind="sound"``: ``{"SHOT~kind":
+    seconds}`` of the sound plan's questions."""
     if not check:
         return {}
     answers = {a.get("id"): a for a in check.get("answers") or [] if isinstance(a, dict)}
     out: dict[str, float] = {}
     for it in check.get("items") or []:
-        if it.get("kind") != "timing" or not it.get("event"):
+        if it.get("kind") != kind or not it.get("event"):
             continue
         answer = answers.get(it.get("id")) or {}
         seconds = answer.get("seconds")

@@ -255,6 +255,17 @@ def background_filter(gain: float, speech: list[tuple[float, float]]) -> str:
     return f",volume='{_num(gain)}+{_num(1 - gain)}*{said}':eval=frame"
 
 
+def level_steps_filter(clip: CutClip, trim_in: float, rate: float) -> str:
+    """The gains of ``clip.level_steps`` over the clip as rendered; nothing without them."""
+    if not clip.level_steps:
+        return ""
+    from app.core import rc4_final_mix as mix
+
+    steps = [(max((at - trim_in) / rate, 0.0), gain) for at, gain in clip.level_steps]
+    first = max((i for i, (at, _) in enumerate(steps) if at <= 0), default=0)
+    return f",volume='{mix.step_expression(steps[first:], mix.LINE_RAMP)}':eval=frame"
+
+
 def edge_fade_filter(clip: CutClip, duration: float) -> str:
     """The sound fades of a hard cut; none where the clip already fades at that end."""
     out = ""
@@ -309,6 +320,8 @@ class CutClip:
     edge_fade_out: float = 0.0
     background_gain: float = 1.0
     speech: list[tuple[float, float]] = field(default_factory=list)
+    # What each stretch of its sound is turned up or down by (rc4_final_mix): (from second of the file, dB).
+    level_steps: list[tuple[float, float]] = field(default_factory=list)
 
 
 # --- Music bed (#1044) --------------------------------------------------------------------
@@ -346,8 +359,9 @@ class MusicBed:
     duration_sec: float
     muted: list[bool] = field(default_factory=list)
     measured: LoudnormMeasure | None = None
-    # Stretches of the cut, in its seconds, where the story says the music stops (rc4_story_music).
-    silent: list[tuple[float, float]] = field(default_factory=list)
+    # Stretches of the cut, in its seconds, where the story says the music stops (rc4_story_music); with two more numbers,
+    # how long it takes to go and to come back (rc4_music_sections).
+    silent: list[tuple[float, ...]] = field(default_factory=list)
     # How far it steps back while someone speaks.
     duck_gain: float = DUCK_GAIN
 
@@ -380,10 +394,11 @@ def _merge_windows(windows: list[tuple[float, float]]) -> list[tuple[float, floa
     return merged
 
 
-def _trapezoid(start: float, end: float, ramp: float) -> str:
-    """1 inside ``[start, end]``, linear ramps of ``ramp`` s just outside it, 0 elsewhere."""
+def _trapezoid(start: float, end: float, ramp: float, ramp_out: float | None = None) -> str:
+    """1 inside ``[start, end]``, linear ramps of ``ramp`` s (``ramp_out`` after it) just outside it, 0 elsewhere."""
+    after = ramp if ramp_out is None else ramp_out
     return (
-        f"clip(min((t-{_num(start - ramp)})/{_num(ramp)},({_num(end + ramp)}-t)/{_num(ramp)}),0,1)"
+        f"clip(min((t-{_num(start - ramp)})/{_num(ramp)},({_num(end + after)}-t)/{_num(after)}),0,1)"
     )
 
 
@@ -400,7 +415,7 @@ def music_envelope(
     speech: list[list[tuple[float, float]]],
     muted: list[bool],
     track_sec: float,
-    silent: list[tuple[float, float]] | None = None,
+    silent: list[tuple[float, ...]] | None = None,
     duck_gain: float = DUCK_GAIN,
 ) -> str:
     """The bed's gain over output time as one ffmpeg expression in ``t`` (D11).
@@ -412,7 +427,7 @@ def music_envelope(
     gain = f"{BED_GAIN}*clip(t/{FADE_IN_SEC},0,1)*clip(({_num(end)}-t)/{FADE_OUT_SEC},0,1)"
 
     duck: list[tuple[float, float]] = []
-    mute: list[tuple[float, float]] = list(silent or [])
+    mute: list[tuple[float, float]] = [(gap[0], gap[1]) for gap in silent or [] if len(gap) == 2]
     offset = 0.0
     for i, length in enumerate(durations):
         for a, b in speech[i] if i < len(speech) else []:
@@ -425,10 +440,18 @@ def music_envelope(
         parts = [_trapezoid(a, b, DUCK_RAMP_SEC) for a, b in _merge_windows(duck) if b > a]
         if parts:
             gain += f"*(1-{1 - duck_gain}*{_max_tree(parts)})"
-    if mute:
-        parts = [_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in _merge_windows(mute)]
-        gain += f"*(1-{_max_tree(parts)})"
+    timed = [gap for gap in silent or [] if len(gap) == 4]
+    if mute or timed:
+        gain += f"*(1-{silence_expression([*mute, *timed])})"
     return gain
+
+
+def silence_expression(silent: list[tuple[float, ...]]) -> str:
+    """1 where the music is silent, 0 where it is not: windows of two numbers ramp over ``MUTE_RAMP_SEC``, of four as they
+    say (how long it takes to go, and to come back)."""
+    plain = _merge_windows([(gap[0], gap[1]) for gap in silent if len(gap) == 2])
+    return _max_tree([_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in plain] + [
+        _trapezoid(gap[0], gap[1], gap[2], gap[3]) for gap in silent if len(gap) == 4])
 
 
 def _clip_speech(clip: CutClip, trim_in: float, trimmed: float, rate: float, duration: float):
@@ -617,6 +640,7 @@ def build_cut_plan(
             # Audio V7: the room and pan go before apad + atrim, so the clip keeps its exact length.
             f"{rate_audio}{space_filter(clip.reverb, clip.pan)},apad,atrim=duration={_num(duration)},"
             f"asetpts=PTS-STARTPTS{background_filter(clip.background_gain, clip.speech)}"
+            f"{level_steps_filter(clip, trim_in, rate)}"
             f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}"
             f"{edge_fade_filter(clip, duration)}[a{i}]"
         )
@@ -810,10 +834,16 @@ class SoundLayer:
     loop: bool = False
     # Batch 17: a short sound (Foley) keeps its attack: a fade of a few milliseconds, not 1 s.
     fade: float | None = None
+    # Its fade at the end where that is another one (rc4_music_sections: a stop the story calls sudden).
+    fade_out: float | None = None
     # Batch 18: where in the file the layer starts (a J/L cut lays part of a clip's own audio).
     source_start: float = 0.0
     # Audio V7: stereo position, -1 (left) to 1 (right).
     pan: float = 0.0
+    # What it is where the last mix needs to know (rc4_final_mix): "line" is a voice carried over a cut.
+    kind: str | None = None
+    # Its loudest moment, LU from the film's loudness, where the sound plan says (rc4_sound_plan); None: rc4_final_mix.EFFECT.
+    level: float | None = None
 
 
 def sound_mix_args(
@@ -837,11 +867,12 @@ def sound_mix_args(
     music: list[str] = []
     for i, layer in enumerate(layers):
         fade = min(SOUND_FADE_SEC if layer.fade is None else layer.fade, layer.length / 2)
+        gone = fade if layer.fade_out is None else min(layer.fade_out, layer.length / 2)
         delay = int(round(layer.start * 1000))
         parts.append(
             f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,"
             f"atrim={_num(layer.source_start)}:{_num(layer.source_start + layer.length)},asetpts=PTS-STARTPTS,"
-            f"afade=t=in:st=0:d={_num(fade)},afade=t=out:st={_num(layer.length - fade)}:d={_num(fade)},"
+            f"afade=t=in:st=0:d={_num(fade)},afade=t=out:st={_num(layer.length - gone)}:d={_num(gone)},"
             f"volume={_num(layer.volume)}{pan_filter(layer.pan)},adelay={delay}:all=1[s{i}]"
         )
         (music if layer.music else beds).append(f"[s{i}]")

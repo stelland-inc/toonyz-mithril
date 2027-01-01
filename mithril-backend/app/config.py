@@ -1973,6 +1973,48 @@ class Settings(BaseSettings):
     # staying sparse and the same; "배경 음악이 전혀 없는" is read as a stop; under a line the track steps back to half
     # (-6 dB) instead of a quarter. Off: byte-identical (tests/test_rc4_music_per_clip.py).
     rc4_music_per_clip_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_music_sections.py): with rc4_story_music_enabled, in place of the music per clip. The
+    # music is directed by sections of the story: only what a sound note says of the music sets its sound (laughter, a door
+    # or a voice no longer does); the peak is where the Direction says a moment must land; all sections share a key, a tempo
+    # and a leading instrument. It is silent where a note says so, at the line or the moment in the shot it says (read from
+    # the finished clips' line times), going and coming back as the note tells. Where it stops at a sound (a door, a gasp) that
+    # is when the finished clip sounds, and what the approved reading takes away before a moment that must land is silent too
+    # (app/core/rc4_clip_sounds.py, must_land.withhold). No model call. Off: byte-identical
+    # (tests/test_rc4_music_sections.py).
+    rc4_music_sections_enabled: bool = False
+    # Owner, 2026-12-31: the cut's own music (no track made by hand) is several pieces, not one: a new one where the place or
+    # time changes or after a long silence, if another kind of music is wanted there, each with its own tempo, mode and
+    # instrument. Needs rc4_music_sections_enabled. The same price per second. Off: byte-identical
+    # (tests/test_rc4_music_sections.py).
+    rc4_music_songs_enabled: bool = False
+    # Owner, 2027-01-01 (app/core/rc4_music_feelings.py): the music follows what the viewer should feel. One Gemini 4 Neon text
+    # call reads the approved story and names a feeling of a fixed list for every shot (a battle, a fear, a loss, being moved,
+    # joy, anger ...), with the words it took it from; each feeling has its own tempo, mode, instruments and what it must never
+    # sound like, and the scene's tension only says how much. Read once per approved story and kept. If it cannot be read the
+    # music is made as without this switch. Needs rc4_music_songs_enabled. Off: byte-identical (tests/test_rc4_music_feelings.py).
+    rc4_music_feelings_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_music_theme.py): one theme through the songs of a cut. The theme is written
+    # first, 14 s of one instrument alone, and measured: with no melody it is written once more, and then the songs are made
+    # without one. Every song is made with it to listen to (the provider's conditioning_ref) and is told what the theme does
+    # there. A theme the provider no longer keeps is sent back to it once, at the price of making it. A song that cannot listen
+    # is made as without this switch, and the cut says so. Needs rc4_music_songs_enabled. Off: byte-identical (tests/test_rc4_music_theme.py).
+    rc4_music_theme_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_final_mix.py): the cut's last mix, in one pass. Each line is measured and brought to one
+    # loudness (as loud as the approved Direction has it; where that says nothing, half of how loud or soft it was played stays), the music, the place and the effects lie a set distance under
+    # the voices, the music steps back under a line (further under a soft one, and comes back slowly), a little of the place stays in a
+    # silence, and the film ends at rc3_master_lufs / rc3_master_true_peak with one gain
+    # and a limiter, whoever made its music (it was -14 with a track and -16 without). Takes the place of the volume matching
+    # of rc4_cut_audio_joins_enabled and of the two older loudness passes; if it fails, those do it. ffmpeg only, no model
+    # call. Off: byte-identical (tests/test_rc4_final_mix.py).
+    rc4_final_mix_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_sound_plan.py): one plan of what is heard. The sounds a shot's approved note or action names
+    # (a clap, a slammed door, a collision, footsteps, cloth) are found and timed in the finished clip: one the clip has is
+    # made clear, one it does not have is made (ElevenLabs sound effect, 2 s each, at most 2 in a shot and 12 in a cut, cached),
+    # a blow whose moment is not known is left out and reported. A place sounds as its notes say. Music steps back for a blow, and
+    # comes back once in more than 15 s without any where no note asks for the silence. The check of a finished clip is asked, in
+    # the call it already makes, when each blow happens. Needs rc4_final_mix_enabled, rc4_music_sections_enabled and
+    # rc3_sound_bed_enabled. Off: byte-identical (tests/test_rc4_sound_plan.py).
+    rc4_sound_plan_enabled: bool = False
     # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
     # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
     # with the approved story; the cut then says which scenes and moments came through and at which second the story
@@ -2027,6 +2069,19 @@ class Settings(BaseSettings):
     # Tested on 3-7 only. Does nothing with the compact text (rc4_compact_prompt_enabled). Off: byte-identical
     # (tests/test_rc4_clip_sleeves.py).
     rc4_clip_sleeve_words_enabled: bool = False
+    # Owner, 2026-12-31 (app/core/rc4_line_acting.py): every line is voiced as its own approved acting note says (feeling,
+    # loudness, pace), the second speaker's like the first's, and "out of breath" ends after two shots or when somebody
+    # speaks calmly. A breath caught before a line is in its take; a line whose speaker is not in the picture waits for its moment
+    # in the shot; a voice stretched onto a mouth keeps one pace, and one played too fast is reported (owner, 2027-01-01: 1-4, 3-1).
+    # Before, one loudness and one feeling went out for all a person says in a shot (3-4: a mutter sent as
+    # "very angry, loudly"). Needs rc3_voice_performance_enabled, as today's direction does. Off: byte-identical
+    # (tests/test_rc4_line_acting.py).
+    rc4_line_acting_enabled: bool = False
+    # Owner review of 1-4, 2027-01-01 (app/core/rc4_voice_melody.py): "a loud voice is not a shrill one, and hers is flat". A line's
+    # voice goes up and moves as its feeling asks: strong feelings are made at the voice model's freest setting, a frightened
+    # shout is asked high, a shouted statement is not sent with a full stop, and the best of up to three takes is used (each is
+    # paid for). Needs rc4_line_acting_enabled. Off: the same requests, one take (tests/test_rc4_voice_melody.py).
+    rc4_voice_melody_enabled: bool = False
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
     # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
     # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:

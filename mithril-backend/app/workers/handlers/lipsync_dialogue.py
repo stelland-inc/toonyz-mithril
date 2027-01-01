@@ -105,6 +105,8 @@ class LipsyncParams:
     render_on_mismatch: bool = False
     # Owner review 2026-12-20 (rc4_mouth_voice): a warp past the strict check is still laid within the relaxed limits.
     relaxed: bool = False
+    # Owner review of 3-1 2027-01-01 (rc4_line_acting_enabled): words side by side share one pace, as far as the mouth allows.
+    even: bool = False
 
 
 @dataclass
@@ -346,7 +348,14 @@ async def _check_attempt(
             attempt_report["seed_words"] = seed_words
 
     try:
-        segments = warp.seamless_segments(line.words, seed_words)
+        if params.relaxed:
+            # Owner, 2026-12-31: a word stretched much more than its neighbours shares an even pace with one.
+            from app.core import rc4_voice_sync
+
+            segments = rc4_voice_sync.even_segments(
+                line.words, seed_words, params.even, await media.video_duration(video_path) if params.even else None)
+        else:
+            segments = warp.seamless_segments(line.words, seed_words)
     except ValueError:
         return [warp.WRONG_LINE]
     attempt_report["segments"] = segments

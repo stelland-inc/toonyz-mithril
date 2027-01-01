@@ -551,6 +551,22 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('clip-delivery-SH2')).toBeNull();
   });
 
+  it('shows how the other speakers of a shot were directed', () => {
+    show([plan()], [
+      clip('SH1', {
+        lipsyncVoices: [
+          { speaker: 'P1', voiceId: 'v1' },
+          { speaker: 'P2', voiceId: 'v2', directed: { spoken: '[tender][whispers] I missed you.' } },
+        ],
+      }),
+      clip('SH2'),
+    ]);
+    renderSection();
+    expect(screen.queryByTestId('clip-delivery-SH1-0')).toBeNull();
+    expect(screen.getByTestId('clip-delivery-SH1-1').textContent).toContain('[tender][whispers] I missed you.');
+    expect(screen.queryByTestId('clip-delivery-SH2-1')).toBeNull();
+  });
+
   it('shows the line language and flags romanised Korean (audio V3)', () => {
     show([plan()], [
       clip('SH1', { lipsyncLanguage: { primary: 'en', secondary: ['ko'], flags: { romanisedKorean: ['oppa'] } } }),

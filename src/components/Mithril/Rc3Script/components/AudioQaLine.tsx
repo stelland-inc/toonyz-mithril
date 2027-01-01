@@ -11,6 +11,7 @@ const KIND_KEYS: Record<string, TranslationKey> = {
   loudness: "rc3_audio_qa_loudness",
   truncation: "rc3_audio_qa_truncation",
   intelligibility: "rc3_audio_qa_intelligibility",
+  mouth: "rc3_audio_qa_mouth",
 };
 
 const LEVEL_STYLE: Record<string, string> = {

@@ -244,7 +244,7 @@ async def _own_voice(raw_path: str, tmpdir: str, media: Any) -> list[tuple[float
 
 async def chain_mouths(prepared: Any, lines: dict[str, Any] | None, project_id: str, direction_doc: dict[str, Any],
                        plan_job: dict[str, Any], tmpdir: str, media: Any, *, on_tts: Any = None, on_stt: Any = None,
-                       acknowledged: dict[str, Any] | None = None) -> Any:
+                       acknowledged: dict[str, Any] | None = None, plan_doc: dict[str, Any] | None = None) -> Any:
     """Owner review 2026-12-20 (``rc4_mouth_voice``): a shot whose lines are all said by mouths in the picture, by two
     speakers or more, gets one line chained from every speaker's approved take, in order, for the warp to lay on the
     mouths. ``(chained prepared, [{speaker, voiceId}])``, or ``None`` (nothing changed) when the switch is off, the shot
@@ -262,7 +262,8 @@ async def chain_mouths(prepared: Any, lines: dict[str, Any] | None, project_id: 
         return None
     rest = every[len(lines["main"]):]
     voiced = [await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=on_tts, on_stt=on_stt,
-                                            acknowledged=acknowledged) for line in rest]
+                                            acknowledged=acknowledged, **({"plan_doc": plan_doc} if plan_doc else {}))
+              for line in rest]
     if any(not v.get("words") for v in voiced):
         return None
     paths: list[str] = []
@@ -281,7 +282,8 @@ async def chain_mouths(prepared: Any, lines: dict[str, Any] | None, project_id: 
         audio = f.read()
     beats = [*prepared.beats, *({"id": line["lineId"], "text": line["text"]} for line in rest)]
     voices = [{"speaker": prepared.speaker, "voiceId": prepared.voice_id},
-              *({"speaker": line["speaker"], "voiceId": v["voiceId"]} for line, v in zip(rest, voiced, strict=True))]
+              *({"speaker": line["speaker"], "voiceId": v["voiceId"],
+                 **({"directed": v["directed"]} if v.get("directed") else {})} for line, v in zip(rest, voiced, strict=True))]
     chained = dataclasses.replace(prepared, text=" ".join(b["text"] for b in beats), beats=beats,
                                   line=LineAudio(audio=audio, words=words), extras=[])
     return chained, voices

@@ -16,7 +16,7 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_music, rc4_story_music
+from app.core import rc3_music, rc3_visual_qa, rc4_music_sections, rc4_story_music
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -63,7 +63,7 @@ async def _compose(prompt: str, length_sec: int, api_key: str, **plan: Any) -> b
 
 
 async def _from_the_story(runs: Any, ids: tuple, run: dict[str, Any], shots: list[dict[str, Any]] | None,
-                          length_sec: int) -> tuple[dict[str, Any], str, list[str]] | None:
+                          length_sec: int, plan_id: str = "") -> tuple[dict[str, Any], str, list[str]] | None:
     """Step 6 story audit, part 3: ``(composition plan, its line, its moods)`` of one track over the whole timeline, from
     the approved Direction; None when the page sent no timeline or the Direction has no tensions (the brief is asked)."""
     # Owner review 2026-12-21 (rc4_music_per_clip_enabled): one part per clip, read with the per-clip words.
@@ -76,6 +76,21 @@ async def _from_the_story(runs: Any, ids: tuple, run: dict[str, Any], shots: lis
             at += shot["sec"]
     if not seconds:
         return None
+    if get_settings().rc4_music_sections_enabled:
+        # Owner, 2026-12-31: sections of the story, and the silences it asks for at the lines they lie between.
+        clips = {c["shotId"]: c for c in await runs.list_clips(*ids, plan_id)}
+        told = rc4_music_sections.score(
+            await runs.get_direction(*ids[:3]), run.get("script"), run.get("sceneTimelineOverrides"), ids_in_order, seconds,
+            [rc4_music_sections.line_times((clips.get(shot_id) or {}).get("dialogueTiming")) for shot_id in ids_in_order],
+            project_id=ids[0], heard=[{"moments": list(rc3_visual_qa.event_times((clips.get(shot_id) or {}).get("visualQa")).values())}
+                                      for shot_id in ids_in_order])
+        if told is None:
+            return None
+        if not told["pieces"]:
+            raise MusicFailedError("invalid_request", "The approved Direction asks for silence in the whole cut, so there is no music to make")
+        parts = told["pieces"][0]["parts"]
+        return (rc4_music_sections.composition(told["pieces"][0], told["identity"], length_sec), rc4_music_sections.line(parts),
+                list(dict.fromkeys(mood for part in parts for mood in part["moods"]))[:rc3_music.MAX_MOODS])
     found = rc4_story_music.pieces(
         await runs.get_direction(*ids[:3]), run.get("script"), run.get("sceneTimelineOverrides"),
         ids_in_order, seconds, whole=True, **per_clip)
@@ -161,7 +176,7 @@ async def process_rc3_music(job_id: str) -> dict:
         state.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
 
-        told = (await _from_the_story(runs, ids, run, job.rc3_music_shots, length_sec)
+        told = (await _from_the_story(runs, ids, run, job.rc3_music_shots, length_sec, plan_id)
                 if settings.rc4_story_music_enabled else None)
         composed: dict[str, Any] = {}
         if told is None:

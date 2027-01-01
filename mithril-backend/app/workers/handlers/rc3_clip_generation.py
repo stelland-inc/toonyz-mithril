@@ -78,9 +78,11 @@ from app.core import (
     rc4_clip_joins,
     rc4_clip_review_words,
     rc4_clip_story,
+    rc4_sound_plan,
     rc4_close_look,
     rc4_end_picture,
     rc4_fact_gate,
+    rc4_line_acting,
     rc4_object_look,
     rc4_place_names,
     rc4_render_contract,
@@ -928,6 +930,9 @@ async def _check_clip(
         if settings.rc4_story_in_clips_enabled:
             items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id, spoken, part)
             items = rc4_approved_acting.questions(items, direction_doc, shot_id)
+        if settings.rc4_sound_plan_enabled:
+            # Owner, 2026-12-31: when each blow the shot is to sound of happens; asked in this same call, never a finding.
+            items = rc3_visual_qa.with_sound_questions(items, shot_id, rc4_sound_plan.questions(direction_doc, shot_id))
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]
@@ -2696,6 +2701,7 @@ async def _generate_in(
             video, layer_lines, ship_fields, tmpdir, media, project_id, direction_doc, plan_job,
             clip_sec=float(request["durationSec"]), has_audio=ship_fields.get("dialogueAudio") == "voice"
             or bool(submit.generate_audio), lipsynced=prepared is not None, book_tts=book_tts, book_stt=book_stt,
+            **({"plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}),
         )
     await progress.mark(job, "shipping", update_clip)
     video_key = f"{prefix}.mp4"
@@ -2985,6 +2991,36 @@ def _transcriber(prepared: Any, on_stt: Any) -> Any:
     return transcribe
 
 
+async def _to_their_moments(voiced: list[dict[str, Any]], moments: list[float], clip_sec: float, tmpdir: str, media: Any) -> list[dict[str, Any]]:
+    """The lines nobody is seen saying, a little shorter where the clip has no room for one to begin at its moment
+    (``rc4_voice_sync.hurried``). Fail-open: a line that cannot be cut is laid as it was made."""
+    out = list(voiced)
+    for i, v in enumerate(voiced):
+        words = v["words"]
+        if not words or not moments[i] or any(w.get("start") is None or w.get("end") is None for w in words):
+            continue
+        after = sum(max((w["end"] for w in x["words"]), default=0.0) + settings.rc3_layer_pause_sec for x in voiced[i + 1:])
+        room = clip_sec - 0.1 - rc3_lipsync.LAST_WORD_S - after - moments[i] * clip_sec
+        last = max(w["end"] for w in words)
+        save = last - words[0]["start"] - room
+        if save < rc4_voice_sync.HURRIED_LEAST:
+            continue
+        try:
+            source, laid = os.path.join(tmpdir, f"moment_{i}.mp3"), os.path.join(tmpdir, f"moment_{i}.wav")
+            with open(source, "wb") as f:
+                f.write(v["audio"])
+            # To the end of its sound, not of its last word: a voice dies away after it.
+            shorter = rc4_voice_sync.hurried(words, max(last, float(await media.video_duration(source))), save)
+            if not shorter:
+                continue
+            await media.run_ffmpeg(rc4_voice_sync.mix_args(source, shorter[0], laid), "rc4 a line for its moment")
+            with open(laid, "rb") as f:
+                out[i] = {**v, "audio": f.read(), "words": shorter[1]}
+        except Exception:
+            logger.warning("[RC3-CLIP] a line could not be made shorter for its moment", exc_info=True)
+    return out
+
+
 async def _lay_dialogue(
     video: bytes,
     lines: list[dict[str, Any]],
@@ -3001,6 +3037,7 @@ async def _lay_dialogue(
     book_tts: Any,
     book_stt: Any,
     acknowledged: dict[str, Any] | None = None,
+    plan_doc: dict[str, Any] | None = None,
 ) -> bytes:
     """Audio V6: voice each line and mix it into the clip in order; updates ``ship_fields``
     (``dialogueTiming``, ``dialogueAudio``, ``dialogueLayers``). Fail-open: any error keeps the
@@ -3016,14 +3053,23 @@ async def _lay_dialogue(
     try:
         voiced = [
             await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=book_tts, on_stt=book_stt,
-                                          **({"acknowledged": acknowledged} if acknowledged is not None else {}))
+                                          **({"acknowledged": acknowledged} if acknowledged is not None else {}),
+                                          **({"plan_doc": plan_doc} if plan_doc else {}))
             for line in lines
         ]
+        moments = rc4_line_acting.moments(direction_doc, lines) if settings.rc4_line_acting_enabled and not lipsynced else None
+        if moments:
+            # A line that interrupts waits for no moment, so nothing is cut from it for one.
+            waiting = [0.0 if line.get("interrupts") and i else m for i, (line, m) in enumerate(zip(lines, moments, strict=True))]
+            voiced = await _to_their_moments(voiced, waiting, clip_sec, tmpdir, media)
         durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
         anchor = max((t.get("endSec") or 0.0) for t in timing) if lipsynced else settings.rc3_closed_mouth_lead_sec
         starts, reasons = rc3_lipsync.layer_plan(
             lines, durations, anchor=anchor, first_gap=settings.rc3_layer_pause_sec if lipsynced else 0.0,
             clip_sec=clip_sec, pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec,
+            **({"moments": moments,
+                "leads": [float(v["words"][0].get("start") or 0.0) if v["words"] else 0.0 for v in voiced]}
+               if settings.rc4_line_acting_enabled and not lipsynced else {}),
         )
         layers, placed, overflow = [], [], []
         for index, (line, voice, start, reason) in enumerate(zip(lines, voiced, starts, reasons, strict=True)):
@@ -3040,6 +3086,7 @@ async def _lay_dialogue(
                 "lineId": line["lineId"], "speaker": line["speaker"], "voiceId": voice["voiceId"],
                 "profile": voice["profile"], "delivery": line.get("delivery"),
                 "startSec": start, "endSec": round(start + durations[index], 3),
+                **({"directed": voice["directed"]} if voice.get("directed") else {}),
             })
         if layers:
             src = os.path.join(tmpdir, "layer_src.mp4")
@@ -3086,6 +3133,19 @@ async def _audio_qa(
             last_word_end=max((t.get("endSec") or 0 for t in timing), default=None),
             cer=rc3_audio_qa.line_cer(report),
         )
+        gap = (ship_fields.get("lipsyncTiming") or {}).get("offMouth")
+        if gap:
+            checks.append(rc3_audio_qa.mouth_check(gap, rc4_voice_sync.noticeable(gap)))
+        last = ((report or {}).get("attempts") or [{}])[-1] if get_settings().rc4_line_acting_enabled else {}
+        # Pieces of a render that was not used are not what is heard.
+        pace = rc4_voice_sync.pace(last.get("laid") or (last.get("segments") if ship_fields.get("lipsyncStatus") == "applied" else None))
+        if pace is None and last.get("playedAt"):
+            pace = {"tempo": round(last["playedAt"], 2), "tooFast": last["playedAt"] > rc4_voice_sync.TOO_FAST}
+        if pace:
+            checks.append(rc3_audio_qa.pace_check(pace))
+        others = [*(ship_fields.get("lipsyncVoices") or []), *((ship_fields.get("dialogueLayers") or {}).get("placed") or [])]
+        directed = [ship_fields.get("lipsyncDelivery"), *(x.get("directed") for x in others)]
+        checks += [rc3_audio_qa.melody_check(m) for d in directed if (m := ((d or {}).get("sources") or {}).get("melody")) and m.get("takes")]
         return rc3_audio_qa.record(checks, at)
     except Exception as exc:
         logger.warning("[RC3-CLIP] audio QA failed", exc_info=True)
@@ -3220,7 +3280,8 @@ async def _revoice_in(
     chained = mouth_voice and await rc4_voice_after.chain_mouths(
         prepared, rc3_lipsync.find_line(plan_job, direction_doc, run_doc.get("script") or {})[1], project_id,
         direction_doc, plan_job, tmpdir, media, on_tts=book_tts, on_stt=book_stt,
-        acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None)
+        acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None,
+        **({"plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}))
     if chained:
         prepared, mouth_voices = chained
     layers = rc4_voice_after.layers_of(prepared)
@@ -3246,6 +3307,7 @@ async def _revoice_in(
     result = LipsyncResult(status="fallback", video_path=None, raw_video_path=raw_path, report=report)
     fallback_kind: str | None = None
     fallback_timing: list[dict] = []
+    off_mouth: dict[str, int] | None = None  # how far a line laid outside the checks is from its mouth
     # Owner review 2026-12-20: with rc4_mouth_voice a render that talked is matched too, not only one that matched before.
     talked = mouth_voice and previous.get("lipsyncFallback") == "talking" and not silent_raw
     if main and (previous.get("lipsyncStatus") == "applied" or talked):
@@ -3276,11 +3338,15 @@ async def _revoice_in(
         # Owner decision R1: the new eleven_v3 take is laid in every mode, never a v2 read.
         take = prepared.line
         tempo = 1.0
+        said_at = onset
         if mouth_voice:
             # Owner review 2026-12-20: where the mouth says this line (not the render's first sound), and inside the clip.
             heard = _heard_words(report) or _heard_words(old_report)
             found = None if closed else rc4_mouth_voice.line_onset(prepared.text, heard)
-            onset = onset if found is None else found
+            onset = said_at = onset if found is None else found
+            if found is not None and settings.rc4_line_acting_enabled and take.words:
+                # The first word meets the mouth, not the breath or the silence before it.
+                onset = said_at = max(0.0, found - float(take.words[0].get("start") or 0.0))
             onset, tempo = rc4_mouth_voice.fit(onset, await _take_sec(take, tmpdir, media),
                                                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path))
         laid_lines = None
@@ -3290,9 +3356,19 @@ async def _revoice_in(
             # speaker or several, leaving out words only the take said (3-3's take said "지금 뭐라고?" twice).
             on = await _line_on_mouth(take, prepared.text, _heard_words(report) or _heard_words(old_report),
                                       float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
-                                      tmpdir, media)
+                                      tmpdir, media, attempt)
             if on is not None:
                 take, onset, tempo = on, 0.0, 1.0
+        clip_sec = 0.0
+        if on is None and settings.rc4_line_acting_enabled and take.words:
+            # ``prepare`` counted a long pause of the take as a short one. Laid in one piece it must be one, or the clip ends
+            # before the words do (a closed mouth has no words to go to).
+            clip_sec = float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path)
+            if said_at + max(w.get("end") or 0.0 for w in take.words) > clip_sec - rc4_mouth_voice.CLIP_TAIL_S:
+                take = await _shorter_pauses(take, tmpdir, media)
+                line_sec = max(w.get("end") or 0.0 for w in take.words)
+                onset, tempo = rc4_mouth_voice.fit(said_at, line_sec, clip_sec) if mouth_voice else (
+                    round(max(0.0, min(said_at, clip_sec - rc4_mouth_voice.CLIP_TAIL_S - line_sec)), 3), 1.0)
         if on is None and settings.rc4_clip_review_words_enabled and mouth_voices and not closed and take.words:
             # 3-3 before that: each speaker's line where that speaker's mouth says it, not the chained take in one piece
             # (the second voice came 2.5 s before its mouth).
@@ -3300,6 +3376,8 @@ async def _revoice_in(
                 take.words, prepared.beats, _heard_words(report) or _heard_words(old_report),
                 float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
                 await _take_sec(take, tmpdir, media))
+            if laid_lines and clip_sec and max(w["end"] for w in rc4_voice_sync.laid_words(take.words, laid_lines)) > clip_sec + 0.05:
+                laid_lines = None  # apart they run past the clip; in one piece the take fits it
         if laid_lines:
             take_path = os.path.join(tmpdir, "sync_take.mp3")
             with open(take_path, "wb") as f:
@@ -3309,12 +3387,22 @@ async def _revoice_in(
             with open(sync_path, "rb") as f:
                 take = rc3_lipsync.LineAudio(audio=f.read(), words=rc4_voice_sync.laid_words(take.words, laid_lines))
             onset, tempo = 0.0, 1.0
+        if clip_sec and onset + max(w.get("end") or 0.0 for w in take.words) / tempo > clip_sec + 0.05:
+            raise ClipStopped("revoice_unavailable", f"The line cannot be voiced ({rc3_dialogue.LINE_TOO_LONG})")
+        if on is None and settings.rc4_line_acting_enabled and tempo > 1.0:
+            attempt["playedAt"] = tempo
         voiced = await rc3_lipsync.plain_mux(
             raw_path=raw_path, out_path=ship_path, tmpdir=tmpdir, media=media, take=take, delay_sec=onset,
             **({"tempo": tempo} if mouth_voice else {}),
         )
         if not voiced:
             raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
+        if settings.rc4_clip_review_words_enabled and not closed and take.words:
+            # Owner, 2026-12-31: nothing measured such a line, so a voice going on over a still mouth (3-7) went unseen.
+            off_mouth = rc4_voice_sync.off_mouth(
+                [{**w, "start": w["start"] / tempo + onset, "end": w["end"] / tempo + onset} for w in take.words
+                 if w.get("start") is not None and w.get("end") is not None],
+                prepared.text, _heard_words(report) or _heard_words(old_report))
         if take.words and tempo > 1.0 + 1e-6:
             fast = rc3_lipsync.LineAudio(audio=take.audio, words=[
                 {**w, "start": w["start"] / tempo, "end": w["end"] / tempo} for w in take.words])
@@ -3337,7 +3425,8 @@ async def _revoice_in(
             under, layers, laid, tmpdir, media, project_id, direction_doc, plan_job,
             clip_sec=float(previous.get("durationSec") or 5.0), has_audio=main is not None, lipsynced=main is not None,
             book_tts=book_tts, book_stt=book_stt,
-            acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None)
+            acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None,
+            **({"plan_doc": plan_doc} if settings.rc4_line_acting_enabled else {}))
         outcome = laid["dialogueLayers"]
         if outcome.get("error"):
             raise ClipStopped("revoice_failed", f"The other lines of this shot could not be voiced: {outcome['error']}")
@@ -3394,11 +3483,13 @@ async def _revoice_in(
         "lipsyncReportKey": report_key,
         "lipsyncVoice": {"speaker": main.speaker, "voiceId": main.voice_id, "profile": main.voice_profile}
         if main else None,
-        **({"lipsyncVoices": mouth_voices} if mouth_voices else {}),
+        # Said again as none where an earlier voice wrote one: the clip's document keeps what is not written.
+        **({"lipsyncVoices": mouth_voices} if mouth_voices or previous.get("lipsyncVoices") else {}),
         "lipsyncDelivery": main.delivery if main else None,
         "lipsyncLanguage": main.language if main else None,
         **({"dialogueLayers": laid["dialogueLayers"]} if layers else {}),
-        "lipsyncTiming": _timing_record(result, fallback_timing, aligned),
+        "lipsyncTiming": (_timing_record(result, fallback_timing, aligned) or {}) | {"offMouth": off_mouth}
+        if off_mouth else _timing_record(result, fallback_timing, aligned),
         "lipsyncFallback": fallback_kind,
         "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
                     **({"fromShipped": True} if silent_raw else {})},
@@ -3415,6 +3506,8 @@ async def _revoice_in(
         before = (previous.get("lipsyncTake") or {}).get("digest")
         if before and before == fields["lipsyncTake"]["digest"]:
             fields["revoice"]["unchanged"] = True
+        elif (previous.get("revoice") or {}).get("unchanged"):
+            fields["revoice"]["unchanged"] = False  # the document keeps an earlier re-voice's mark otherwise
     if settings.rc3_audio_qa_enabled:
         fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)
     return fields
@@ -3431,10 +3524,10 @@ def _heard_words(report: dict[str, Any] | None) -> list[dict]:
 
 
 async def _line_on_mouth(take: Any, text: str, heard: list[dict], clip_sec: float, tmpdir: str,
-                         media: Any) -> Any | None:
+                         media: Any, attempt: dict[str, Any] | None = None) -> Any | None:
     """The take stretched word by word onto the heard words that say its line (``rc4_voice_sync.on_mouth``), as a WAV
     take with the words' new times; ``None`` (the take is laid as before) when it cannot be."""
-    segments = rc4_voice_sync.on_mouth(take.words, text, heard)
+    segments = rc4_voice_sync.on_mouth(take.words, text, heard, even=get_settings().rc4_line_acting_enabled, clip_sec=clip_sec or None)
     if not segments or clip_sec <= 0:
         return None
     take_path = os.path.join(tmpdir, "mouth_take.mp3")
@@ -3448,7 +3541,22 @@ async def _line_on_mouth(take: Any, text: str, heard: list[dict], clip_sec: floa
     except Exception:
         logger.warning("[RC3-CLIP] the line could not be stretched onto the mouth; it is laid as before", exc_info=True)
         return None
+    if attempt is not None and get_settings().rc4_line_acting_enabled:
+        attempt["laid"] = segments
     return rc3_lipsync.LineAudio(audio=audio, words=rc4_voice_sync.warped_words(take.words, segments))
+
+
+async def _shorter_pauses(take: Any, tmpdir: str, media: Any) -> Any:
+    """The take with its long pauses cut (``rc4_voice_sync.shorter_pauses``), or as it is where it has none."""
+    laid = rc4_voice_sync.shorter_pauses(take.words, await _take_sec(take, tmpdir, media))
+    if not laid:
+        return take
+    source, out = os.path.join(tmpdir, "pauses_take.mp3"), os.path.join(tmpdir, "pauses_line.wav")
+    with open(source, "wb") as f:
+        f.write(take.audio)
+    await media.run_ffmpeg(rc4_voice_sync.mix_args(source, laid, out), "rc4 long pauses of a line")
+    with open(out, "rb") as f:
+        return rc3_lipsync.LineAudio(audio=f.read(), words=rc4_voice_sync.laid_words(take.words, laid))
 
 
 async def _take_sec(take: Any, tmpdir: str, media: Any) -> float:
