@@ -44,6 +44,7 @@ SAVED_EARLY_S, SAVED_LATE_S = 0.09, 0.185
 # there can cost another render); on a finished clip, what a viewer still accepts.
 CHECKED = (0.045, 0.125)
 FINISHED = (SAVED_EARLY_S, SAVED_LATE_S)
+RING_S, RING_START_S, EASY = 0.15, 0.05, 1.15  # ``rung_out``: how much later a fast piece ends, its last word begins, and the pace aimed at
 BREATH_S = 1.0  # the most of a take that is kept before its first word: a breath caught before it
 JUMP = 1.12  # two words side by side whose paces differ by more than this are heard as a voice that stumbles
 TOO_FAST = 1.25  # a line played faster than this over all has too little time in its clip: it is reported
@@ -187,7 +188,7 @@ def _span(words: list[dict]) -> dict:
             "end": float(words[-1]["end"])}
 
 
-def on_mouth(take_words: list[dict], text: str, heard: list[dict], even: bool = False) -> list[dict] | None:
+def on_mouth(take_words: list[dict], text: str, heard: list[dict], even: bool = False, clip_sec: float | None = None) -> list[dict] | None:
     """The warp's pieces (``lipsync_warp.seamless_segments``) that lay the take's words on the heard words that say the
     line: each take word goes with the heard words its letters are aligned with, from the one its first letter is in (a
     heard word no letter reaches, like the "응." and "허!" the render of 3-3 added, is in no piece). A take word whose letters the render never said goes with the word before it when it ends
@@ -229,7 +230,7 @@ def on_mouth(take_words: list[dict], text: str, heard: list[dict], even: bool = 
     segments = _pieces_of(steady(groups, said, every, FINISHED if even else None), said, every)
     if any(not TEMPO_MIN <= float(s["tempo"]) <= TEMPO_MAX for s in segments):
         return None
-    return with_breath(segments, every) if even else segments
+    return with_breath(rung_out(segments, every, clip_sec), every) if even else segments
 
 
 def _pieces_of(groups: list[list[Any]], said: list[dict], every: list[dict]) -> list[dict]:
@@ -344,12 +345,35 @@ def steady(groups: list[list[Any]], said: list[dict], every: list[dict], even: t
     return groups
 
 
-def even_segments(take_words: list[dict], heard: list[dict], even: bool = False) -> list[dict]:
+def even_segments(take_words: list[dict], heard: list[dict], even: bool = False, clip_sec: float | None = None) -> list[dict]:
     """``lipsync_warp.seamless_segments`` for words paired one to one, over-stretched ones sharing an even pace."""
     if len(take_words) != len(heard) or not take_words:
         raise ValueError("word counts differ — Seedance did not say the reference line")
     segments = _pieces_of(steady([[[w], i, i] for i, w in enumerate(take_words)], heard, take_words, CHECKED if even else None), heard, take_words)
-    return with_breath(segments, take_words) if even else segments
+    return with_breath(rung_out(segments, take_words, clip_sec, heard), take_words) if even else segments
+
+
+def rung_out(segments: list[dict], every: list[dict], clip_sec: float | None, heard: list[dict] | None = None) -> list[dict]:
+    """The pieces with the ones played too fast ending a little later where nothing is said after them: a word drawn out ("잠깐…",
+    3-3) was pressed into the short word the mouth says, at 1.8 times its pace, with a second of silence behind it. No later than a
+    viewer accepts, and no word of the piece begins noticeably later (``heard``, one for each word: nor further from its mouth than is
+    accepted)."""
+    out = []
+    for i, s in enumerate(segments):
+        long, laid = s["ref_end"] - s["ref_start"], s["seed_end"] - s["seed_start"]
+        end = segments[i + 1]["seed_start"] if i + 1 < len(segments) else clip_sec if clip_sec else math.inf
+        more = min(RING_S, end - 0.05 - s["seed_end"], long / EASY - laid)
+        inside = [k for k, w in enumerate(every) if w.get("start") is not None and s["ref_start"] <= float(w["start"]) < s["ref_end"]]
+        for k in inside if more > 0 and laid > 0 else ():
+            share = (float(every[k]["start"]) - s["ref_start"]) / long  # of ``more``, how much later this word begins
+            spare = RING_START_S
+            if heard:
+                spare = min(spare, max(0.0, CHECKED[1] - (s["seed_start"] + share * laid - float(heard[k]["start"]))))
+            more = min(more, spare / share) if share > 0 else more
+        if more >= 0.02 and laid > 0 and inside:
+            s = {**s, "seed_end": round(s["seed_end"] + more, 3), "tempo": round(long / (laid + more), 4)}
+        out.append(s)
+    return out
 
 
 def with_breath(segments: list[dict], every: list[dict]) -> list[dict]:

@@ -175,6 +175,14 @@ def pace_check(pace: dict[str, Any]) -> dict[str, Any]:
                   "make the shot longer and draw the clip again: the mouth has too little time for the line" if pace["tooFast"] else None)
 
 
+def melody_check(melody: dict[str, Any]) -> dict[str, Any]:
+    """Whether a voice rises and falls as much as its feeling asks (``rc4_voice_melody``)."""
+    move = (melody["takes"][melody["take"]] or {}).get("move")
+    return _check("melody", "warn" if melody["flat"] else "ok", move, melody["move"],
+                  "The voice was not measured" if move is None else f"The voice moves {move:.0f} semitones; its feeling asks for {melody['move']:.0f}",
+                  "voice the line again, or choose a more lively voice" if melody["flat"] else None)
+
+
 def cut_checks(m: dict[str, Any], target_lufs: float | None) -> list[dict[str, Any]]:
     """A final cut's checks: loudness against its target, true peak, clipping."""
     out = []

@@ -3032,7 +3032,9 @@ async def _lay_dialogue(
         starts, reasons = rc3_lipsync.layer_plan(
             lines, durations, anchor=anchor, first_gap=settings.rc3_layer_pause_sec if lipsynced else 0.0,
             clip_sec=clip_sec, pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec,
-            **({"moments": rc4_line_acting.moments(direction_doc, lines)} if settings.rc4_line_acting_enabled and not lipsynced else {}),
+            **({"moments": rc4_line_acting.moments(direction_doc, lines),
+                "leads": [float(v["words"][0].get("start") or 0.0) if v["words"] else 0.0 for v in voiced]}
+               if settings.rc4_line_acting_enabled and not lipsynced else {}),
         )
         layers, placed, overflow = [], [], []
         for index, (line, voice, start, reason) in enumerate(zip(lines, voiced, starts, reasons, strict=True)):
@@ -3106,6 +3108,8 @@ async def _audio_qa(
             pace = {"tempo": round(last["playedAt"], 2), "tooFast": last["playedAt"] > rc4_voice_sync.TOO_FAST}
         if pace:
             checks.append(rc3_audio_qa.pace_check(pace))
+        directed = [ship_fields.get("lipsyncDelivery"), *(x.get("directed") for x in (ship_fields.get("dialogueLayers") or {}).get("placed") or [])]
+        checks += [rc3_audio_qa.melody_check(m) for d in directed if (m := ((d or {}).get("sources") or {}).get("melody")) and m.get("takes")]
         return rc3_audio_qa.record(checks, at)
     except Exception as exc:
         logger.warning("[RC3-CLIP] audio QA failed", exc_info=True)
@@ -3487,7 +3491,7 @@ async def _line_on_mouth(take: Any, text: str, heard: list[dict], clip_sec: floa
                          media: Any, attempt: dict[str, Any] | None = None) -> Any | None:
     """The take stretched word by word onto the heard words that say its line (``rc4_voice_sync.on_mouth``), as a WAV
     take with the words' new times; ``None`` (the take is laid as before) when it cannot be."""
-    segments = rc4_voice_sync.on_mouth(take.words, text, heard, even=get_settings().rc4_line_acting_enabled)
+    segments = rc4_voice_sync.on_mouth(take.words, text, heard, even=get_settings().rc4_line_acting_enabled, clip_sec=clip_sec or None)
     if not segments or clip_sec <= 0:
         return None
     take_path = os.path.join(tmpdir, "mouth_take.mp3")

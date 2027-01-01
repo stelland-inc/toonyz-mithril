@@ -2077,6 +2077,11 @@ class Settings(BaseSettings):
     # "very angry, loudly"). Needs rc3_voice_performance_enabled, as today's direction does. Off: byte-identical
     # (tests/test_rc4_line_acting.py).
     rc4_line_acting_enabled: bool = False
+    # Owner review of 1-4, 2027-01-01 (app/core/rc4_voice_melody.py): "a loud voice is not a shrill one, and hers is flat". A line's
+    # voice goes up and moves as its feeling asks: strong feelings are made at the voice model's freest setting, a frightened
+    # shout is asked high, a shouted statement is not sent with a full stop, and the best of up to three takes is used (each is
+    # paid for). Needs rc4_line_acting_enabled. Off: the same requests, one take (tests/test_rc4_voice_melody.py).
+    rc4_voice_melody_enabled: bool = False
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
     # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
     # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:

@@ -54,7 +54,7 @@ def test_an_even_pace_never_joins_two_phrases_nor_goes_further_from_the_mouth_th
 
 
 def test_a_line_played_too_fast_is_reported():
-    fast = vs.pace(vs.on_mouth(TAKE_31, LINE_31, HEARD_31, even=True))
+    fast = vs.pace(vs.on_mouth(TAKE_31, LINE_31, HEARD_31, even=True, clip_sec=4.0))
     assert fast["tooFast"] and fast["tempo"] > vs.TOO_FAST
     check = rc3_audio_qa.pace_check(fast)
     assert check["level"] == "warn" and "longer" in check["action"]
@@ -147,11 +147,14 @@ def test_an_unseen_speakers_line_waits_for_what_is_done_before_it():
     doc = _doc((("P1", "B1", "숨을 짧게 들이켠다."), ("P2", "B2", "빛 속으로 흐려진다."), ("P1", "B3", "다급하게 소리친다."),
                 ("P1", "B4", "손을 뻗어 허공을 움켜쥔다.")), ("B1", "B2", "B3", "B4"))
     line = [{"lineId": "B3", "shotId": "SH1"}]
-    assert la.moments(doc, line) == [pytest.approx(2 / 3)]
+    assert la.moments(doc, line) == [0.5]  # two of its four beats are over
     how = {"anchor": 0.3, "first_gap": 0.0, "clip_sec": 6.0, "pause": 0.3, "overlap": 0.15}
     assert rc3_lipsync.layer_plan(line, [2.9], **how)[0] == [0.3]
-    (start,), _ = rc3_lipsync.layer_plan(line, [2.9], **how, moments=[2 / 3])
-    assert start == pytest.approx(2.1, abs=0.05)
+    (start,), _ = rc3_lipsync.layer_plan(line, [1.8], **how, moments=[0.5], leads=[0.6])
+    assert start == pytest.approx(2.4)  # her breath is before the moment, her first word at it
+    # 1-4 as it was made: the boy's face is gone at 2.8 s, and the line still ends inside the clip.
+    (start,), _ = rc3_lipsync.layer_plan(line, [3.56], **how, moments=[0.5], leads=[0.6])
+    assert start + 0.6 == pytest.approx(2.84) and start + 3.56 <= 5.9
 
 
 def test_a_line_that_ends_its_shot_still_fits_and_lines_keep_their_order():
@@ -255,7 +258,7 @@ async def test_the_cut_lays_a_line_as_loud_as_it_is_asked(env, monkeypatch):  # 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("on", "lipsynced", "start"), [(True, False, 3.03), (False, False, 0.3), (True, True, 1.3)])
+@pytest.mark.parametrize(("on", "lipsynced", "start"), [(True, False, 2.75), (False, False, 0.3), (True, True, 1.3)])
 async def test_a_laid_line_waits_only_where_nobody_is_synced_and_only_with_the_switch(monkeypatch, tmp_path, on, lipsynced, start):
     monkeypatch.setattr(clips.settings, "rc4_line_acting_enabled", on)
     wire_layers(None, monkeypatch)
@@ -299,3 +302,27 @@ def test_a_whole_phrase_is_tried_before_its_pairs():
     late = [w["start"] - m["start"] for w, m in zip(vs.warped_words(take, pieces), mouth, strict=True)]
     assert -vs.CHECKED[0] - 0.001 <= min(late) and max(late) <= vs.CHECKED[1] + 0.001
     assert len(vs.even_segments(take, mouth)) > 1  # the switch off: as before
+
+
+def test_a_word_drawn_out_rings_into_the_silence_after_it_and_not_into_the_next_word():
+    """3-3 (2027-01-01): "잠깐…" was played at 1.78 times its pace, with a second of silence behind it."""
+    take = _w(("잠깐…", 0.2, 1.0), ("지금,", 1.6, 1.9))
+    quiet, busy = _w(("잠깐…", 0.36, 0.62), ("지금,", 1.9, 2.2)), _w(("잠깐…", 0.36, 0.62), ("지금,", 0.72, 1.02))
+    before, after = vs.even_segments(take, quiet), [s for s in vs.even_segments(take, quiet, even=True, clip_sec=6.0) if not s.get("breath")]
+    assert before[0]["tempo"] > 1.6 and after[0]["tempo"] < before[0]["tempo"] - 0.25
+    assert after[0]["seed_start"] == before[0]["seed_start"] and after[0]["seed_end"] <= before[0]["seed_end"] + vs.RING_S + 0.001
+    words = vs.warped_words(take, after)
+    assert words[0]["end"] - 0.62 <= vs.SAVED_LATE_S and abs(words[0]["start"] - 0.36) < abs(vs.warped_words(take, before)[0]["start"] - 0.36)
+    close = [s for s in vs.even_segments(take, busy, even=True, clip_sec=6.0) if not s.get("breath")]
+    assert close[0]["seed_end"] == vs.even_segments(take, busy)[0]["seed_end"]
+    last = [s for s in vs.even_segments(take[:1], quiet[:1], even=True, clip_sec=0.75) if not s.get("breath")]
+    assert last[0]["seed_end"] <= 0.75  # nor past the end of the clip
+
+
+def test_the_last_word_of_a_rung_out_piece_does_not_begin_noticeably_later():
+    words = _w(("a", 0.0, 0.4), ("b", 0.8, 1.6))
+    piece = {"text": "a b", "ref_start": 0.0, "ref_end": 1.6, "seed_start": 1.0, "seed_end": 2.0, "tempo": 1.6}
+    (rung,) = vs.rung_out([piece], words, None)
+    assert 2.0 < rung["seed_end"] and vs.warped_words(words, [rung])[1]["start"] - 1.5 <= vs.RING_START_S + 0.002
+    easy = {**piece, "seed_end": 2.5, "tempo": 1.07}
+    assert vs.rung_out([easy], words, None) == [easy] and vs.rung_out([piece], [], None) == [piece]

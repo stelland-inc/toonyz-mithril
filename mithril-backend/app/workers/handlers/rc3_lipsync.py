@@ -48,6 +48,7 @@ from app.core import (
     rc3_voices,
     rc4_line_acting,
     rc4_record_voice,
+    rc4_voice_melody,
     rc4_voice_sync,
     speech_language,
     story_identity,
@@ -361,7 +362,8 @@ def line_delivery(
                 {str(b.get("id")): line_direction(plan_doc or {}, plan_job, [b]) or {} for b in beats},
             )
             return rc4_line_acting.compile_lines(facts, voice_id=voice_id, model=ELEVENLABS_V3_MODEL_ID,
-                                                 expressiveness=(profile or {}).get("expressiveness"))
+                                                 expressiveness=(profile or {}).get("expressiveness"),
+                                                 **({"melody": True} if settings.rc4_voice_melody_enabled else {}))
         return rc3_voice_performance.compile_line(
             text,
             rc3_scene_graph.performance_of(direction_doc, shot_id, speaker),
@@ -441,6 +443,9 @@ async def voice_layer(
             **({"directed": delivery.record()} if acting and delivery else {})}
 
 
+LAST_WORD_S = 0.1  # a line that waits for its moment still ends this long before the latest it could
+
+
 def layer_plan(
     lines: list[dict[str, Any]],
     durations: list[float],
@@ -452,26 +457,25 @@ def layer_plan(
     overlap: float,
     tail: float = 0.1,
     moments: list[float] | None = None,
+    leads: list[float] | None = None,
 ) -> tuple[list[float | None], list[str]]:
     """Audio V6: where each laid line starts (None: it does not fit) and why it was not placed.
 
     Lines follow each other with ``pause`` between them, starting ``first_gap`` after
     ``anchor``; a line that interrupts the one before starts ``overlap`` before that one ends.
     Once a line does not fit before ``clip_sec - tail``, it and every later line are left out,
-    so the order is never changed. ``moments`` (owner review of 1-4, 2027-01-01): how much of what is done in the shot comes
-    before each line (0 to 1); a line waits for that share of the time nobody speaks. She shouted after the boy at 0.5 s of a
-    shot in which he fades until 2.7 s and her hand reaches for him at 3.7 s.
+    so the order is never changed. ``moments`` (owner review of 1-4, 2027-01-01): the share of the shot that is over when each
+    line begins (0 to 1); its first word (``leads``: the seconds of breath before it) waits for that moment, or as long as
+    everything still fits. She shouted after the boy at 0.5 s of a shot in which he fades, beside the child she was, until 3 s.
     """
-    free = max(0.0, clip_sec - tail - anchor - first_gap - sum(durations) - pause * max(0, len(lines) - 1) - 0.01) if moments else 0.0
     starts: list[float | None] = []
     reasons: list[str] = []
     cursor, gap, full = anchor, first_gap, False
-    waited = 0.0
     for i, (line, duration) in enumerate(zip(lines, durations, strict=True)):
         start = max(0.0, cursor - overlap) if (line.get("interrupts") and starts) else cursor + gap
         if moments and not (line.get("interrupts") and starts):
-            wait = max(0.0, min(free * moments[i], free - 0.5) - waited)  # the last word is not the last moment of the shot
-            start, waited = start + wait, waited + wait
+            latest = clip_sec - tail - LAST_WORD_S - sum(durations[i:]) - pause * (len(lines) - 1 - i)
+            start = max(start, min(moments[i] * clip_sec - (leads[i] if leads else 0.0), latest))
         if full or start + duration > clip_sec - tail:
             full = True
             starts.append(None)
@@ -1107,6 +1111,7 @@ async def v3_line(
     options: dict | None = None,
     align: bool = False,
     _again: int = 0,
+    _picked: bool = False,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
 
@@ -1121,7 +1126,13 @@ async def v3_line(
     costs nothing), so a caller that books credits can do it there.
 
     Audio V3: ``options`` (``language_code``, ``dictionaries``) go to the request and the cache key.
+
+    Owner review of 1-4, 2027-01-01 (``rc4_voice_melody_enabled``): a delivery that says how its voice moves is made more than
+    once, and the take that does it best is the line (``_best_take``).
     """
+    if delivery is not None and not _picked and (delivery.sources or {}).get("melody"):
+        return await _best_take(project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt,
+                                delivery=delivery, options=options, align=align)
     cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))
     extra = {
         k: v
@@ -1172,7 +1183,7 @@ async def v3_line(
         logger.info("[RC3-LIPSYNC] the take says part of its line twice; making it again (%d)", _again + 1)
         again = dataclasses.replace(delivery, seed=int(delivery.seed) + 1, key=f"{delivery.key}#again{_again + 1}")
         return await v3_line(project_id, text, voice_id, f"{tag}#again{_again + 1}", api_key, on_tts, language=language,
-                             on_stt=on_stt, delivery=again, options=options, align=align, _again=_again + 1)
+                             on_stt=on_stt, delivery=again, options=options, align=align, _again=_again + 1, _picked=_picked)
     if align and lipsync_warp.word_check(text, words, same_count=False)[0]:
         # Audio V4: STT above only checks the line said its words; their times come from
         # aligning the known text (cached beside the transcript). A failed check keeps STT's
@@ -1181,6 +1192,75 @@ async def v3_line(
         if aligned is not None:
             words = aligned
     return LineAudio(audio=audio, words=words)
+
+
+async def _pcm(audio: bytes) -> bytes:
+    """The sound as mono 16-bit at ``rc4_voice_melody.RATE``."""
+    process = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(rc4_voice_melody.RATE), "-f", "s16le", "pipe:1",
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(audio), timeout=60)
+    except TimeoutError:
+        process.kill()
+        raise
+    if process.returncode:
+        raise RuntimeError("the take could not be decoded")
+    return out
+
+
+async def _best_take(
+    project_id: str, text: str, voice_id: str, tag: str, api_key: str, on_tts: OnTts | None, *,
+    language: dict | None, on_stt: Callable[[float], Awaitable[None]] | None,
+    delivery: rc3_voice_performance.Delivery, options: dict | None, align: bool,
+) -> LineAudio:
+    """Of up to ``rc4_voice_melody.TAKES`` takes of a line, the one whose voice moves as its feeling asks. A raised voice is made
+    that many times, any other only until a take is not flat. What was found is kept beside the takes (a line read again buys
+    and measures nothing) and on the delivery. A take after the first that cannot be made, or a measurement that fails, never
+    fails the line."""
+    import dataclasses
+
+    target = delivery.sources["melody"]
+
+    async def take(n: int, aligned: bool = False) -> LineAudio:
+        one = delivery if n == 0 else dataclasses.replace(
+            delivery, seed=int(delivery.seed) + n * rc4_voice_melody.SEED_STEP, key=f"{delivery.key}#take{n + 1}")
+        return await v3_line(project_id, text, voice_id, tag if n == 0 else f"{tag}#take{n + 1}", api_key, on_tts, language=language,
+                             on_stt=on_stt, delivery=one, options=options, align=aligned, _picked=True)
+
+    kept = f"{dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))}.melody1"
+    chosen = await dialogue_mux.get_tts_v3_transcript(project_id, kept)
+    if not chosen:
+        found: list[dict[str, float] | None] = []
+        fits: list[bool] = []
+        whole = True
+        for n in range(rc4_voice_melody.TAKES):
+            try:
+                made = await take(n)
+            except Exception:
+                if n == 0:
+                    raise
+                logger.warning("[RC3-LIPSYNC] another take could not be made; the best so far is used", exc_info=True)
+                whole = False
+                break
+            try:
+                heard = await asyncio.to_thread(rc4_voice_melody.contour, await _pcm(made.audio))
+                found.append(rc4_voice_melody.measured(heard))
+            except Exception:
+                logger.warning("[RC3-LIPSYNC] the take's voice could not be measured", exc_info=True)
+                found.append(None)
+            fits.append(lipsync_warp.word_check(text, made.words, same_count=False)[0] and not rc4_voice_sync.repeats(text, made.words))
+            if fits[-1] and not target["high"] and not rc4_voice_melody.flat(found[-1], target):
+                break
+        at = rc4_voice_melody.best(found, target, fits)
+        chosen = [{"take": at, "takes": found, "fits": fits}]
+        if whole:
+            await dialogue_mux.put_tts_v3_transcript(project_id, kept, chosen)
+    record = chosen[0]
+    at = int(record["take"])
+    target.update(takes=record["takes"], take=at, flat=rc4_voice_melody.flat(record["takes"][at], target))
+    return await take(at, align)
 
 
 async def _aligned_line(

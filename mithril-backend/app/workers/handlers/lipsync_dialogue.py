@@ -352,7 +352,8 @@ async def _check_attempt(
             # Owner, 2026-12-31: a word stretched much more than its neighbours shares an even pace with one.
             from app.core import rc4_voice_sync
 
-            segments = rc4_voice_sync.even_segments(line.words, seed_words, params.even)
+            segments = rc4_voice_sync.even_segments(
+                line.words, seed_words, params.even, await media.video_duration(video_path) if params.even else None)
         else:
             segments = warp.seamless_segments(line.words, seed_words)
     except ValueError:

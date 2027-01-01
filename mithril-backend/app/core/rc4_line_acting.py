@@ -26,6 +26,7 @@ from typing import Any
 
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_voice_performance as vp
+from app.core import rc4_voice_melody as vm
 from app.prompts.rc3_performance_lexicon import known_path, tts_tag
 
 MAX_TAGS = 3  # feeling, how it is said, and one more; a segment with more reads as noise
@@ -231,8 +232,9 @@ def gasps_before(shot: dict[str, Any] | None, beat_id: str | None, speaker: str,
 
 
 def moments(direction_doc: dict[str, Any] | None, lines: list[dict[str, Any]]) -> list[float] | None:
-    """How much of what is done in the shot comes before each line, 0 to 1 (``rc3_lipsync.layer_plan``); ``None`` when the lines are
-    of several shots, or nothing but lines is in it."""
+    """The share of the shot that is over when each line begins, 0 to 1 (``rc3_lipsync.layer_plan``); ``None`` when the lines are
+    of several shots, or nothing but lines is in it. What is done after a line that nobody in the picture says goes on under it: in
+    1-4 her hand reaches out while she shouts."""
     shots = {line.get("shotId") for line in lines}
     shot = next((s for s in ((direction_doc or {}).get("direction") or {}).get("shots") or [] if {s.get("shot_id")} == shots), None)
     beats = (shot or {}).get("primary_beat_ids") or []
@@ -241,7 +243,7 @@ def moments(direction_doc: dict[str, Any] | None, lines: list[dict[str, Any]]) -
     if not done or any(line.get("lineId") not in beats for line in lines):
         return None
     # A voice-over belongs to no moment of the picture.
-    return [0.0 if line.get("delivery") == "voiceover" else sum(i < beats.index(line["lineId"]) for i in done) / len(done) for line in lines]
+    return [0.0 if line.get("delivery") == "voiceover" else (beats.index(line["lineId"]) if done[0] < beats.index(line["lineId"]) else 0) / len(beats) for line in lines]
 
 
 def note_for(direction_doc: dict[str, Any] | None, shot: dict[str, Any], beat_id: str | None, speaker: str,
@@ -314,15 +316,18 @@ def _loudness(stage: dict[str, Any], staged: str | None) -> tuple[str | None, bo
     return staged, False
 
 
-def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, expressiveness: str | None = None) -> vp.Delivery | None:
+def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, expressiveness: str | None = None,
+                  melody: bool = False) -> vp.Delivery | None:
     """One take's delivery. Each line: ``{text, performance, notes, window, before, total, condition, breathless,
-    direction}`` (``line_facts``). ``None`` when nothing directs any of them."""
+    direction}`` (``line_facts``). ``None`` when nothing directs any of them. ``melody``: the voice also goes up and moves as
+    its feeling asks (``rc4_voice_melody``)."""
     segments: list[dict[str, Any]] = []
     spoken: list[str] = []
     sources: list[dict[str, Any]] = []
     paces: list[str | None] = []
     previous: list[str] = []
     strongest = 0
+    shapes: list[dict[str, Any]] = []
     for line in lines:
         performance = line.get("performance") or {}
         own = {k: v for k, v in (line.get("direction") or {}).items() if v}
@@ -352,13 +357,20 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
             elif any(str(staged_feeling or "").endswith((f, _SAME.get(f, f))) for f in feeling):
                 staged_feeling = None
             loud = LOUD_TAGS.get(str(loudness or ""))
+            said_as = text
+            if melody:
+                noted_as = [own["tag"]] if own.get("tag") else stage.get("feelings") or []
+                shape = vm.asked([*noted_as, *stage.get("manners", [])], nuance, loudness, intensity, text)
+                shapes.append(shape)
+                said_as = vm.said(text, loudness, shape)
             noted = "loudness" in stage or "loudness" in own
             breath = [OUT_OF_BREATH] if stage.get("breath") or line.get("breathless") else []
             manners = [m for m in stage.get("manners", []) if not (m == "low voice" and loud)]
-            tags = [*feeling, *([loud] if noted else []), *manners, *(breath if stage.get("breath") else []),
+            up = [vm.HIGH_PITCHED] if melody and shape["high"] and loudness == "shout" else []
+            tags = [*feeling, *([loud] if noted else []), *up, *manners, *(breath if stage.get("breath") else []),
                     *([] if noted else [loud]), staged_feeling, *breath, *vp.condition_tags(line.get("condition")), *(line.get("vocal") or []),
                     vp.leak_tag(staged.get("conceal"), nuance)]
-            tags = list(dict.fromkeys(t for t in tags if t))[:MAX_TAGS]
+            tags = list(dict.fromkeys(t for t in tags if t))[:MAX_TAGS + len(up)]
             written = tags if tags != previous else []
             if previous and not tags:
                 written = [PLAIN]
@@ -366,7 +378,7 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
                 written = [GASPS, *(tags or ([PLAIN] if previous else []))]
             segments.append({"text": text, "nuance": nuance, "tags": tags, "lineId": line.get("lineId"),
                              **({"gasps": True} if i == 0 and line.get("gasps") else {})})
-            spoken.append("".join(f"[{t}]" for t in written) + (" " if written else "") + text)
+            spoken.append("".join(f"[{t}]" for t in written) + (" " if written else "") + said_as)
             previous = tags
         paces.append(pace)
         sources.append({"lineId": line.get("lineId"), "note": line.get("note"), "read": line.get("notes") or None,
@@ -377,10 +389,13 @@ def compile_lines(lines: list[dict[str, Any]], *, voice_id: str, model: str, exp
     said = " ".join(spoken).strip()
     # One take has one speed: lines of different paces keep the voice's own.
     settings = vp._settings({"pace": paces[0]} if len(set(paces)) == 1 else {}, strongest or None, expressiveness)
+    target = vm.together(shapes)
+    if target and target["move"] >= vm.WIDE and expressiveness is None:
+        settings = {**(settings or {}), "stability": vm.CREATIVE}  # a person who chose a steadier voice keeps it
     seed = vp.seed_for(voice_id, model, said, settings)
     key = "acting1:" + hashlib.sha256(json.dumps([said, settings, seed], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
     return vp.Delivery(segments, said, settings, seed, key,
-                       {"lines": sources, "expressiveness": expressiveness or vp.DEFAULT_EXPRESSIVENESS})
+                       {"lines": sources, "expressiveness": expressiveness or vp.DEFAULT_EXPRESSIVENESS, **({"melody": target} if target else {})})
 
 
 def breathless(direction_doc: dict[str, Any] | None, shot_id: str, speaker: str) -> str | None:

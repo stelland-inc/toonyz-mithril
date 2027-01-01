@@ -675,6 +675,11 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
                  "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
                  "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_voice_melody_enabled", "C", "Owner review of 1-4, 2027-01-01: a line's voice goes up and moves as its feeling asks, and "
+      "the best of up to three takes is used", needs=("rc4_line_acting_enabled",),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_line_acting_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
       "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
     S("rc4_auto_remake_enabled", "C", "Owner decision 2026-12-20: a finished clip that cuts to another view partway through, or "
